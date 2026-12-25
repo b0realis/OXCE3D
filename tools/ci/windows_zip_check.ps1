@@ -74,6 +74,9 @@ $process = Start-Process -FilePath (Join-Path $game 'bin\openxcom.exe') -Argumen
 Remove-Item Env:SDL_STDIO_REDIRECT
 $version = "$(Get-Content $versionFile -Raw -ErrorAction SilentlyContinue)".Trim()
 Check ($process.ExitCode -eq 0 -and $version -ne '') "openxcom.exe -version ran (exit $($process.ExitCode)): $version"
+if ($env:GITHUB_SHA) {
+    Check ($version.Contains("OpenXcom3D build $env:GITHUB_SHA")) 'the game reports the workflow revision'
+}
 
 # 1. No game anywhere: it says where the data goes, and stops
 $result = Run-PlayBat $game

@@ -21,6 +21,7 @@ cd "$B"
 PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" cmake .. \
 	-DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/windows/toolchain.cmake" -DDEPS_DIR=none -DPKG_CONFIG_ARGN=--static \
 	-DCMAKE_BUILD_TYPE=Release -DDEV_BUILD=OFF -DBUILD_PACKAGE=OFF \
+	-DCMAKE_POLICY_DEFAULT_CMP0069=NEW -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON \
 	-DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" > /dev/null
 grep -q "build-win64/deps/prefix/lib.*-lSDL_gfx" CMakeCache.txt || { echo "the build didn't take the Windows libraries"; exit 1; }
 echo "configured $B for the Windows release (make -j8 there)"

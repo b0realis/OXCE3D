@@ -20,6 +20,8 @@ You need your own copy of UFO: Enemy Unknown or X-COM: Terror from the Deep to p
 
 [Build and debug in Visual Studio, on Linux or on macOS](BUILDING.md). A normal checkout includes the source. CMake does not fetch another engine or apply a patch.
 
+[Test builds for Windows, macOS, Linux and Steam Deck](BUILDING.md#automated-builds) are available from GitHub Actions. The Deck ZIP includes a native launcher and Steam Input layouts.
+
 | Start here | What you will find |
 | --- | --- |
 | [Battlescape](src/Battlescape) | Tactical simulation, movement and [projectile flight](src/Battlescape/ProjectileFlyBState.cpp) |

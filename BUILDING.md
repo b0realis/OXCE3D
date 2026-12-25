@@ -44,6 +44,37 @@ sh tools/make_release_macos.sh
 
 The universal app appears in `release/`. For a local Apple silicon build on M4 or newer, run `OX3D_TARGET=apple-m4 sh tools/macos/build_libs.sh` followed by `OX3D_TARGET=apple-m4 sh tools/macos/build_apple_silicon.sh`.
 
+## Automated builds
+
+Open [Actions → Build](https://github.com/b0realis/OXCE3D/actions/workflows/build.yml), choose a successful run for your branch and download an artifact. Unpack the Actions wrapper first. The package inside is the one to copy to the target machine. Use a fresh folder and supply your own original game data.
+
+| Artifact | Package | Tested on |
+| --- | --- | --- |
+| `windows-release` | Windows x64 ZIP with `play.bat` | Windows, with a separate native Visual Studio 2022 build |
+| `macos-release` | Universal app ZIP, macOS 11 or later | Apple silicon and Intel under Rosetta |
+| `linux-release` | Portable x86-64 tarball and AppImage | Rocky Linux 9, Ubuntu 22.04, Debian 12, Fedora and Arch |
+| `steamdeck-release` | Zen 2 ZIP with `play-deck.sh` and Steam Input layouts | Arch Linux with a temporary Steam profile |
+
+The [workflow](.github/workflows/build.yml) uses Release optimization (`-O3`) for the game. Windows and macOS also use link-time optimization. Linux and Deck keep separate object files so their math calls stay compatible with glibc 2.34. Only the Deck build targets Zen 2. Desktop packages keep their portable CPU baselines.
+
+Each package must report the workflow commit at startup. The Deck check also verifies template installation, custom bindings and profile separation. Physical controls and frame rates still need a real Deck.
+
+Branch pushes, pull requests and **Run workflow** build test artifacts for 30 days. Pushing a `v*` tag also prepares a draft release once all checks pass. Review the five downloads before publishing. Rerunning a tag build adds only missing files to an existing release.
+
+### Build the Deck ZIP locally
+
+On x86-64 Linux, use the build dependencies from the Linux job and a full Git checkout. The build host must be able to run the Zen 2 binary for the smoke tests. The desktop and Deck builds share the portable libraries and use separate build folders.
+
+```sh
+sh tools/portable/build_libs.sh
+sh tools/portable/configure.sh steamdeck
+cmake --build build-steamdeck --parallel 4
+sh tools/make_release.sh steamdeck
+sh tools/ci/steamdeck_release_check.sh release/*-steamdeck-x86_64.zip
+```
+
+In Desktop Mode, extract the ZIP, add `play-deck.sh` as a non-Steam game and run it once with Proton disabled. Apply **OpenXcom3D - Deck** under **Controller settings → Templates**. See the [controller guide](docs/CONTROLLERS.md#steam-deck) for controls and alternative launchers.
+
 ## Verify a change
 
 - Run `sh tools/ci/check_core.sh` on macOS or Linux for the standalone tests.

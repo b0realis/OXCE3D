@@ -8,7 +8,11 @@ For a **Steam Controller**, add the game to Steam and select a **Gamepad** Steam
 
 The launcher picks the display resolution on each launch. Geoscape and Battlescape start at 2× handheld or 3× on a Full HD display. Set them independently in **Options → Video**. Your saved scales persist across restarts and display changes.
 
-Run `play-deck.sh` once from the Linux archive to install the template. With the **AppImage (1.21 and later)**, add it to Steam and put `--steam-deck` first in **Properties → Launch Options**. For TWoTS, use `--steam-deck --twots`. Launch once, then choose **OpenXcom3D - Deck** under the shortcut’s **Controller settings → Templates** and apply it.
+**Steam Deck ZIP or Linux tarball.** Extract the archive in Desktop Mode. Add `play-deck.sh` to Steam as a non-Steam game and leave Proton disabled. Run it once to install the template.
+
+**AppImage (1.21 and later).** Add it to Steam and put `--steam-deck` first in **Properties → Launch Options**. For TWoTS, use `--steam-deck --twots`. Launch once to install the template.
+
+In either case, choose **OpenXcom3D - Deck** under the shortcut’s **Controller settings → Templates** and apply it.
 
 The launcher refreshes unmodified templates only. If a pad click does nothing or L5 releases the cursor, Steam may still be using an older layout. In **Edit Layout**, check that left pad click sends **A** and L5 sends **N**. Save a copy of your custom bindings before reapplying the template.
 

@@ -1,27 +1,31 @@
 #!/bin/sh
-# Packages release/OpenXcom3D-<version>-linux-x86_64/ (and a .tar.gz without the local game links)
-# and release/OpenXcom3D-<version>-x86_64.AppImage from the release build in build, the
-# libraries it comes with (tools/portable/build_libs.sh), the mod, the docs, install.py and
-# openxcom3d.patch. Both run as they are: only the original games' data is needed.
+# Package the portable Linux tarball and AppImage, or the Zen 2 Steam Deck ZIP.
+# Both use the same libraries, controller layouts and launchers.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # the version: the mod's (mod/OpenXcom3D/metadata.yml)
 VERSION=$(sed -n 's/^version: *//p' "$ROOT/mod/OpenXcom3D/metadata.yml")
 [ -n "$VERSION" ] || { echo "no mod/OpenXcom3D/metadata.yml"; exit 1; }
-NAME=OpenXcom3D-$VERSION-linux-x86_64
+TARGET=${1-linux}
+case $TARGET in
+    linux) BUILD="$ROOT/build" ;;
+    steamdeck) BUILD="$ROOT/build-steamdeck" ;;
+    *) echo "usage: $0 [linux|steamdeck]" >&2; exit 1 ;;
+esac
+NAME=OpenXcom3D-$VERSION-$TARGET-x86_64
 R="$ROOT/release/$NAME"
-B="$ROOT/build/bin"
+B="$BUILD/bin"
 W="$ROOT/build/portable"
-[ -x "$B/openxcom" ] || { echo "build build first"; exit 1; }
+[ -x "$B/openxcom" ] || { echo "build $BUILD first"; exit 1; }
 # Exercise both launchers before replacing the output of a previous build.
 python3 "$ROOT/tools/ci/check_deck_launcher.py"
 # Validate both presentation routes before replacing a release. Builders
 # with a virtual display can also compare every pixel of the frame and HUD.
 if command -v xvfb-run >/dev/null && command -v xauth >/dev/null; then
-    LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 "$ROOT/tools/ci/check_iso_display.py" "$ROOT/build" --presentation
+    LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 "$ROOT/tools/ci/check_iso_display.py" "$BUILD" --presentation
 else
     echo "No Xvfb or xauth. Checking direct and readback filter selection only."
-    python3 "$ROOT/tools/ci/check_iso_display.py" "$ROOT/build" --filters
+    python3 "$ROOT/tools/ci/check_iso_display.py" "$BUILD" --filters
 fi
 # the release build must run on old and new Linux systems with only the libraries it comes with,
 # and carry no home paths (tools/portable/build_libs.sh and configure.sh set it up; check.sh
@@ -91,6 +95,17 @@ cp "$ROOT/LICENSE.txt" "$R/LICENSE.txt"
 # and the picture itself
 cp "$ROOT/docs/logo/openxcom3d_icon_256.png" "$R/openxcom3d.png"
 cp "$ROOT/docs/logo/openxcom3d_logo.png" "$R/openxcom3d_logo.png"
+
+if [ "$TARGET" = steamdeck ]; then
+    # A fresh ZIP keeps Unix executable bits and cannot inherit old saves or
+    # data links from a previous package. No AppImage runtime needed on Deck.
+    cd "$ROOT/release"
+    zip -q -X -r - "$NAME" > "$NAME.zip.tmp"
+    mv "$NAME.zip.tmp" "$NAME.zip"
+    echo "Steam Deck: $R.zip"
+    exit 0
+fi
+
 # the tarball has no game data links; play.sh finds the games (or install.py links them). Its
 # files are recorded as root's (owner 0/0, no names): tar would otherwise store this machine's
 # user name in every header.
