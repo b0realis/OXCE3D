@@ -243,3 +243,7 @@ endif ()
 
 add_subdirectory ( docs )
 add_subdirectory ( src )
+
+if(MSVC)
+  set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT openxcom)
+endif()

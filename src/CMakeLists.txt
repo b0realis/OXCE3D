@@ -443,19 +443,19 @@ set ( rapidyaml_src
 
 # OpenXcom3D first-person add-on; -DOXCE_FIRSTPERSON=OFF builds stock OXCE
 if ( OXCE_FIRSTPERSON )
-  # Packages often share a version. Stamp the add-on checkout, never OXCE's pinned HEAD.
+  # Stamp the fork revision for packaged and local builds.
   # Watch the active ref too so an incremental Make build picks up a new commit.
   set(ox3d_revision "local")
-  get_filename_component(ox3d_root "${CMAKE_SOURCE_DIR}/.." ABSOLUTE)
+  set(ox3d_root "${CMAKE_SOURCE_DIR}")
   # Container jobs may not own the checkout, so Git can refuse to read it.
   # Use the workflow's exact revision without relaxing Git's ownership checks.
-  if("$ENV{GITHUB_ACTIONS}" STREQUAL "true" AND EXISTS "${ox3d_root}/openxcom3d.patch")
+  if("$ENV{GITHUB_ACTIONS}" STREQUAL "true")
     set(ox3d_revision "$ENV{GITHUB_SHA}")
     string(LENGTH "${ox3d_revision}" ox3d_length)
     if(NOT ox3d_length EQUAL 40 OR NOT ox3d_revision MATCHES "^[0-9a-f]+$")
       message(FATAL_ERROR "Missing or invalid OpenXcom3D build revision")
     endif()
-  elseif(EXISTS "${ox3d_root}/.git" AND EXISTS "${ox3d_root}/openxcom3d.patch")
+  elseif(EXISTS "${ox3d_root}/.git")
     execute_process(COMMAND git rev-parse --verify HEAD WORKING_DIRECTORY "${ox3d_root}"
                     OUTPUT_VARIABLE ox3d_sha OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     if(ox3d_sha MATCHES "^[0-9a-f]+$")
@@ -546,7 +546,9 @@ set ( c_src
   ../libs/miniz/miniz.c
 )
 set_property ( SOURCE ${c_src} APPEND PROPERTY COMPILE_DEFINITIONS MINIZ_NO_STDIO )
-set_property ( SOURCE Engine/Scalers/xbrz.cpp APPEND_STRING PROPERTY COMPILE_FLAGS -Wno-unused\ )
+if(NOT MSVC)
+  set_property ( SOURCE Engine/Scalers/xbrz.cpp APPEND_STRING PROPERTY COMPILE_FLAGS -Wno-unused\ )
+endif()
 
 set ( data_install_dir bin )
 if ( "${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" AND "${CMAKE_BUILD_TYPE}" STREQUAL "Debug" )
@@ -606,7 +608,7 @@ if ( MSVC )
   endif ( FATAL_WARNING )
   set ( CMAKE_EXE_LINKER_FLAGS "/manifest:no" )
   set ( CMAKE_MODULE_LINKER_FLAGS "/manifest:no" )
-  set ( CMAKE_SHARED_LINKER_FLAGS="/manifest:no" )
+  set ( CMAKE_SHARED_LINKER_FLAGS "/manifest:no" )
 endif ()
 
 if ( DUMP_CORE )
@@ -710,7 +712,9 @@ if (${CMAKE_SYSTEM_NAME} MATCHES FreeBSD OR ${CMAKE_SYSTEM_NAME} MATCHES NetBSD 
 endif ()
 
 if (WIN32)
-  set(CMAKE_EXE_LINKER_FLAGS -Wl,--export-all-symbols)
+  if(MINGW)
+    set(CMAKE_EXE_LINKER_FLAGS -Wl,--export-all-symbols)
+  endif()
   set(WIN32_LIBS imagehlp dbghelp)
 endif(WIN32)
 
@@ -756,11 +760,30 @@ if ( WIN32 )
   foreach ( dll ${Windows_dll} )
     add_custom_command ( TARGET openxcom
       POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy ${dll} ${EXECUTABLE_OUTPUT_PATH}
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:openxcom>"
 	  VERBATIM )
     install ( FILES ${dll} DESTINATION bin)
   endforeach()
 endif ()
+
+if(MSVC)
+  # Use OXCE's bundled x64 libraries. The generator puts each configuration's
+  # executable in its own folder, with data and a private profile shared by all.
+  target_compile_options(openxcom PRIVATE /utf-8 /bigobj)
+  target_compile_definitions(openxcom PRIVATE _CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS NOMINMAX)
+  if(OXCE_FIRSTPERSON)
+    source_group("FirstPerson" FILES ${firstperson_src})
+    set(profile "${CMAKE_BINARY_DIR}/user")
+    add_custom_target(oxce3d_profile
+      COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/mod/OpenXcom3D" "${profile}/mods/OpenXcom3D"
+      COMMAND "${CMAKE_COMMAND}" "-Dprofile=${profile}" -P "${PROJECT_SOURCE_DIR}/cmake/DebugProfile.cmake"
+      VERBATIM)
+    add_dependencies(openxcom oxce3d_profile)
+    set_target_properties(openxcom PROPERTIES
+      VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+      VS_DEBUGGER_COMMAND_ARGUMENTS "-data \"${EXECUTABLE_OUTPUT_PATH}/\" -user \"${profile}/\" -cfg \"${profile}/\"")
+  endif()
+endif()
 
 #Setup source groups for IDE
 if ( MSVC OR "${CMAKE_GENERATOR}" STREQUAL "Xcode" )

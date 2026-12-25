@@ -26,8 +26,8 @@ struct PadSample
 /// Radial deadzone with continuous output, without accelerating diagonal input.
 void controllerDeadzone(double &x, double &y, double deadzone);
 /// First-person analog input; zero outside the focused, captured battle screen.
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-// The separate Quest/Android engine patch has its own VR controls and no desktop input hook.
+#if defined(OXCE_NO_FIRSTPERSON) || SDL_VERSION_ATLEAST(2, 0, 0)
+// Classic-only and Quest builds omit the desktop controller implementation.
 inline double controllerAxis(int) { return 0; }
 inline bool controllerButton(int) { return false; }
 inline bool deckProfile() { return false; }
