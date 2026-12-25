@@ -51,8 +51,14 @@ jobs:
           foreach ($file in 'bin/RelWithDebInfo/SDL.dll', 'bin/common', 'bin/standard', 'user/options.cfg', 'user/mods/OpenXcom3D/metadata.yml') {
             if (!(Test-Path $file)) { throw "Missing $file" }
           }
-          ./bin/RelWithDebInfo/openxcom.exe -version
-          if ($LASTEXITCODE -ne 0) { throw "Startup failed" }
+          # A GUI program returns control to PowerShell before it finishes.
+          # Wait for the process and keep SDL's output on the redirected stream.
+          $env:SDL_STDIO_REDIRECT = '0'
+          $versionFile = Join-Path $env:RUNNER_TEMP 'version.txt'
+          $game = Start-Process -FilePath 'bin/RelWithDebInfo/openxcom.exe' -ArgumentList '-version' -RedirectStandardOutput $versionFile -NoNewWindow -Wait -PassThru
+          $version = Get-Content -Raw $versionFile
+          Write-Host "Exit $($game.ExitCode) $version"
+          if ($game.ExitCode -ne 0 -or $version -notmatch "OpenXcom3D build $env:GITHUB_SHA") { throw "Unexpected build or startup failure" }
 
   linux:
     name: Linux release
