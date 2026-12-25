@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 base=$(sed -n 's/^BASE_COMMIT = "\([0-9a-f]*\)"$/\1/p' install.py)
-if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+if [ -z "$base" ] || ! git cat-file -e "$base^{commit}"; then
     echo "The engine patch requires the full OXCE3D Git history (see BUILDING.md)." >&2
     exit 1
 fi

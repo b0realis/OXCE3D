@@ -78,7 +78,10 @@ jobs:
       - name: Game
         run: sh tools/portable/configure.sh && make -C build -j4
       - name: Tarball and AppImage
-        run: sh tools/make_release.sh
+        run: |
+          # The host runner owns the checkout. Trust only this path for the export.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
+          sh tools/make_release.sh
       - uses: actions/upload-artifact@v7
         with:
           name: linux-release
@@ -138,6 +141,9 @@ jobs:
           sh tools/windows/build_libs.sh
           sh tools/windows/configure.sh
           make -C build-win64 -j4
+      - name: Package the Windows build
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           sh tools/make_release_windows.sh
       - uses: actions/upload-artifact@v7
         with:
