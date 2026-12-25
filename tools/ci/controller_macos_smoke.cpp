@@ -13,6 +13,7 @@
 #include "FirstPerson/FirstPersonMapState.h"
 #include "Battlescape/TurnDiaryState.h"
 #include "Battlescape/Pathfinding.h"
+#include "Battlescape/Projectile.h"
 #include "Battlescape/BattlescapeGame.h"
 #include "FirstPerson/OptionsFirstPersonState.h"
 #include "Interface/TextList.h"
@@ -111,6 +112,44 @@ struct PathDepth {friend auto member(PathDepth);};template struct Access<PathDep
 struct PathDepthPending {friend auto member(PathDepthPending);};template struct Access<PathDepthPending,&FirstPersonView::_gpuDepthPending>;
 struct IsoShown {friend auto member(IsoShown);};template struct Access<IsoShown,&FirstPersonMode::_isoShown>;
 struct UpdateIso {friend auto member(UpdateIso);};template struct Access<UpdateIso,&FirstPersonMode::updateIsoView>;
+
+struct TrailPath {friend auto member(TrailPath);};template struct Access<TrailPath,&Projectile::_trajectory>;
+struct TrailColor {friend auto member(TrailColor);};template struct Access<TrailColor,&Projectile::_vaporColor>;
+struct TrailChance {friend auto member(TrailChance);};template struct Access<TrailChance,&Projectile::_vaporProbability>;
+struct TrailClock {friend auto member(TrailClock);};template struct Access<TrailClock,&Map::_straysMoved>;
+struct TrailRng {friend auto member(TrailRng);};template struct Access<TrailRng,&Map::_strayVapor>;
+
+// Each remaining voxel requests one vapor subsequence, even at zero chance.
+// This exercises the real render-clock path without requiring specific weapon art.
+static void checkStrayTrails(Map *map, SavedBattleGame *battle, Mod *mod)
+{
+ RuleItem rules("TRAIL",0);
+ int id=90040;
+ BattleItem ammo(&rules,&id);
+ const Position start=battle->getSelectedUnit()->getPosition().toVoxel()+Position(6,8,12);
+ auto makeRound=[&]() {
+  auto *round=new Projectile(mod,battle,BattleAction{},start.toTile(),start+Position(4,0,0),&ammo);
+  for(int x=0;x<=4;++x) (round->*member(TrailPath{})).push_back(start+Position(x,0,0));
+  round->*member(TrailColor{})=0;
+  round->*member(TrailChance{})=0;
+  return round;
+ };
+ const auto initial=RNG::getSeed();
+ RNG::RandomState active(initial);
+ for(int i=0;i<4;++i) active.next();
+ std::unique_ptr<Projectile> live(makeRound());
+ live->skipTrajectory();
+ require(RNG::getSeed()==active.getSeed(),"active vapor retains OXCE roll order");
+ auto expected=map->*member(TrailRng{});
+ for(int i=0;i<12;++i) expected.next();
+ map->addStrays({makeRound(),makeRound(),makeRound()});
+ map->*member(TrailClock{})=SDL_GetTicks()-160;
+ map->moveStrays();
+ require(map->getStrays().empty() && (map->*member(TrailRng{})).getSeed()==expected.getSeed(),
+         "three strays finish and roll all twelve vapor samples");
+ require(RNG::getSeed()==active.getSeed(),"render-clock trails preserve the next gameplay roll");
+ RNG::setSeed(initial);
+}
 
 static void checkFocusAndBars(BattlescapeState *bs, Position start)
 {
@@ -575,6 +614,7 @@ int main(int argc,char **argv){try{
  Options::battleEdgeScroll=edges;
  auto *mode=bs->*member(Mode{});
  checkAkimbo(bs,battle,game.getMod());
+ checkStrayTrails(bs->getMap(),battle,game.getMod());
  device=attach(1,6,15,0);joy=open(device);axis(joy,4,-32768);axis(joy,5,-32768);
  tick();tick();bs->think();auto selectedUnit=battle->getSelectedUnit();button(joy,PadLB,1);tick();bs->think();require(battle->getSelectedUnit()!=selectedUnit,"left shoulder selects previous soldier without a keyboard binding");button(joy,PadLB,0);tick();bs->think();const double oldTurn=mode->*member(Turn{});button(joy,PadLeft,1);tick();bs->think();
  require(mode->*member(Turn{})==oldTurn+90,"3DIso D-pad matches left HUD arrow");button(joy,PadLeft,0);tick();bs->think();

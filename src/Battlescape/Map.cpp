@@ -2619,7 +2619,7 @@ void Map::moveStrays()
 		bool flying = true;
 		for (Uint32 step = 0; step < steps && flying; ++step)
 		{
-			flying = (*stray)->move();
+			flying = (*stray)->move(_strayVapor);
 		}
 		if (flying)
 		{

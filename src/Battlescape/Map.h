@@ -20,6 +20,7 @@
 #include "../Engine/InteractiveSurface.h"
 #include "../Engine/Options.h"
 #include "../Engine/Collections.h"
+#include "../Engine/RNG.h"
 #include "../Mod/MapData.h"
 #include "Position.h"
 #include "../FirstPerson/ProjectileCamera.h"
@@ -132,6 +133,8 @@ private:
 	static const size_t LandedShotsKept = 64;
 	std::vector<LandedShot> _landedShots; // the last LandedShotsKept that landed, oldest first
 	Uint64 _landedShotsTotal = 0;         // how many have landed in all
+	// Visual-only misses advance on the render clock. Copying the seed consumes no roll.
+	RNG::RandomState _strayVapor{RNG::getSeed()};
 	Uint32 _straysMoved = 0;          // when they last moved
 	bool _followProjectile;
 	ProjectileCamera _projectileCamera;

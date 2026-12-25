@@ -531,7 +531,7 @@ void Projectile::applyAccuracy(Position origin, Position *target, double accurac
  * Moves further in the trajectory.
  * @return false if the trajectory is finished - no new position exists in the trajectory.
  */
-bool Projectile::move()
+bool Projectile::move(RNG::RandomState &vaporSource)
 {
 	if (_position == 0)
 	{
@@ -558,7 +558,7 @@ bool Projectile::move()
 
 		if (_vaporColor != -1 && _ammo && _action.type != BA_THROW)
 		{
-			addVaporCloud();
+			addVaporCloud(vaporSource);
 		}
 	}
 	return true;
@@ -678,9 +678,9 @@ bool Projectile::isReversed() const
 /**
  * adds a cloud of vapor at the projectile's current position.
  */
-void Projectile::addVaporCloud()
+void Projectile::addVaporCloud(RNG::RandomState &source)
 {
-	RNG::RandomState rng = RNG::globalRandomState().subSequence();
+	RNG::RandomState rng = source.subSequence();
 	if (rng.percent(_vaporProbability) == false)
 	{
 		return;

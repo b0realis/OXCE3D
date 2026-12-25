@@ -18,6 +18,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <vector>
+#include "../Engine/RNG.h"
 #include "Position.h"
 #include "BattlescapeGame.h"
 
@@ -60,6 +61,7 @@ private:
 	bool _reversed;
 	int _vaporColor, _vaporDensity, _vaporProbability;
 	bool _pelletSpread = false; // (OpenXcom3D) a pellet of an FPS-style shot: spread as the game spreads pellets
+	void addVaporCloud(RNG::RandomState &source);
 	void applyAccuracy(Position origin, Position *target, double accuracy, bool keepRange, bool extendLine);
 public:
 	/// Creates a new Projectile.
@@ -71,8 +73,9 @@ public:
 	int calculateTrajectory(double accuracy, const Position& originVoxel, bool excludeUnit = true);
 	/// Calculates the trajectory for a curved path.
 	int calculateThrow(double accuracy);
-	/// Moves the projectile one step in its trajectory.
-	bool move();
+	/// Active projectiles retain OXCE's roll order. The map supplies a separate
+	/// stream for bubble trails after the shot has finished resolving.
+	bool move(RNG::RandomState &vaporSource = RNG::globalRandomState());
 	/// Gets the current position in voxel space.
 	Position getPosition(int offset = 0) const;
 	/// Gets a position counted from the end of its path, in voxel space (where getPosition would be at the end).
@@ -100,8 +103,6 @@ public:
 	float getDistance() const;
 	/// Is this projectile being drawn back-to-front or front-to-back?
 	bool isReversed() const;
-	/// adds a cloud of particles at the projectile's location
-	void addVaporCloud();
 };
 
 }
