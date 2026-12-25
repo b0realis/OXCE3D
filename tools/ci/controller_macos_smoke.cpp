@@ -1077,6 +1077,10 @@ int main(int argc,char **argv){try{
  require((deck.enabled&1)&&deck.detail.find("TU left")!=std::string::npos,"wheel reports remaining time units");
  key(SDLK_ESCAPE,true);key(SDLK_ESCAPE,false);settle();
  require(!deck.wheel&&top()==bs&&actor->getTimeUnits()==wallet,"wheel Escape costs no time and opens no menu");
+ // Finding a friendly may turn the soldier through several facings. Measure
+ // only the cost of the previews, independent of the starting direction.
+ const bool turnCost=Options::fpsTurnCost;
+ Options::fpsTurnCost=false;
  const bool warning=Options::fpsFriendlyFireWarning;
  const auto laser=Options::fpsTrajectory;
  const bool ring=Options::fpsBlastRadius;
@@ -1134,6 +1138,7 @@ int main(int argc,char **argv){try{
  Options::fpsFriendlyFireWarning=false;
  (mode->*member(ProjectAim{}))(actor,true);
  require((mode->*member(Risk{}))==AimRisk::None&&actor->getTimeUnits()==wallet,"disabling clears warning and previews never spend TU");
+ Options::fpsTurnCost=turnCost;
  Options::fpsTrajectory=laser;Options::fpsBlastRadius=ring;Options::fpsFriendlyFireWarning=warning;settle();
  for(size_t n=0;actor!=beforeChecks && n<battle->getUnits()->size();++n){pressPad(PadLB);settle();actor=battle->getSelectedUnit();}
  require(actor==beforeChecks,"return to original actor after wheel checks");
