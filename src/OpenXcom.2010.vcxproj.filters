@@ -329,6 +329,108 @@
     <ClCompile Include="Battlescape\Explosion.cpp">
       <Filter>Battlescape</Filter>
     </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonApi.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonController.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\ControllerKeyboardState.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonChains.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonDamageNumbers.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonMode.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonModeDeck.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonModeCamera.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonModeHud.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonModeMovement.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonModeShooting.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonModeSoldierStates.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonMapState.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonMinimap.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonModeWeaponInHand.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonParticles.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonSpriteHits.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonQuickDeaths.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonScanner.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonSounds.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonView.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewEffects.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewFlares.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewRayCasting.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewScreenEffects.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewShots.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewSprites.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewTerrain.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewUfo.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonViewUpscaling.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonVoxelModel.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonVoxelBodies.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\FirstPersonVoxelUnits.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
+    <ClCompile Include="FirstPerson\OptionsFirstPersonState.cpp">
+      <Filter>FirstPerson</Filter>
+    </ClCompile>
     <ClCompile Include="Geoscape\ItemsArrivingState.cpp">
       <Filter>Geoscape</Filter>
     </ClCompile>
@@ -1571,6 +1673,66 @@
     <ClInclude Include="Battlescape\Explosion.h">
       <Filter>Battlescape</Filter>
     </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonApi.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonController.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\ControllerKeyboardState.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonChains.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonDamageNumbers.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonMapState.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonMinimap.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonMode.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonModeShared.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonParticles.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonScanner.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonSounds.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonView.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonViewRayWalk.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonViewShared.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonVoxelModel.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonVoxelBodies.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\FirstPersonVoxelUnits.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\OptionsFirstPersonState.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPerson\RuleFirstPerson.h">
+      <Filter>FirstPerson</Filter>
+    </ClInclude>
     <ClInclude Include="Basescape\TransfersState.h">
       <Filter>Basescape</Filter>
     </ClInclude>
@@ -2730,6 +2892,9 @@
     </Filter>
     <Filter Include="Battlescape">
       <UniqueIdentifier>{f7e493ce-c074-420c-8b38-40d81b2d0509}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="FirstPerson">
+      <UniqueIdentifier>{3d0f1a5e-7c42-4b9e-9a61-0f5e3d0c1b23}</UniqueIdentifier>
     </Filter>
     <Filter Include="Savegame">
       <UniqueIdentifier>{3b64dd6e-f151-4246-a211-0c6fec5766c5}</UniqueIdentifier>

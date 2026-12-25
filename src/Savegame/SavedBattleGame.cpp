@@ -31,6 +31,7 @@
 #include "../Battlescape/Pathfinding.h"
 #include "../Battlescape/TileEngine.h"
 #include "../Battlescape/BattlescapeState.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include "../Battlescape/BattlescapeGame.h"
 #include "../Battlescape/Position.h"
 #include "../Battlescape/Inventory.h"
@@ -92,6 +93,12 @@ SavedBattleGame::SavedBattleGame(Mod *rule, Language *lang, bool isPreview) :
  */
 SavedBattleGame::~SavedBattleGame()
 {
+	if (Tile::changeCountsFirst == _tiles.data()) // (OpenXcom3D: its tiles' change counts gone with them, see Tile::noteChange)
+	{
+		Tile::changeCounts = nullptr;
+		Tile::changeCountsFirst = nullptr;
+		Tile::changeCountsSize = 0;
+	}
 	for (auto* mds : _mapDataSets)
 	{
 		mds->unloadData();
@@ -168,6 +175,13 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 	reader.tryRead("reinforcementsBlocks", _reinforcementsBlocks);
 	reader.tryRead("flattenedMapTerrainNames", _flattenedMapTerrainNames);
 	reader.tryRead("flattenedMapBlockNames", _flattenedMapBlockNames);
+	reader.tryRead("openxcom3dBrokenGlass", _brokenGlass); // (OpenXcom3D: the 3D view's broken window glass)
+	std::sort(_brokenGlass.begin(), _brokenGlass.end());
+	reader.tryRead("openxcom3dBlood", _blood); // (OpenXcom3D: setting "Blood trails", the blood on the floors)
+	reader.tryRead("openxcom3dGore", _gore); // (OpenXcom3D: setting "Gore", the bursts' bloodstains)
+	reader.tryRead("openxcom3dCharred", _charred); // (and the units fire killed, their bodies charred)
+	_blood.resize(_blood.size() / 3 * 3);
+	_gore.resize(_gore.size() / 5 * 5);
 	reader.tryRead("globalshade", _globalShade);
 	reader.tryRead("turn", _turn);
 	reader.tryRead("bughuntMinTurn", _bughuntMinTurn);
@@ -531,6 +545,22 @@ void SavedBattleGame::save(YAML::YamlNodeWriter writer) const
 	writer.write("reinforcementsBlocks", _reinforcementsBlocks);
 	writer.write("flattenedMapTerrainNames", _flattenedMapTerrainNames);
 	writer.write("flattenedMapBlockNames", _flattenedMapBlockNames);
+	if (!_brokenGlass.empty())
+	{
+		writer.write("openxcom3dBrokenGlass", _brokenGlass); // (OpenXcom3D: the 3D view's broken window glass)
+	}
+	if (!_blood.empty())
+	{
+		writer.write("openxcom3dBlood", _blood); // (OpenXcom3D: setting "Blood trails", the blood on the floors)
+	}
+	if (!_gore.empty())
+	{
+		writer.write("openxcom3dGore", _gore); // (OpenXcom3D: setting "Gore", the bursts' bloodstains)
+	}
+	if (!_charred.empty())
+	{
+		writer.write("openxcom3dCharred", _charred); // (OpenXcom3D: setting "Gore", the units fire killed)
+	}
 	writer.write("globalshade", _globalShade);
 	writer.write("turn", _turn);
 	writer.write("bughuntMinTurn", _bughuntMinTurn);
@@ -648,11 +678,20 @@ void SavedBattleGame::initMap(int mapsize_x, int mapsize_y, int mapsize_z, bool 
 	_mapsize_z = mapsize_z;
 
 	_tiles.clear();
+	_brokenGlass.clear(); // (OpenXcom3D: a new map, its windows whole)
+	_blood.clear(); // (OpenXcom3D: a new map, no blood on it)
+	_gore.clear();
+	_charred.clear();
 	_tiles.reserve(_mapsize_z * _mapsize_y * _mapsize_x);
 	for (int i = 0; i < _mapsize_z * _mapsize_y * _mapsize_x; ++i)
 	{
 		_tiles.push_back(Tile(getTileCoords(i), this));
 	}
+	// (OpenXcom3D: its tiles' change counts, all on the count now: see Tile::noteChange)
+	_tileChangeCounts.assign(_tiles.size(), ++Tile::changeCountNow);
+	Tile::changeCounts = _tileChangeCounts.data();
+	Tile::changeCountsFirst = _tiles.data();
+	Tile::changeCountsSize = _tiles.size();
 
 }
 
@@ -1258,7 +1297,9 @@ void SavedBattleGame::newTurnUpdateScripts()
 			continue;
 		}
 
+		const bool corroding = bu->getHealth() > 0 && FirstPerson::corrosiveTurn(this, bu);
 		ModScript::scriptCallback<ModScript::NewTurnUnit>(bu->getArmor(), bu, this, this->getTurn(), _side);
+		if (corroding && bu->getHealth() <= 0) FirstPerson::diedOfCorrosion(this, bu);
 	}
 
 	for (auto* item : _items)
@@ -1598,7 +1639,11 @@ void SavedBattleGame::endTurn()
 
 		if (bu->getFaction() == _side)
 		{
+			const int healthBefore = bu->getHealth(), woundsBefore = bu->getFatalWounds(); // (OpenXcom3D: settings "Gore", one the fire on it kills is charred, and "Kill feed", it bled out or burned)
+			const bool burning = bu->getFire() > 0;
 			bu->prepareNewTurn();
+			if (healthBefore > 0 && bu->getHealth() <= 0) FirstPerson::diedAsTurnBegan(this, bu, healthBefore, woundsBefore, burning);
+			FirstPerson::bleed(this, bu, true); // (OpenXcom3D: setting "Blood trails", the turn's blood where it stays)
 		}
 		else if (bu->getOriginalFaction() == _side)
 		{
@@ -2453,6 +2498,7 @@ void SavedBattleGame::prepareNewTurn()
 					}
 				}
 				getTileEngine()->applyGravity(tileOnFire);
+				FirstPerson::settlePileAbove(this, tileOnFire);
 			}
 		}
 	}
@@ -2534,6 +2580,7 @@ void SavedBattleGame::prepareNewTurn()
 	{
 		bu->calculateEnviDamage(mod, this);
 	}
+	FirstPerson::charBodiesInFire(this); // (OpenXcom3D: setting "Gore", bodies lying where the fire spread, GitHub issue #322)
 
 	//fov and light udadates are done in `BattlescapeGame::endTurn`
 }
@@ -2699,6 +2746,10 @@ bool SavedBattleGame::eyesOnTarget(UnitFaction faction, BattleUnit* unit)
  */
 bool SavedBattleGame::addFallingUnit(BattleUnit* unit)
 {
+	if (FirstPerson::noclipFloats(getBattleState(), unit))
+	{
+		return false; // (OpenXcom3D: Doom IDCLIP, X-COM's units float where they are)
+	}
 	bool add = true;
 	for (auto* bu : _fallingUnits)
 	{
@@ -3393,6 +3444,7 @@ const std::string& SavedBattleGame::getHiddenMovementBackground() const
  */
 void SavedBattleGame::appendToHitLog(HitLogEntryType type, UnitFaction faction)
 {
+	FirstPerson::hitLogged(getBattleState(), type, faction, std::string()); // (OpenXcom3D: the Live command feed's hit log tab, both sides' turns)
 	if (_side != FACTION_PLAYER) return;
 	_hitLog->appendToHitLog(type, faction);
 }
@@ -3402,6 +3454,7 @@ void SavedBattleGame::appendToHitLog(HitLogEntryType type, UnitFaction faction)
  */
 void SavedBattleGame::appendToHitLog(HitLogEntryType type, UnitFaction faction, const std::string &text)
 {
+	FirstPerson::hitLogged(getBattleState(), type, faction, text); // (OpenXcom3D: the Live command feed's hit log tab, both sides' turns)
 	if (_side != FACTION_PLAYER) return;
 	_hitLog->appendToHitLog(type, faction, text);
 }

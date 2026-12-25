@@ -26,6 +26,7 @@ namespace OpenXcom
 {
 
 class Game;
+class TextEdit;
 class Surface;
 class InteractiveSurface;
 class Window;
@@ -98,6 +99,8 @@ public:
 	virtual void think();
 	/// Blits the state to the screen.
 	virtual void blit();
+	/// Does this state want the mouse captured for relative motion (e.g. first-person mouse look)?
+	virtual bool wantsMouseCapture() const { return false; }
 	/// Hides all the state surfaces.
 	void hideAll();
 	/// Shows all the state surfaces.
@@ -124,6 +127,8 @@ public:
 	void applyBattlescapeTheme(const std::string& category);
 	/// Sets game object pointer
 	static void setGamePtr(Game* game);
+	/// Visible text field currently accepting input (for the controller keyboard).
+	TextEdit *getFocusedTextEdit() const;
 	/// Sets a modal surface.
 	void setModal(InteractiveSurface *surface);
 

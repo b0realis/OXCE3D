@@ -22,7 +22,7 @@
 namespace OpenXcom
 {
 
-const SDLKey InteractiveSurface::SDLK_ANY = (SDLKey)-1; // using an unused keycode to represent an "any key"
+const SDLKey InteractiveSurface::SDLK_ANY = SDLK_LAST; // an unused keycode (inside the enum's range) to represent an "any key"
 
 /**
  * Sets up a blank interactive surface with the specified size and position.
@@ -70,6 +70,10 @@ bool InteractiveSurface::isButtonPressed(Uint8 button) const
 
 void InteractiveSurface::setButtonPressed(Uint8 button, bool pressed)
 {
+	if (button == 0)
+	{
+		return; // no button (e.g. drag scrolling switched off); SDL_BUTTON(0) would shift by -1
+	}
 	if (pressed)
 	{
 		_buttonsPressed |= SDL_BUTTON(button);

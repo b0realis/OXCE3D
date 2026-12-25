@@ -85,6 +85,8 @@ public:
 	bool isCraftPermitted(const std::string& craftType) const;
 	/// Checks if the soldier type is permitted.
 	bool isSoldierTypePermitted(const std::string& soldierType) const;
+	/// Read the available replacements without rolling a choice during a preview.
+	const std::map<std::string, int> *getArmorReplacements(const std::string& soldierType, const std::string& armorType) const;
 	/// Gets the replacement armor.
 	std::string getArmorReplacement(const std::string& soldierType, const std::string& armorType) const;
 	/// Gets the replacement craft.

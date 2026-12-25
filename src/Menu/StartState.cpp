@@ -112,14 +112,15 @@ StartState::StartState() : _anim(0)
 }
 
 /**
- * Kill the thread in case the game is quit early.
+ * Waits for the loading thread if the game is quit while it still loads.
+ * (OpenXcom3D: it was "killed" with SDL_KillThread, which sdl12-compat never does: it only lets the thread go on alone
+ * and writes "WARNING: this app used SDL_KillThread(), an unforgivable curse. This program should be fixed. No thread
+ * was actually harmed." on the console. And that at every start: the thread, finished, was never let go of. Now it is
+ * waited for as it finishes (see think), or here.)
  */
 StartState::~StartState()
 {
-	if (_thread != 0)
-	{
-		SDL_KillThread(_thread);
-	}
+	joinLoading();
 	delete _font;
 	delete _timer;
 	delete _lang;
@@ -151,6 +152,18 @@ void StartState::init()
 }
 
 /**
+ * Waits for the loading thread to end, if there is one (OpenXcom3D: see ~StartState).
+ */
+void StartState::joinLoading()
+{
+	if (_thread != 0)
+	{
+		SDL_WaitThread(_thread, nullptr);
+		_thread = 0;
+	}
+}
+
+/**
  * If the loading fails, it shows an error, otherwise moves on to the game.
  */
 void StartState::think()
@@ -158,6 +171,10 @@ void StartState::think()
 	State::think();
 	_timer->think(this, 0);
 
+	if (loading == LOADING_FAILED || loading == LOADING_SUCCESSFUL)
+	{
+		joinLoading(); // (OpenXcom3D: it has finished: its end waited for, see ~StartState)
+	}
 	switch (loading)
 	{
 	case LOADING_FAILED:

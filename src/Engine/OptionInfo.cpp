@@ -104,8 +104,9 @@ void OptionInfo::load(const YAML::YamlNodeReader& reader) const
 		break;
 	case OPTION_KEY:
 		*(_ref.k) = (SDLKey)reader[ryml::to_csubstr(_id)].readVal((int)_def.k);
-		if (*(_ref.k) == SDLK_LSHIFT || *(_ref.k) == SDLK_LALT || *(_ref.k) == SDLK_LCTRL ||
+		if ((*(_ref.k) == SDLK_LSHIFT || *(_ref.k) == SDLK_LALT || *(_ref.k) == SDLK_LCTRL ||
 			*(_ref.k) == SDLK_RSHIFT || *(_ref.k) == SDLK_RALT || *(_ref.k) == SDLK_RCTRL)
+			&& _id != "keyFpsLeanHold" && _id != "keyFpsShowFacing") // OpenXcom3D add-on: its lean key (held with the strafe keys) and its facing key (held) may be one
 		{
 			*(_ref.k) = SDLK_UNKNOWN;
 		}

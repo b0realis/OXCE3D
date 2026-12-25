@@ -26,6 +26,8 @@ namespace OpenXcom
 
 class TextButton;
 class TextList;
+class Text;
+class TextEdit;
 
 /**
  * Options window that displays the
@@ -55,9 +57,22 @@ private:
 	int _offsetAIMin = -1;
 	int _offsetAIMax = -1;
 
+	// OpenXcom3D add-on: typing searches both lists at once, as the 3D VIEW tab does (a player, GitHub issue #297: "query
+	// options also apply to advanced oxc and oxce options?").
+	bool _searching = false;
+	Text *_txtSearch;
+	TextEdit *_edtSearch;
+	std::vector<OptionInfo*> _rowSettings; // (while searching: each row's setting, null for a heading or a blank)
+	void startSearch();
+	void endSearch();
+	void edtSearchChange(Action *action);
+	void listSearch();
+
 	void addSettings(const std::vector<OptionInfo> &settings);
 	OptionInfo *getSetting(size_t sel);
 public:
+	/// Typing starts a search (OpenXcom3D add-on); Esc ends it.
+	void handle(Action *action) override;
 	/// Creates the Advanced state.
 	OptionsAdvancedState(OptionsOrigin origin);
 	/// Cleans up the Advanced state.

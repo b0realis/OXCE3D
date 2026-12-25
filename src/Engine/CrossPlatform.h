@@ -190,6 +190,10 @@ namespace CrossPlatform
 	std::vector<std::string> findUserFolders();
 	/// Finds the game's config folder in the system.
 	std::string findConfigFolder();
+	/// OpenXcom3D: the folder for the log (Linux: the XDG state folder), or empty.
+	std::string findStateFolder();
+	/// OpenXcom3D: a portable game's profile, user/ beside its bin/ (Linux), or empty.
+	std::string findPortableUserFolder();
 	/// Searches the data folders and returns the full path for a data file
 	/// when given a relative path, like "units/zombie.pck".  returns the passed-in
 	/// filename if the file is not found

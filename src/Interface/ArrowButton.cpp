@@ -315,6 +315,7 @@ void ArrowButton::think()
  */
 void ArrowButton::scroll()
 {
+	_timer->setInterval(50);
 	if (_shape == ARROW_BIG_UP)
 	{
 		_list->scrollUp(false);
@@ -337,6 +338,10 @@ void ArrowButton::mousePress(Action *action, State *state)
 	{
 		if (action->getDetails()->button.button == SDL_BUTTON_LEFT)
 		{
+			// A mouse or controller tap can finish within one frame. Move
+			// immediately, then allow time to release before auto-repeat.
+			scroll();
+			_timer->setInterval(300);
 			_timer->start();
 		}
 		else if (action->getDetails()->button.button == SDL_BUTTON_WHEELUP) _list->scrollUp(false, true);

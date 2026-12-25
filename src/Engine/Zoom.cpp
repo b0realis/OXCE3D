@@ -18,7 +18,10 @@
  */
 
 #include "Zoom.h"
+#include <algorithm>
+#include "../FirstPerson/FirstPersonApi.h" // OpenXcom3D: the 3D view at the display's size (see flipWithZoom)
 
+#include <cstring>
 #include "Surface.h"
 #include "Logger.h"
 #include "Options.h"
@@ -676,7 +679,16 @@ void Zoom::flipWithZoom(SDL_Surface *src, SDL_Surface *dst, int topBlackBand, in
 		{
 			SDL_BlitSurface(src, 0, glOut->surface.get(), 0); // TODO; this is less than ideal...
 
-			glOut->refresh(glOut->linear, glOut->iwidth, glOut->iheight, dst->w, dst->h, topBlackBand, bottomBlackBand, leftBlackBand, rightBlackBand);
+			const int x = std::max(0, leftBlackBand), y = std::max(0, topBlackBand);
+			const int w = dst->w - x - std::max(0, rightBlackBand), h = dst->h - y - std::max(0, bottomBlackBand);
+			// Compose before a curved display filter so its distortion cannot split the HUD from the view.
+			const bool curved = glOut->glprogram && FirstPerson::filterComposedView() && w > 0 && h > 0;
+			glOut->refresh(!curved && glOut->linear, glOut->iwidth, glOut->iheight, dst->w, dst->h,
+				topBlackBand, bottomBlackBand, leftBlackBand, rightBlackBand, curved ? OpenGL::Pass::Unfiltered : OpenGL::Pass::Normal);
+			FirstPerson::presentAtFlipOpenGl(src, x, y, w, h, dst->h);
+			if (curved) glOut->refresh(glOut->linear, w, h, dst->w, dst->h,
+				y, dst->h - y - h, x, dst->w - x - w, OpenGL::Pass::Composed);
+			FirstPerson::grabAtFlipOpenGl(dst->w, dst->h); // OpenXcom3D: OPENXCOM3D_SHOT, a developer switch
 			SDL_GL_SwapBuffers();
 		}
 #endif
@@ -702,6 +714,26 @@ void Zoom::flipWithZoom(SDL_Surface *src, SDL_Surface *dst, int topBlackBand, in
 		SDL_BlitSurface(tmp, NULL, dst, &dstrect);
 		SDL_FreeSurface(tmp);
 	}
+}
+
+
+// Exact 2x and 4x palette scaling for the unfiltered software output. Expand
+// one row, then copy it vertically. Byte access works with unaligned surfaces
+// and skips both surfaces' row padding.
+template<int Scale>
+static int zoomPaletteRows(const SDL_Surface *src, SDL_Surface *dst)
+{
+	for (int y = 0; y < src->h; ++y)
+	{
+		const Uint8 *from = static_cast<const Uint8 *>(src->pixels) + y * src->pitch;
+		Uint8 *to = static_cast<Uint8 *>(dst->pixels) + (y * Scale) * dst->pitch;
+		for (int x = 0; x < src->w; ++x)
+		{
+			for (int i = 0; i < Scale; ++i) to[x * Scale + i] = from[x];
+		}
+		for (int i = 1; i < Scale; ++i) std::memcpy(to + i * dst->pitch, to, dst->w);
+	}
+	return 0;
 }
 
 
@@ -841,6 +873,12 @@ int Zoom::_zoomSurfaceY(SDL_Surface * src, SDL_Surface * dst, int flipx, int fli
 	{
 		Log(LOG_INFO) << "Using software scaling routine. For best results, try an OpenGL filter.";
 		proclaimed = true;
+	}
+
+	if (!flipx && !flipy && src->format->BytesPerPixel == 1 && dst->format->BytesPerPixel == 1)
+	{
+		if (dst->w == src->w * 2 && dst->h == src->h * 2) return zoomPaletteRows<2>(src, dst);
+		if (dst->w == src->w * 4 && dst->h == src->h * 4) return zoomPaletteRows<4>(src, dst);
 	}
 
 	/*

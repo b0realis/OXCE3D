@@ -54,6 +54,8 @@ public:
 	StartState();
 	/// Cleans up the Start state.
 	~StartState();
+	/// Waits for the loading thread to end, if there is one (OpenXcom3D: no SDL_KillThread).
+	void joinLoading();
 	/// Reset everything.
 	void init() override;
 	/// Displays messages.

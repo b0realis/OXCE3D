@@ -441,10 +441,97 @@ set ( rapidyaml_src
 
 )
 
+# OpenXcom3D first-person add-on; -DOXCE_FIRSTPERSON=OFF builds stock OXCE
+if ( OXCE_FIRSTPERSON )
+  # Packages often share a version. Stamp the add-on checkout, never OXCE's pinned HEAD.
+  # Watch the active ref too so an incremental Make build picks up a new commit.
+  set(ox3d_revision "local")
+  get_filename_component(ox3d_root "${CMAKE_SOURCE_DIR}/.." ABSOLUTE)
+  # Container jobs may not own the checkout, so Git can refuse to read it.
+  # Use the workflow's exact revision without relaxing Git's ownership checks.
+  if("$ENV{GITHUB_ACTIONS}" STREQUAL "true" AND EXISTS "${ox3d_root}/openxcom3d.patch")
+    set(ox3d_revision "$ENV{GITHUB_SHA}")
+    string(LENGTH "${ox3d_revision}" ox3d_length)
+    if(NOT ox3d_length EQUAL 40 OR NOT ox3d_revision MATCHES "^[0-9a-f]+$")
+      message(FATAL_ERROR "Missing or invalid OpenXcom3D build revision")
+    endif()
+  elseif(EXISTS "${ox3d_root}/.git" AND EXISTS "${ox3d_root}/openxcom3d.patch")
+    execute_process(COMMAND git rev-parse --verify HEAD WORKING_DIRECTORY "${ox3d_root}"
+                    OUTPUT_VARIABLE ox3d_sha OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(ox3d_sha MATCHES "^[0-9a-f]+$")
+      set(ox3d_revision "${ox3d_sha}")
+      execute_process(COMMAND git symbolic-ref -q HEAD WORKING_DIRECTORY "${ox3d_root}"
+                      OUTPUT_VARIABLE ox3d_branch OUTPUT_STRIP_TRAILING_WHITESPACE)
+      foreach(ref HEAD ${ox3d_branch})
+        execute_process(COMMAND git rev-parse --git-path "${ref}" WORKING_DIRECTORY "${ox3d_root}"
+                        OUTPUT_VARIABLE path OUTPUT_STRIP_TRAILING_WHITESPACE)
+        get_filename_component(path "${path}" ABSOLUTE BASE_DIR "${ox3d_root}")
+        if(EXISTS "${path}")
+          set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+        endif()
+      endforeach()
+    endif()
+  endif()
+  set_property(SOURCE FirstPerson/FirstPersonApi.cpp Engine/Options.cpp APPEND PROPERTY
+               COMPILE_DEFINITIONS "OX3D_REVISION=\"${ox3d_revision}\"")
+  set ( firstperson_src
+    FirstPerson/ControllerKeyboardState.cpp
+    FirstPerson/FirstPersonController.cpp
+    FirstPerson/FirstPersonApi.cpp
+    FirstPerson/FirstPersonChains.cpp
+    FirstPerson/FirstPersonDamageNumbers.cpp
+    FirstPerson/FirstPersonKillFeed.cpp
+    FirstPerson/FirstPersonGpu.cpp
+    FirstPerson/FirstPersonGpuWindows.cpp
+    FirstPerson/FirstPersonPresent.cpp
+    FirstPerson/FirstPersonMode.cpp
+    FirstPerson/FirstPersonModeDeck.cpp
+    FirstPerson/FirstPersonModeCamera.cpp
+    FirstPerson/FirstPersonModeHud.cpp
+    FirstPerson/FirstPersonModeMovement.cpp
+    FirstPerson/FirstPersonModeShooting.cpp
+    FirstPerson/FirstPersonModeSoldierStates.cpp
+    FirstPerson/FirstPersonModeVr.cpp
+    FirstPerson/FirstPersonMapState.cpp
+    FirstPerson/FirstPersonMinimap.cpp
+    FirstPerson/FirstPersonModeFeed.cpp
+    FirstPerson/FirstPersonModeWeaponInHand.cpp
+    FirstPerson/FirstPersonParticles.cpp
+    FirstPerson/FirstPersonSpriteHits.cpp
+    FirstPerson/FirstPersonQuickDeaths.cpp
+    FirstPerson/FirstPersonScanner.cpp
+    FirstPerson/FirstPersonSounds.cpp
+    FirstPerson/FirstPersonAmbience.cpp
+    FirstPerson/FirstPersonView.cpp
+    FirstPerson/FirstPersonViewEffects.cpp
+    FirstPerson/FirstPersonViewGpu.cpp
+    FirstPerson/FirstPersonViewGpuEffects.cpp
+    FirstPerson/FirstPersonViewFlares.cpp
+    FirstPerson/FirstPersonViewRayCasting.cpp
+    FirstPerson/FirstPersonViewScreenEffects.cpp
+    FirstPerson/FirstPersonViewShots.cpp
+    FirstPerson/FirstPersonViewSprites.cpp
+    FirstPerson/FirstPersonViewStereo.cpp
+    FirstPerson/FirstPersonViewTerrain.cpp
+    FirstPerson/FirstPersonViewUfo.cpp
+    FirstPerson/FirstPersonViewUpscaling.cpp
+    FirstPerson/FirstPersonVoxelBodies.cpp
+    FirstPerson/FirstPersonVoxelBodiesFine.cpp
+    FirstPerson/FirstPersonVoxelModel.cpp
+    FirstPerson/FirstPersonVoxelUnits.cpp
+    FirstPerson/FirstPersonVr.cpp
+    FirstPerson/OptionsFirstPersonState.cpp
+  )
+else ()
+  set ( firstperson_src )
+  add_definitions ( -DOXCE_NO_FIRSTPERSON )
+endif ()
+
 set ( cxx_src
     ${root_src}
     ${basescape_src}
     ${battlescape_src}
+    ${firstperson_src}
     ${engine_src}
     ${geoscape_src}
     ${interface_src}
@@ -627,7 +714,13 @@ if (WIN32)
   set(WIN32_LIBS imagehlp dbghelp)
 endif(WIN32)
 
-target_link_libraries ( openxcom ${system_libs} ${PKG_DEPS_LDFLAGS} ${EXTRA_XCOM_LIBS} ${WIN32_LIBS} )
+# the first-person view renders on several threads
+find_package ( Threads REQUIRED )
+
+target_link_libraries ( openxcom ${system_libs} ${PKG_DEPS_LDFLAGS} ${EXTRA_XCOM_LIBS} ${WIN32_LIBS} Threads::Threads ${CMAKE_DL_LIBS} )
+if ( APPLE AND OXCE_FIRSTPERSON )
+	target_link_libraries ( openxcom "-framework IOSurface" "-framework CoreFoundation" )
+endif()
 
 # Pack libraries into bundle and link executable appropriately
 if ( APPLE AND CREATE_BUNDLE )

@@ -22,6 +22,8 @@
 #include "../Engine/Options.h"
 #include "../Engine/Timer.h"
 #include "../fmath.h"
+#include <algorithm> // (OpenXcom3D: see scrollTick)
+#include <SDL_timer.h>
 
 namespace OpenXcom
 {
@@ -105,12 +107,14 @@ void Camera::mouseRelease(Action *action, State *)
 		_scrollMouseY = 0;
 		_scrollMouseTimer->stop();
 		_scrollTrigger = false;
-		int posX = action->getXMouse();
-		int posY = action->getYMouse();
+		// (OpenXcom3D: the edges are the window's, see setViewWindow)
+		const int edgeWidth = _windowWidth > 0 ? _windowWidth : _screenWidth, edgeHeight = _windowWidth > 0 ? _windowHeight : _screenHeight;
+		int posX = action->getXMouse() - (int)(_windowX * action->getXScale());
+		int posY = action->getYMouse() - (int)(_windowY * action->getYScale());
 		if ((posX < (SCROLL_BORDER * action->getXScale()) && posX > 0)
-			|| (posX > (_screenWidth - SCROLL_BORDER) * action->getXScale())
+			|| (posX > (edgeWidth - SCROLL_BORDER) * action->getXScale())
 			|| (posY < (SCROLL_BORDER * action->getYScale()) && posY > 0)
-			|| (posY > (_screenHeight - SCROLL_BORDER) * action->getYScale()))
+			|| (posY > (edgeHeight - SCROLL_BORDER) * action->getYScale()))
 			// A cheap hack to avoid handling this event as a click
 			// on the map when the mouse is on the scroll-border
 			action->getDetails()->button.button = 0;
@@ -131,8 +135,10 @@ void Camera::mouseOver(Action *action, State *)
 
 	if (Options::battleEdgeScroll == SCROLL_AUTO || _scrollTrigger)
 	{
-		int posX = action->getXMouse();
-		int posY = action->getYMouse();
+		// (OpenXcom3D: with the map in a window of the screen, the edges it scrolls at are the window's, see setViewWindow)
+		const int edgeWidth = _windowWidth > 0 ? _windowWidth : _screenWidth, edgeHeight = _windowWidth > 0 ? _windowHeight : _screenHeight;
+		int posX = action->getXMouse() - (int)(_windowX * action->getXScale());
+		int posY = action->getYMouse() - (int)(_windowY * action->getYScale());
 		int scrollSpeed = Options::battleScrollSpeed;
 
 		//left scroll
@@ -146,14 +152,14 @@ void Camera::mouseOver(Action *action, State *)
 				_scrollMouseY = scrollSpeed/2;
 			}
 			//upleft
-			else if (posY > (_screenHeight - SCROLL_DIAGONAL_EDGE) * action->getYScale())
+			else if (posY > (edgeHeight - SCROLL_DIAGONAL_EDGE) * action->getYScale())
 			{
 				_scrollMouseY = -scrollSpeed/2;
 			}
 			else _scrollMouseY = 0;
 		}
 		//right scroll
-		else if (posX > (_screenWidth - SCROLL_BORDER) * action->getXScale())
+		else if (posX > (edgeWidth - SCROLL_BORDER) * action->getXScale())
 		{
 			_scrollMouseX = -scrollSpeed;
 			// if close to top or bottom, also scroll diagonally
@@ -163,7 +169,7 @@ void Camera::mouseOver(Action *action, State *)
 				_scrollMouseY = scrollSpeed/2;
 			}
 			//upright
-			else if (posY > (_screenHeight - SCROLL_DIAGONAL_EDGE) * action->getYScale())
+			else if (posY > (edgeHeight - SCROLL_DIAGONAL_EDGE) * action->getYScale())
 			{
 				_scrollMouseY = -scrollSpeed/2;
 			}
@@ -186,14 +192,14 @@ void Camera::mouseOver(Action *action, State *)
 				_scrollMouseY /=2;
 			}
 			//up right
-			else if (posX > (_screenWidth - SCROLL_DIAGONAL_EDGE) * action->getXScale())
+			else if (posX > (edgeWidth - SCROLL_DIAGONAL_EDGE) * action->getXScale())
 			{
 				_scrollMouseX = -scrollSpeed;
 				_scrollMouseY /=2;
 			}
 		}
 		//down
-		else if (posY > (_screenHeight- SCROLL_BORDER) * action->getYScale())
+		else if (posY > (edgeHeight - SCROLL_BORDER) * action->getYScale())
 		{
 			_scrollMouseY = -scrollSpeed;
 			// if close to left or right edge, also scroll diagonally
@@ -204,7 +210,7 @@ void Camera::mouseOver(Action *action, State *)
 				_scrollMouseY /=2;
 			}
 			//down right
-			else if (posX > (_screenWidth - SCROLL_DIAGONAL_EDGE) * action->getXScale())
+			else if (posX > (edgeWidth - SCROLL_DIAGONAL_EDGE) * action->getXScale())
 			{
 				_scrollMouseX = -scrollSpeed;
 				_scrollMouseY /=2;
@@ -218,6 +224,7 @@ void Camera::mouseOver(Action *action, State *)
 		if ((_scrollMouseX || _scrollMouseY) && !_scrollMouseTimer->isRunning() && !_scrollKeyTimer->isRunning() && 0==(SDL_GetMouseState(0,0)&SDL_BUTTON(Options::battleDragScrollButton)))
 		{
 			_scrollMouseTimer->start();
+			scrollTimerStarted(); // (OpenXcom3D: see scrollTick)
 		}
 		else if ((!_scrollMouseX && !_scrollMouseY) && _scrollMouseTimer->isRunning())
 		{
@@ -260,6 +267,7 @@ void Camera::keyboardPress(Action *action, State *)
 	if ((_scrollKeyX || _scrollKeyY) && !_scrollKeyTimer->isRunning() && !_scrollMouseTimer->isRunning() && 0==(SDL_GetMouseState(0,0)&SDL_BUTTON(Options::battleDragScrollButton)))
 	{
 		_scrollKeyTimer->start();
+		scrollTimerStarted(); // (OpenXcom3D: see scrollTick)
 	}
 	else if ((!_scrollKeyX && !_scrollKeyY) && _scrollKeyTimer->isRunning())
 	{
@@ -300,6 +308,7 @@ void Camera::keyboardRelease(Action *action, State *)
 	if ((_scrollKeyX || _scrollKeyY) && !_scrollKeyTimer->isRunning() && !_scrollMouseTimer->isRunning() && 0==(SDL_GetMouseState(0,0)&SDL_BUTTON(Options::battleDragScrollButton)))
 	{
 		_scrollKeyTimer->start();
+		scrollTimerStarted(); // (OpenXcom3D: see scrollTick)
 	}
 	else if ((!_scrollKeyX && !_scrollKeyY) && _scrollKeyTimer->isRunning())
 	{
@@ -312,7 +321,7 @@ void Camera::keyboardRelease(Action *action, State *)
  */
 void Camera::scrollMouse()
 {
-	scrollXY(_scrollMouseX, _scrollMouseY, true);
+	scrollTick(_scrollMouseX, _scrollMouseY); // (OpenXcom3D: see there)
 }
 
 /**
@@ -320,7 +329,107 @@ void Camera::scrollMouse()
  */
 void Camera::scrollKey()
 {
-	scrollXY(_scrollKeyX, _scrollKeyY, true);
+	scrollTick(_scrollKeyX, _scrollKeyY); // (OpenXcom3D: see there)
+}
+
+
+/**
+ * (OpenXcom3D) A scroll timer's tick: the map moved a step (as ever), or with 3DIso showing the map (see setScrollCatchUp)
+ * by as much of the step as the time since the last tick is of the classic map's step, the parts of
+ * a pixel carried over. The classic map moves its step at its scroll timers' ticks, 15 ms apart at least, about one a
+ * frame at its 60 frames a second, steadily. 3DIso's frames are drawn slower, and unevenly: whole steps at the timers'
+ * ticks, and those caught up with the clock, moved its picture 8, 0, 16, 8, 24, 0 pixels a frame where the map moves 8,
+ * 8, 8 (players: "3DIso scrolling is jagged compared to classical iso"). With the timers ticking each time round the
+ * game's loop (see setScrollCatchUp), the picture moves by the time between its frames: as far a frame, frame after
+ * frame, at the map's speed. Through the picture's zoom and turn (see setScrollTransform) before the parts carried, so
+ * that small moves aren't rounded away. A slow frame moves a tenth of a second's worth at most.
+ * @param x The step across.
+ * @param y The step down.
+ */
+void Camera::scrollTick(int x, int y)
+{
+	if (!_scrollCatchUp)
+	{
+		scrollXY(x, y, true);
+		return;
+	}
+	const Uint32 now = SDL_GetTicks(), since = now - _scrollLastTick;
+	_scrollLastTick = now;
+	// (the classic map's step: a tick of its scroll timers, 15 ms apart at least and checked each time round the game's loop,
+	// which goes round every millisecond or two whatever the frame rate: a step in 16 ms, measured)
+	const double stepTime = 16.0;
+	// (a frame of over a tenth of a second moves as far as a tenth's: at 3 frames a second the picture still scrolls, and a
+	// pause in the game doesn't throw it far; the first tick after a timer started moves by the time since, see
+	// scrollTimerStarted)
+	const double moved = std::min<Uint32>(since, 100);
+	double moveX = x * (moved / stepTime), moveY = y * (moved / stepTime);
+	if (_scrollTransform) _scrollTransform(moveX, moveY);
+	_scrollCarry[0] += moveX;
+	_scrollCarry[1] += moveY;
+	const int byX = (int)_scrollCarry[0], byY = (int)_scrollCarry[1]; // (whole pixels, toward nothing: the rest carried)
+	_scrollCarry[0] -= byX;
+	_scrollCarry[1] -= byY;
+	if (byX || byY) scrollXY(byX, byY, true, true);
+}
+
+/**
+ * (OpenXcom3D) With 3DIso showing the map, the edge or key scrolling moved on to now, as 3DIso takes the camera for its
+ * frame (see FirstPersonMode::updateIsoView): the timers tick first in the battle's think, and the rest of a slow think
+ * showed in the next frame's move.
+ */
+void Camera::scrollNow()
+{
+	if (!_scrollCatchUp) return;
+	if (_scrollMouseTimer && _scrollMouseTimer->isRunning()) scrollTick(_scrollMouseX, _scrollMouseY);
+	else if (_scrollKeyTimer && _scrollKeyTimer->isRunning()) scrollTick(_scrollKeyX, _scrollKeyY);
+}
+
+/**
+ * (OpenXcom3D) A scroll timer started: its first tick moves by the time since now (see scrollTick), not since the last
+ * scroll's.
+ */
+void Camera::scrollTimerStarted()
+{
+	_scrollLastTick = SDL_GetTicks();
+	_scrollCarry[0] = _scrollCarry[1] = 0.0;
+}
+
+/**
+ * (OpenXcom3D) The move on the screen that moved the map by (x, y): through the inverse of the scroll transform, which is
+ * linear (3DIso's picture zoomed and turned: see setScrollTransform), measured on the screen's two axes. OXCE's drag
+ * scroll keeps its cursor on the grabbed point by the map's move; under the transform that is not the picture's move,
+ * and the cursor fell behind it, or went sideways on a turned picture (a player, GitHub issue #301: "Mouse comes off
+ * cursor when middle mouse click scrolling battlescape").
+ * @param x The map's move across, in its pixels; set to the screen's.
+ * @param y ... and down.
+ */
+void Camera::screenMoveOf(double &x, double &y) const
+{
+	if (!_scrollTransform) return;
+	double acrossX = 1.0, acrossY = 0.0, downX = 0.0, downY = 1.0;
+	_scrollTransform(acrossX, acrossY);
+	_scrollTransform(downX, downY);
+	const double determinant = acrossX * downY - downX * acrossY;
+	if (std::abs(determinant) < 1e-9) return;
+	const double screenX = (downY * x - downX * y) / determinant, screenY = (acrossX * y - acrossY * x) / determinant;
+	x = screenX;
+	y = screenY;
+}
+
+/**
+ * (OpenXcom3D) 3DIso shows the map, or not: its edge and key scrolling move by the time gone (see scrollTick), the scroll
+ * timers ticking each time round the game's loop (a timer ticks once a time at most); the map's own, at their interval.
+ * @param on Whether 3DIso shows the map.
+ */
+void Camera::setScrollCatchUp(bool on)
+{
+	if (on == _scrollCatchUp) return;
+	_scrollCatchUp = on;
+	for (Timer *timer : { _scrollMouseTimer, _scrollKeyTimer })
+	{
+		if (timer) timer->setInterval(on ? 1 : 15); // (the map's own: Map::SCROLL_INTERVAL)
+	}
+	scrollTimerStarted();
 }
 
 /**
@@ -329,8 +438,17 @@ void Camera::scrollKey()
  * @param y Y deviation.
  * @param redraw Redraw map or not.
  */
-void Camera::scrollXY(int x, int y, bool redraw)
+void Camera::scrollXY(int x, int y, bool redraw, bool raw)
 {
+	if (_scrollTransform && !raw)
+	{
+		// (3DIso research: its picture zoomed or turned)
+		double moveX = x, moveY = y;
+		_scrollTransform(moveX, moveY);
+		x = (int)std::lround(moveX);
+		y = (int)std::lround(moveY);
+	}
+	const Position before = _mapOffset; // (OpenXcom3D: see takeScrolled)
 	_mapOffset.x += x;
 	_mapOffset.y += y;
 
@@ -338,7 +456,7 @@ void Camera::scrollXY(int x, int y, bool redraw)
 	{
 		int xx = 0;
 		int yy = 0;
-		convertScreenToMap((_screenWidth / 2), (_visibleMapHeight / 2), &xx, &yy);
+		convertScreenToMap(viewCentreX(), viewCentreY(), &xx, &yy); // (OpenXcom3D: see setViewWindow)
 		_center.x = xx;
 		_center.y = yy;
 
@@ -352,6 +470,8 @@ void Camera::scrollXY(int x, int y, bool redraw)
 		break;
 	}
 	while (true);
+	_scrolledBy.x += _mapOffset.x - before.x; // (OpenXcom3D: see takeScrolled)
+	_scrolledBy.y += _mapOffset.y - before.y;
 
 	_map->refreshSelectorPosition();
 	if (redraw) _map->invalidate();
@@ -365,11 +485,12 @@ void Camera::scrollXY(int x, int y, bool redraw)
  */
 void Camera::jumpXY(int x, int y)
 {
+	if (x || y) _focusChanged = true;
 	_mapOffset.x += x;
 	_mapOffset.y += y;
 	int xx = 0;
 	int yy = 0;
-	convertScreenToMap((_screenWidth / 2), (_visibleMapHeight / 2), &xx, &yy);
+	convertScreenToMap(viewCentreX(), viewCentreY(), &xx, &yy); // (OpenXcom3D: see setViewWindow)
 	_center.x = xx;
 	_center.y = yy;
 }
@@ -419,14 +540,15 @@ void Camera::setViewLevel(int viewlevel)
  */
 void Camera::centerOnPosition(Position mapPos, bool redraw)
 {
+	_focusChanged = true;
 	Position screenPos;
 	_center = mapPos;
 	_center.x = Clamp<int>(_center.x, -1, _mapsize_x);
 	_center.y = Clamp<int>(_center.y, -1, _mapsize_y);
 	convertMapToScreen(_center, &screenPos);
 
-	_mapOffset.x = -(screenPos.x - (_screenWidth / 2));
-	_mapOffset.y = -(screenPos.y - (_visibleMapHeight / 2));
+	_mapOffset.x = -(screenPos.x - viewCentreX()); // (OpenXcom3D: see setViewWindow)
+	_mapOffset.y = -(screenPos.y - viewCentreY());
 
 	_mapOffset.z = _center.z;
 	if (redraw) _map->draw();
@@ -537,8 +659,10 @@ Position Camera::getMapOffset() const
  * Sets the map offset.
  * @param pos The map offset.
  */
-void Camera::setMapOffset(const Position& pos)
+void Camera::setMapOffset(const Position& pos, bool refocus)
 {
+	// Returning to the shooter is a focus change. A temporary overlay offset is not.
+	if (refocus && pos != _mapOffset) _focusChanged = true;
 	_mapOffset = pos;
 }
 
@@ -583,6 +707,10 @@ bool Camera::isOnScreen(Position mapPos, const bool unitWalking, const int unitS
 	}
 	screenPos.x += _mapOffset.x + posx;
 	screenPos.y += _mapOffset.y + posy;
+	// (OpenXcom3D: with the map in a window of the screen, on the screen is in the window, with the icons at its foot)
+	const int edgeWidth = _windowWidth > 0 ? _windowWidth : _screenWidth, edgeHeight = _windowWidth > 0 ? _windowHeight : _screenHeight;
+	screenPos.x -= _windowX;
+	screenPos.y -= _windowY;
 	if (unitWalking)
 	{
 /* pretty hardcoded hack to handle overlapping by icons
@@ -601,20 +729,21 @@ __________
 			sizey += _spriteWidth/2;
 		}
 		if ( screenPos.x < 0 - sizex
-			|| screenPos.x >= _screenWidth + sizex
+			|| screenPos.x >= edgeWidth + sizex
 			|| screenPos.y < 0 - sizey
-			|| screenPos.y >= _screenHeight + sizey ) return false; //totally outside
-		int side = ( _screenWidth - _map->getIconWidth() ) / 2;
-		if ( (screenPos.y < (_screenHeight - _map->getIconHeight()) + sizey) ) return true; //above icons
-		if ( (side > 1) && ( (screenPos.x < side + sizex) || (screenPos.x >= (_screenWidth - side - sizex)) ) ) return true; //at sides (if there are any)
+			|| screenPos.y >= edgeHeight + sizey ) return false; //totally outside
+		if (!_windowIcons) return true; // (OpenXcom3D: a window without the icons: in it is on the screen)
+		int side = ( edgeWidth - _map->getIconWidth() ) / 2;
+		if ( (screenPos.y < (edgeHeight - _map->getIconHeight()) + sizey) ) return true; //above icons
+		if ( (side > 1) && ( (screenPos.x < side + sizex) || (screenPos.x >= (edgeWidth - side - sizex)) ) ) return true; //at sides (if there are any)
 		return false;
 	}
 	else
 	{
 		return screenPos.x >= 0
-			&& screenPos.x <= _screenWidth - 10
+			&& screenPos.x <= edgeWidth - 10
 			&& screenPos.y >= 0
-			&& screenPos.y <= _screenHeight - 10;
+			&& screenPos.y <= edgeHeight - 10;
 	}
 }
 
@@ -636,6 +765,54 @@ void Camera::stopKeyScrolling()
 void Camera::stopMouseScrolling()
 {
 	_scrollMouseTimer->stop();
+}
+
+/**
+ * (OpenXcom3D) Shows the map in a window of the screen (the Live command feed's drone feed): the camera then centres
+ * on the window's middle (over the icons at its foot), the mouse scrolls it at the window's edges, and on the screen
+ * means in the window. The map itself is drawn as ever, all over its surface; what is shown of it is the caller's.
+ * @param x, y The window's top left corner on the screen.
+ * @param width, height Its size (a width of 0: no window, the whole screen as ever).
+ * @param icons True if the game's icons stand at the window's foot (the middle is that of what they leave).
+ */
+void Camera::setViewWindow(int x, int y, int width, int height, bool icons)
+{
+	_windowIcons = icons || width <= 0;
+	_windowX = width > 0 ? x : 0;
+	_windowY = width > 0 ? y : 0;
+	_windowWidth = std::max(0, width);
+	_windowHeight = width > 0 ? height : 0;
+}
+
+/**
+ * (OpenXcom3D) The view window's box on the screen (see setViewWindow), the icons at its foot left out: where the map
+ * follows a shot (Map::draw). Untouched when there is no window.
+ * @param left, top, right, bottom Set to its edges (right and bottom past its last pixel).
+ * @return True if the map is in a window.
+ */
+bool Camera::viewWindow(int &left, int &top, int &right, int &bottom) const
+{
+	if (_windowWidth <= 0)
+	{
+		return false;
+	}
+	left = _windowX;
+	top = _windowY;
+	right = _windowX + _windowWidth;
+	bottom = _windowY + _windowHeight - (_windowIcons ? _map->getIconHeight() : 0);
+	return true;
+}
+
+/// (OpenXcom3D) Across, the point the camera centres on (see setViewWindow).
+int Camera::viewCentreX() const
+{
+	return _windowWidth > 0 ? _windowX + _windowWidth / 2 : _screenWidth / 2;
+}
+
+/// (OpenXcom3D) Down, the same: the middle of what the icons leave.
+int Camera::viewCentreY() const
+{
+	return _windowWidth > 0 ? _windowY + (_windowHeight - (_windowIcons ? _map->getIconHeight() : 0)) / 2 : _visibleMapHeight / 2;
 }
 
 }

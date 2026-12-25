@@ -53,6 +53,9 @@
 #include "BattleUnitStatistics.h"
 #include "../fmath.h"
 #include "../fallthrough.h"
+#include "../FirstPerson/FirstPersonApi.h"
+
+#include "../FirstPerson/FirstPersonSpritePose.h"
 
 namespace OpenXcom
 {
@@ -699,6 +702,9 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 	reader.tryRead("currStats", _stats);
 	reader.tryRead("turretType", _turretType);
 	reader.tryRead("visible", _visible);
+	reader.tryRead("mapAkimbo", _mapAkimbo); // (OpenXcom3D)
+	reader.tryRead("flightSwitch", _flightSwitch); // (OpenXcom3D)
+	reader.tryRead("turretOnly", _turretOnly); // (OpenXcom3D)
 
 	reader.tryReadAs<int>("turnsSinceSpotted", _turnsSinceSpotted[FACTION_HOSTILE]);
 	reader.tryReadAs<int>("turnsLeftSpottedForSnipers", _turnsLeftSpottedForSnipers[FACTION_HOSTILE]);
@@ -817,6 +823,12 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		writer.write("turretType", _turretType);
 	if (_visible)
 		writer.write("visible", _visible);
+	if (_mapAkimbo)
+		writer.write("mapAkimbo", _mapAkimbo); // (OpenXcom3D: akimbo on the map, see FirstPersonMode::toggleMapAkimbo)
+	if (_flightSwitch)
+		writer.write("flightSwitch", _flightSwitch); // (OpenXcom3D: the 3D view's flight switch, see FirstPersonMode::toggleFlight)
+	if (_turretOnly)
+		writer.write("turretOnly", _turretOnly); // (OpenXcom3D: the 3D view's turret switch, see FirstPersonMode::toggleTurret)
 
 	writer.writeAs<int>("turnsSinceSpotted", _turnsSinceSpotted[FACTION_HOSTILE]);
 	writer.writeAs<int>("turnsLeftSpottedForSnipers", _turnsLeftSpottedForSnipers[FACTION_HOSTILE]);
@@ -1301,6 +1313,10 @@ int BattleUnit::getDiagonalWalkingPhase() const
 void BattleUnit::lookAt(Position point, bool turret)
 {
 	int dir = directionTo (point);
+	if (turret && point.x == _pos.x && point.y == _pos.y && FirstPerson::keepsFacingOnOwnTile())
+	{
+		dir = _directionTurret; // (OpenXcom3D: its turret keeps its own facing too, see directionTo)
+	}
 
 	if (turret)
 	{
@@ -1510,6 +1526,14 @@ void BattleUnit::aim(bool aiming)
  */
 int BattleUnit::directionTo(Position point) const
 {
+	// (OpenXcom3D: a point on the unit's own tile, straight above or below it, has no direction:
+	// atan2(0, -0) gave south, so a unit shooting at its own tile, a wall it stood against, the
+	// floor at its feet, turned south first (and paid for it). With the mod's 3D view in the
+	// battle it keeps its facing; without the mod, the game's own way.)
+	if (point.x == _pos.x && point.y == _pos.y && FirstPerson::keepsFacingOnOwnTile())
+	{
+		return _direction;
+	}
 	double ox = point.x - _pos.x;
 	double oy = point.y - _pos.y;
 	double angle = atan2(ox, -oy);
@@ -1603,7 +1627,7 @@ int BattleUnit::getMorale() const
  */
 int BattleUnit::getOverKillDamage() const
 {
-	return std::max(-_health - (int)(_stats.health * _armor->getOverKill()), 0);
+	return std::max(-_health - (int)(_stats.health * FirstPerson::overKillShare(_armor->getOverKill())), 0); // (OpenXcom3D: setting "Obliteration" On or Override, its own share)
 }
 
 /**
@@ -1627,9 +1651,15 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 	{
 		return 0;
 	}
+	// OpenXcom3D's Doom IDDQD: X-COM's units take no damage.
+	if (FirstPerson::invincible(save->getBattleState(), this))
+	{
+		return 0;
+	}
 	UnitSide side = SIDE_FRONT;
 	UnitBodyPart bodypart = BODYPART_TORSO;
 
+	FirstPerson::noteStruck(this); // OpenXcom3D add-on: the way a unit still well faces as it is struck (its body goes down so, GitHub issue #320)
 	_hitByAnything = true;
 	if (_health <= 0)
 	{
@@ -1845,6 +1875,7 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 
 		setValueMax(_tu, - std::get<toTime>(args.data), 0, _stats.tu);
 
+		FirstPerson::noteHealthDamage(save, this, std::get<toHealth>(args.data), type, !attack.attacker && !attack.weapon_item && !attack.damage_item); // OpenXcom3D add-on: setting "Damage numbers" Overkill, the health a hit took before the floor below (and "Gore": fire that kills chars)
 		setValueMax(_health, - std::get<toHealth>(args.data), std::min(overKillMinimum, _health), _stats.health); // `std::min` required because of script that could set `_health = -100`, if we do not have "overkill" `-100` become min value allowed by this line, if "overkill" then this line can go lower than this.
 
 		setValueMax(_mana, - std::get<toMana>(args.data), 0, _stats.mana);
@@ -1853,8 +1884,10 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 
 		if (isWoundable())
 		{
+			const int woundsBefore = _fatalWounds[bodypart]; // OpenXcom3D add-on: setting "Blood trails", a drop for each wound the hit gives
 			setValueMax(_fatalWounds[bodypart], std::get<toWound>(args.data), 0, UnitStats::BaseStatLimit);
 			moraleChange(-std::get<toWound>(args.data));
+			FirstPerson::bleedHit(save, this, _fatalWounds[bodypart] - woundsBefore, relative);
 		}
 
 		setValueMax(_currentArmor[side], - std::get<toArmor>(args.data), 0, _maxArmor[side]);
@@ -3425,14 +3458,8 @@ void BattleUnit::setVisible(bool flag)
  */
 bool BattleUnit::getVisible() const
 {
-	if (getFaction() == FACTION_PLAYER || _armor->isAlwaysVisible())
-	{
-		return true;
-	}
-	else
-	{
-		return _visible;
-	}
+	return getFaction() == FACTION_PLAYER || _visible
+		|| (_armor->isAlwaysVisible() && !FirstPerson::requiresSquadSight(*this));
 }
 
 /**
@@ -6225,11 +6252,16 @@ struct reduceByResistanceScript
 	}
 };
 
+void walkingPhaseScript(const BattleUnit *bu, int &ret)
+{
+	ret = bu ? SpritePose::walkingPhase(bu) : 0;
+}
+
 void isWalkingScript(const BattleUnit *bu, int &ret)
 {
 	if (bu)
 	{
-		ret = bu->getStatus() == STATUS_WALKING;
+		ret = SpritePose::status(bu) == STATUS_WALKING;
 		return;
 	}
 	ret = 0;
@@ -6238,7 +6270,7 @@ void isFlyingScript(const BattleUnit *bu, int &ret)
 {
 	if (bu)
 	{
-		ret = bu->getStatus() == STATUS_FLYING;
+		ret = SpritePose::status(bu) == STATUS_FLYING;
 		return;
 	}
 	ret = 0;
@@ -6247,7 +6279,7 @@ void isStunnedScript(const BattleUnit *bu, int &ret)
 {
 	if (bu)
 	{
-		ret = bu->getStatus() == STATUS_UNCONSCIOUS;
+		ret = SpritePose::status(bu) == STATUS_UNCONSCIOUS;
 		return;
 	}
 	ret = 0;
@@ -6256,7 +6288,7 @@ void isKilledScript(const BattleUnit *bu, int &ret)
 {
 	if (bu)
 	{
-		ret = bu->getStatus() == STATUS_DEAD;
+		ret = SpritePose::status(bu) == STATUS_DEAD;
 		return;
 	}
 	ret = 0;
@@ -6265,7 +6297,7 @@ void isCollapsingScript(const BattleUnit *bu, int &ret)
 {
 	if (bu)
 	{
-		ret = bu->getStatus() == STATUS_COLLAPSING;
+		ret = SpritePose::status(bu) == STATUS_COLLAPSING;
 		return;
 	}
 	ret = 0;
@@ -6274,7 +6306,7 @@ void isStandingScript(const BattleUnit *bu, int &ret)
 {
 	if (bu)
 	{
-		ret = bu->getStatus() == STATUS_STANDING;
+		ret = SpritePose::status(bu) == STATUS_STANDING;
 		return;
 	}
 	ret = 0;
@@ -6283,7 +6315,7 @@ void isAimingScript(const BattleUnit *bu, int &ret)
 {
 	if (bu)
 	{
-		ret = bu->getStatus() == STATUS_AIMING;
+		ret = SpritePose::status(bu) == STATUS_AIMING;
 		return;
 	}
 	ret = 0;
@@ -6758,7 +6790,7 @@ void BattleUnit::ScriptRegister(ScriptParserBase* parser)
 	bu.add<&BattleUnit::getIntelligence>("getIntelligence");
 	bu.add<&BattleUnit::getAggression>("getAggression");
 	bu.add<&BattleUnit::getTurretDirection>("getTurretDirection");
-	bu.add<&BattleUnit::getWalkingPhase>("getWalkingPhase");
+	bu.add<&walkingPhaseScript>("getWalkingPhase");
 	bu.add<&BattleUnit::disableIndicators>("disableIndicators");
 
 	bu.add<&BattleUnit::getVisible>("isVisible");

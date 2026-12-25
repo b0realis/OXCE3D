@@ -136,12 +136,12 @@ bool RuleStartingCondition::isSoldierTypePermitted(const std::string& soldierTyp
 }
 
 /**
- * Gets the replacement armor.
+ * Gets the replacement choices, without advancing the battle RNG.
  * @param soldierType Soldier type name.
  * @param armorType Existing/old armor type name.
- * @return Replacement armor type name (or empty string if no replacement is needed).
+ * @return The soldier's default armor table when the selected armor is disallowed.
  */
-std::string RuleStartingCondition::getArmorReplacement(const std::string& soldierType, const std::string& armorType) const
+const std::map<std::string, int> *RuleStartingCondition::getArmorReplacements(const std::string& soldierType, const std::string& armorType) const
 {
 	bool allowed = true;
 	if (!_forbiddenArmors.empty())
@@ -153,22 +153,20 @@ std::string RuleStartingCondition::getArmorReplacement(const std::string& soldie
 		allowed = (std::find(_allowedArmors.begin(), _allowedArmors.end(), armorType) != _allowedArmors.end());
 	}
 
-	if (!allowed)
-	{
-		auto j = _defaultArmor.find(soldierType);
-		if (j != _defaultArmor.end())
-		{
-			WeightedOptions w = WeightedOptions();
-			for (auto& k : (j->second))
-			{
-				w.set(k.first, k.second);
-			}
-			std::string pick = w.choose();
-			return pick == "noChange" ? "" : pick;
-		}
-	}
+	if (allowed) return nullptr;
+	auto j = _defaultArmor.find(soldierType);
+	return j == _defaultArmor.end() ? nullptr : &j->second;
+}
 
-	return "";
+/// Only deployment picks an outcome, even when there is a single choice.
+std::string RuleStartingCondition::getArmorReplacement(const std::string& soldierType, const std::string& armorType) const
+{
+	const auto *choices = getArmorReplacements(soldierType, armorType);
+	if (!choices) return "";
+	WeightedOptions w;
+	for (const auto& k : *choices) w.set(k.first, k.second);
+	std::string pick = w.choose();
+	return pick == "noChange" ? "" : pick;
 }
 
 /**

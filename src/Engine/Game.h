@@ -58,15 +58,25 @@ private:
 	int _timeUntilNextFrame;
 	bool _ctrl, _alt, _shift, _rmb, _mmb;
 	int _scrollStep;
+	bool _mouseCaptured;
+	unsigned _mouseReleases;
+	int _freeMouseX = -1, _freeMouseY = -1; // where the cursor was when the mouse was captured (it is given back there)
 	static const double VOLUME_GRADIENT;
 
+	/// Captures or releases the mouse for relative motion, as the top state asks.
+	void updateMouseCapture(bool capture);
+
 public:
+	/// How many times the mouse was released (the cursor put back in the window's middle) so far.
+	unsigned getMouseReleases() const { return _mouseReleases; }
 	/// Creates a new game and initializes SDL.
 	Game(const std::string &title);
 	/// Cleans up all the game's resources and shuts down SDL.
 	~Game();
 	/// Starts the game's state machine.
 	void run();
+	/// Dispatches one mapped controller event through the normal screen/cursor handlers.
+	void dispatchControllerEvent(SDL_Event &event);
 	/// Quits the game.
 	void quit();
 	/// Sets the game's audio volume.

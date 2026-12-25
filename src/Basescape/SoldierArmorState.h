@@ -34,7 +34,7 @@ class TextButton;
 class Window;
 class Text;
 class TextEdit;
-class TextList;
+class SoldierArmorList;
 class Armor;
 class ArrowButton;
 
@@ -70,7 +70,7 @@ private:
 	TextEdit *_btnQuickSearch;
 	Window *_window;
 	Text *_txtTitle, *_txtType, *_txtQuantity;
-	TextList *_lstArmor;
+	SoldierArmorList *_lstArmor;
 	ArrowButton *_sortName;
 	std::vector<ArmorItem> _armors;
 	std::vector<int> _indices;

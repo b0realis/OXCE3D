@@ -34,6 +34,7 @@
 #include "../Engine/RNG.h"
 #include "../Battlescape/Particle.h"
 #include "../fmath.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include <optional>
 
 namespace OpenXcom
@@ -706,6 +707,7 @@ const Surface *BattleItem::getFloorSprite(const SurfaceSet *set, const SavedBatt
  */
 const Surface *BattleItem::getBigSprite(const SurfaceSet *set, const SavedBattleGame *save, int animFrame) const
 {
+	if (const Surface *own = FirstPerson::corpseInventoryPicture(save, this)) return FirstPerson::charredCorpsePicture(save, this, own);
 	int i = _rules->getBigSprite();
 	if (i != -1)
 	{
@@ -727,7 +729,7 @@ const Surface *BattleItem::getBigSprite(const SurfaceSet *set, const SavedBattle
 		{
 			newSurf = surf;
 		}
-		return newSurf;
+		return FirstPerson::charredCorpsePicture(save, this, newSurf);
 	}
 	else
 	{
@@ -922,7 +924,8 @@ BattleItem *BattleItem::getAmmoForAction(BattleActionType action, std::string* m
  */
 void BattleItem::spendAmmoForAction(BattleActionType action, SavedBattleGame* save)
 {
-	if (save->getDebugMode() || getActionConf(action)->ammoSlot == RuleItem::AmmoSlotSelfUse)
+	// (No ammo spent in debug mode, nor by OpenXcom3D's Doom IDKFA.)
+	if (save->getDebugMode() || getActionConf(action)->ammoSlot == RuleItem::AmmoSlotSelfUse || FirstPerson::endlessAmmo(save->getBattleState(), getOwner()))
 	{
 		return;
 	}

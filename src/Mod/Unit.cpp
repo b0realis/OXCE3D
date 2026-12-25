@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Unit.h"
+#include <algorithm>
 #include "../Engine/Exception.h"
 #include "../Engine/ScriptBind.h"
 #include "LoadYaml.h"
@@ -117,7 +118,12 @@ void Unit::load(const YAML::YamlNodeReader& node, Mod *mod)
 	reader.tryRead("canPanic", _canPanic);
 	reader.tryRead("canBeMindControlled", _canBeMindControlled);
 	reader.tryRead("berserkChance", _berserkChance);
-	reader.tryRead("builtInWeaponSets", _builtInWeaponsNames);
+	if (reader.tryRead("builtInWeaponSets", _builtInWeaponsNames) && mod->isTwotsGaussRule() && _type == "STR_HUMAN_SPECOPS")
+	{
+		// Its self-supplied rifle stays in the same equipment set.
+		for (auto &set : _builtInWeaponsNames)
+			set.erase(std::remove(set.begin(), set.end(), "STR_GAUSS_RIFLE_CLIP"), set.end());
+	}
 	if (reader["builtInWeapons"])
 	{
 		_builtInWeaponsNames.push_back(reader["builtInWeapons"].readVal<std::vector<std::string> >());

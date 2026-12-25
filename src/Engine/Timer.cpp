@@ -108,6 +108,11 @@ bool Timer::isRunning() const
  */
 void Timer::think(State* state, Surface* surface)
 {
+	think(state, surface, 0, 0);
+}
+
+void Timer::think(State* state, Surface* surface, Uint32 budgetMs, int maxTicks)
+{
 	Sint64 now = slowTick(); // must be signed to permit negative numbers
 	Game *game = state ? state->_game : 0; // this is used to make sure we stop calling *_state on *state in the loop once *state has been popped and deallocated
 	//assert(!game || game->isState(state));
@@ -116,6 +121,7 @@ void Timer::think(State* state, Surface* surface)
 	{
 		if ((now - _frameSkipStart) >= _interval)
 		{
+			const Uint32 started = budgetMs ? SDL_GetTicks() : 0;
 			for (int i = 0; i <= maxFrameSkip && isRunning() && (now - _frameSkipStart) >= _interval; ++i)
 			{
 				if (state != 0 && _state != 0)
@@ -125,6 +131,9 @@ void Timer::think(State* state, Surface* surface)
 				_frameSkipStart += _interval;
 				// breaking here after one iteration effectively returns this function to its old functionality:
 				if (!game || !_frameSkipping || !game->isState(state)) break; // if game isn't set, we can't verify *state
+				// Yield only between complete callbacks. Never interrupt a simulation step.
+				if (maxTicks && i + 1 >= maxTicks) break;
+				if (budgetMs && SDL_GetTicks() - started >= budgetMs) break;
 			}
 
 			if (_running && surface != 0 && _surface != 0)

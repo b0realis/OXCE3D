@@ -135,6 +135,14 @@ protected:
 
 
 public:
+	/// (OpenXcom3D) The map's tiles' change counts: a tile's moves on (to changeCountNow, one more) when what the 3D views'
+	/// snapshots read of it changes (its parts, a door, its light, smoke, fire, what is discovered of it), so a snapshot reads
+	/// only the tiles that changed since its last (a player, GitHub issue #309). Set by SavedBattleGame for its map's tiles.
+	static Uint32 *changeCounts;
+	static const Tile *changeCountsFirst;
+	static size_t changeCountsSize;
+	static Uint32 changeCountNow;
+	void noteChange() { if (changeCounts && this >= changeCountsFirst && this < changeCountsFirst + changeCountsSize) changeCounts[this - changeCountsFirst] = ++changeCountNow; }
 	/// Creates a tile.
 	Tile(Position pos, SavedBattleGame* save);
 	/// Copy constructor.

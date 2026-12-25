@@ -44,6 +44,10 @@ std::string strGLError(GLenum glErr);
 
 class OpenGL {
 public:
+  // OpenXcom3D: only curved filters on native views need a second pass.
+  enum class Pass { Normal, Unfiltered, Composed };
+  GLuint composedTexture = 0;
+  unsigned composedWidth = 0, composedHeight = 0;
   GLuint gltexture;
   GLuint glprogram;
   bool linear;
@@ -63,7 +67,7 @@ public:
   /// make all the pixels go away
   void clear();
   /// make the buffer show up on screen
-  void refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned outwidth, unsigned outheight, int topBlackBand, int bottomBlackBand, int leftBlackBand, int rightBlackBand);
+  void refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned outwidth, unsigned outheight, int topBlackBand, int bottomBlackBand, int leftBlackBand, int rightBlackBand, Pass pass = Pass::Normal);
   /// set a shader! but what kind?
   bool set_shader(const char *source);
   /// same but for fragment shader?

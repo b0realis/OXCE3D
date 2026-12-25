@@ -34,6 +34,7 @@
 #include "../Engine/Options.h"
 #include "../Engine/FileMap.h"
 #include "../Engine/SDL2Helpers.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include <fstream>
 
 namespace OpenXcom
@@ -237,11 +238,13 @@ MainMenuState::MainMenuState(bool updateCheck)
 	title << tr("STR_OPENXCOM").arg(Options::getActiveMasterInfo()->getVersionDisplay()) << Unicode::TOK_NL_SMALL;
 	title << "OpenXcom " << OPENXCOM_VERSION_SHORT << OPENXCOM_VERSION_GIT;
 	_txtTitle->setText(title.str());
+	FirstPerson::addMenuVersion(this, _txtTitle, _game->getMod()); // (OpenXcom3D: its version beside its name)
 }
 
 void MainMenuState::init()
 {
 	State::init();
+	if (FirstPerson::warnMixedInstall(_game, this)) return; // resume any requested save after OK
 	if (Options::getLoadLastSave() && !Options::getLoadThisSave().empty())
 	{
 		Log(LOG_INFO) << "Loading saved game passed as parameter";

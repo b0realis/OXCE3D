@@ -52,6 +52,17 @@ private:
 	bool _strafeMove;
 	bool _ctrlUsed = false;
 	bool _altUsed = false;
+	const BattleUnit *_flightCostUnit = nullptr; // the first-person view's flight cost (OpenXcom3D)
+	int _flightCost = -1;
+	const BattleUnit *_vaultUnit = nullptr;      // the first-person view's jump over low obstacles (OpenXcom3D)
+	bool _safePath = false;                      // OpenXcom3D: the move asked for the safe way, round falls ("Safe path" held, see calculate)
+	bool _safeUsed = false;                     // ... as the path previewed was planned (see previewPath)
+	bool _noFalls = false;                       // OpenXcom3D: this search plans no step off a ledge into the air (see calculate)
+	std::vector<std::pair<const Tile*, int>> _vaultParts;
+	/// Is this tile part a low obstacle the unit is jumping over?
+	bool isVaulted(const BattleUnit *unit, const Tile *tile, int part) const;
+	/// A tile part's TU cost; nothing for one the unit is jumping over.
+	int partTUCost(const BattleUnit *unit, const Tile *tile, TilePart part, MovementType movementType) const;
 	PathfindingCost _totalTUCost;
 
 	/// Gets the node at certain position.
@@ -72,6 +83,9 @@ private:
 	/// Determines whether a unit can fall down from this tile.
 	bool canFallDown(const Tile *destinationTile, int size) const;
 	std::vector<int> _path;
+	// OpenXcom3D: the displayed footprint outlives the search that produced it.
+	std::vector<int> _previewTiles;
+	void clearPreviewTiles();
 public:
 	/// Determines whether the unit is going up a stairs.
 	bool isOnStairs(Position startPosition, Position endPosition) const;
@@ -265,16 +279,32 @@ public:
 
 	/// Sets _unit in order to abuse low-level pathfinding functions from outside the class.
 	void setUnit(BattleUnit *unit);
-	/// Gets all reachable tiles, based on cost.
-	std::vector<int> findReachable(const BattleUnit *unit, const BattleActionCost &cost);
+	/// Reachable tiles after reserving cost. Optional walking TU are in the same order as the tile indices.
+	std::vector<int> findReachable(const BattleUnit *unit, const BattleActionCost &cost,
+		std::vector<int> *walkTU = nullptr, bool avoidFalls = false);
 	/// Gets _totalTUCost; finds out whether we can hike somewhere in this turn or not.
 	int getTotalTUCost() const { return _totalTUCost.time; }
 	/// Gets the path preview setting.
 	bool isPathPreviewed() const;
+	/// Marked tiles in map draw order, including every part of large units.
+	const std::vector<int> &getPreviewTiles() const { return _previewTiles; }
 	/// Gets the modifier setting.
 	bool isModifierCtrlUsed() const { return _ctrlUsed; }
+	/// OpenXcom3D: a move of the player's own walks round a fall where it can while set ("Safe path" held on the move's click; see
+	/// calculate): else the game's own way, the shortest, falls and all.
+	void setSafePath(bool safe) { _safePath = safe; }
+	/// OpenXcom3D: whether the path previewed was planned the safe way (see setSafePath).
+	bool isSafePathUsed() const { return _safeUsed; }
 	/// Gets the modifier setting.
 	bool isModifierAltUsed() const { return _altUsed; }
+	/// Lets one unit fly up and down for this many TU per level (-1: by the rules); the first-person view's setting.
+	void setFlightCost(const BattleUnit *unit, int timeUnits) { _flightCostUnit = unit; _flightCost = timeUnits; }
+	/// Sets a path by hand (directions in walking order), for a step the search won't plan: the first-person view's step off a ledge.
+	void setPath(BattleUnit *unit, const std::vector<int> &path) { _unit = unit; _path.assign(path.rbegin(), path.rend()); }
+	/// Lets one unit jump these tile parts (low obstacles) for the step it's taking; the first-person view's vault.
+	void setVault(const BattleUnit *unit, std::vector<std::pair<const Tile*, int>> parts) { _vaultUnit = unit; _vaultParts = std::move(parts); }
+	/// Sets the strafe move setting (calculate sets it for a path); the first-person view sets it round a getTUCost call, to price a step as the strafe the walk will make of it.
+	void setStrafeMove(bool strafeMove) { _strafeMove = strafeMove; }
 	/// Gets a reference to the path.
 	const std::vector<int> &getPath() const;
 	/// Makes a copy to the path.

@@ -18,6 +18,7 @@
  */
 #include <algorithm>
 #include "ProjectileFlyBState.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include "ExplosionBState.h"
 #include "Projectile.h"
 #include "TileEngine.h"
@@ -52,6 +53,8 @@ ProjectileFlyBState::ProjectileFlyBState(BattlescapeGame *parent, BattleAction a
 
 ProjectileFlyBState::ProjectileFlyBState(BattlescapeGame *parent, BattleAction action) : BattleState(parent, action), _unit(0), _ammo(0), _origin(action.actor->getPosition()), _originVoxel(-1,-1,-1), _projectileImpact(0), _range(0), _initialized(false), _targetFloor(false)
 {
+	// The click queues a turn before the first shot. Remember Alt even if released during that turn.
+	_altAtOrder = action.cameraPosition.z != -1 && parent->getSave()->isAltPressed(true);
 }
 
 /**
@@ -59,6 +62,13 @@ ProjectileFlyBState::ProjectileFlyBState(BattlescapeGame *parent, BattleAction a
  */
 ProjectileFlyBState::~ProjectileFlyBState()
 {
+	if (_partner)
+	{
+		if (_parent->getMap()->getPartnerProjectile() == _partner) _parent->getMap()->setPartnerProjectile(nullptr);
+		delete _partner;
+	}
+	dropPellets(_pellets);
+	dropPellets(_partnerPellets);
 }
 
 /**
@@ -270,11 +280,17 @@ void ProjectileFlyBState::init()
 
 					// Turn to look at new target
 					_action.target = closeQuartersFailedNewTarget;
+					// (OpenXcom3D: the first-person view's own aim, an exact point or FPS-style rounds
+					// along the crosshair, gives way: the deflected shot goes where the check sends it.)
+					_action.targetVoxel = Position(-1, -1, -1);
+					_action.freeAim = false;
+					_action.eyeOrigin = false;
 					_unit->lookAt(_action.target, _unit->getTurretType() != -1);
 					while (_unit->getStatus() == STATUS_TURNING)
 					{
 						_unit->turn(_unit->getTurretType() != -1);
 					}
+					FirstPerson::closeQuartersDeflected(_parent->getSave()->getBattleState(), _unit, _action.target); // OpenXcom3D: the 3D view looks there too
 
 					// We're done, spend TUs and Energy; and don't check remaining CQB candidates anymore
 					bu->spendTimeUnits(_parent->getMod()->getCloseQuartersTuCostGlobal());
@@ -286,7 +302,7 @@ void ProjectileFlyBState::init()
 	}
 
 	bool forceEnableObstacles = false;
-	if (_action.type == BA_LAUNCH || (Options::forceFire && _parent->getSave()->isCtrlPressed(true) && isPlayer) || !_parent->getPanicHandled())
+	if (_action.type == BA_LAUNCH || (Options::forceFire && _parent->getSave()->isCtrlPressed(true) && isPlayer) || _action.forced || !_parent->getPanicHandled())
 	{
 		// target nothing, targets the middle of the tile
 		_targetVoxel = _action.target.toVoxel() + TileEngine::voxelTileCenter;
@@ -303,6 +319,17 @@ void ProjectileFlyBState::init()
 				_targetVoxel.z += 4;
 			}
 		}
+		else if (_action.forced && _action.targetVoxel.x >= 0 && !_action.weapon->getArcingShot(_action.type))
+		{
+			// (OpenXcom3D: a straight shot forced at the point under the first-person crosshair, the
+			// setting "Force blocked shots", goes for that point.)
+			_targetVoxel = _action.targetVoxel;
+		}
+	}
+	else if (_action.targetVoxel.x >= 0 && !_action.weapon->getArcingShot(_action.type))
+	{
+		// an exact point was aimed at (first-person crosshair); accuracy still applies
+		_targetVoxel = _action.targetVoxel;
 	}
 	else if (!_action.weapon->getArcingShot(_action.type))
 	{
@@ -324,6 +351,15 @@ void ProjectileFlyBState::init()
 			else
 			{
 				bool foundLoF = _parent->getTileEngine()->canTargetUnit(&originVoxel, targetTile, &_targetVoxel, _unit, isPlayer);
+
+				if (!foundLoF && _action.relativeOrigin != BattleActionOrigin::CENTRE)
+				{
+					// (OpenXcom3D: a soldier leaning out to a side in the first-person view, with no
+					// line of fire from there, shoots from the centre as usual.)
+					_action.relativeOrigin = BattleActionOrigin::CENTRE;
+					originVoxel = _parent->getTileEngine()->getOriginVoxel(_action, _parent->getSave()->getTile(_origin));
+					foundLoF = _parent->getTileEngine()->canTargetUnit(&originVoxel, targetTile, &_targetVoxel, _unit, isPlayer);
+				}
 
 				if (!foundLoF && Options::oxceEnableOffCentreShooting)
 				{
@@ -391,13 +427,47 @@ void ProjectileFlyBState::init()
 		}
 	}
 
+	if (_action.dualWeapon && _range == 0)
+	{
+		// dual wield: the other gun fires along if it has the time units; they are paid when its first round goes (createPartnerProjectile, takeTurn);
+		// the pair costs the more expensive gun's shot and a tenth more, so it pays the rest beyond this gun's (FirstPerson::dualWieldCharge)
+		_partnerCharge = BattleActionCost(_action.dualType, _unit, _action.dualWeapon);
+		_partnerCharge.Time = FirstPerson::dualWieldCharge(_action.Time, _partnerCharge.Time);
+		_partnerCharge.Energy = FirstPerson::dualWieldCharge(_action.Energy, _partnerCharge.Energy);
+		if (_partnerCharge.haveTU())
+		{
+			_partnerShots = _action.dualWeapon->getActionConf(_action.dualType)->shots;
+		}
+		// the two guns take turns round by round (see takeTurn), unless they fire as a volley
+		// (straight shots only: an arcing pair is fired gun after gun by the first-person view)
+		_turnGuns[0].weapon = _action.weapon;
+		_turnGuns[0].type = _action.type;
+		_turnGuns[1].weapon = _action.dualWeapon;
+		_turnGuns[1].type = _action.dualType;
+		_takingTurns = !_action.dualVolley && _partnerShots > 0 && !_action.weapon->getArcingShot(_action.type) && !_action.dualWeapon->getArcingShot(_action.dualType);
+		if (_takingTurns && _action.sprayTargeting)
+		{
+			_sprayTargets.assign(_action.waypoints.begin(), _action.waypoints.end()); // (the spray's points, for the other gun's rounds: see createNewProjectile)
+		}
+	}
 	if (createNewProjectile())
 	{
 		auto* conf = weapon->getActionConf(_action.type);
-		if (_parent->getMap()->isAltPressed() || (conf && !conf->followProjectiles))
+		Map *map = _parent->getMap();
+		const bool noFollow = conf && !conf->followProjectiles;
+		if (FirstPerson::hasOptionsTab(_parent->getSave()->getMod()))
 		{
-			// temporarily turn off camera following projectiles to prevent annoying flashing effects (e.g. on minigun-like weapons)
-			_parent->getMap()->setFollowProjectile(false);
+			// A burst, both hands, and all legs of a guided shot share one camera decision.
+			if (!_range)
+			{
+				const bool fixed = _altAtOrder || _parent->getSave()->isAltPressed(true) || noFollow;
+				const Position aim = _action.type == BA_LAUNCH && !_action.waypoints.empty() ? _action.waypoints.back() : _action.target;
+				map->projectileCamera().begin(Options::battleProjectileCamera, fixed, isPlayer && !reactionShoot, aim);
+			}
+		}
+		else if (map->isAltPressed() || noFollow)
+		{
+			map->setFollowProjectile(false);
 		}
 		if (_range == 0) _action.spendTU();
 		_parent->getMap()->setCursorType(CT_NONE);
@@ -417,13 +487,31 @@ void ProjectileFlyBState::init()
  */
 bool ProjectileFlyBState::createNewProjectile()
 {
+	// (dual wield taking turns: this round is the next gun's, see takeTurn)
+	if (_takingTurns)
+	{
+		takeTurn(std::max(0, nextTurnGun()));
+	}
 	++_action.autoShotCounter;
+	_hitQueued = false;
+	FirstPerson::shotStarted(); // (OpenXcom3D: setting "Gore", the hits after it are this round's, a shotgun's pellets summed)
 
 	// Special handling for "spray" auto-attack, get target positions from the action's waypoints, starting from the back
 	if (_action.sprayTargeting)
 	{
 		// Since we're just spraying, target the middle of the tile
-		_targetVoxel = _action.waypoints.back();
+		// (OpenXcom3D, dual wield taking turns: the other gun's rounds sweep the same points, each round its own of them;
+		// the list is the chosen gun's to use up. Each gun's round took a point off it, and the burst ended, or read
+		// past the list's end, after one gun's worth of rounds: GitHub issue #205.)
+		const bool partnersRound = _takingTurns && _turnGun == 1 && !_sprayTargets.empty();
+		if (partnersRound)
+		{
+			_targetVoxel = _sprayTargets[(size_t)std::clamp((int)_sprayTargets.size() - _action.autoShotCounter, 0, (int)_sprayTargets.size() - 1)];
+		}
+		else if (!_action.waypoints.empty())
+		{
+			_targetVoxel = _action.waypoints.back();
+		}
 		Position targetPosition = _targetVoxel.toTile();
 
 		// The waypoint targeting is possibly out of range of the gun, so move the voxel to the max range of the gun if it is
@@ -444,7 +532,16 @@ bool ProjectileFlyBState::createNewProjectile()
 			_unit->turn(_unit->getTurretType() != -1);
 		}
 
-		_action.waypoints.pop_back();
+		if (!partnersRound && !_action.waypoints.empty())
+		{
+			_action.waypoints.pop_back();
+		}
+	}
+
+	// an FPS-style shot (first-person view): each round where the view aims it now (recoil climbs)
+	if (_action.freeAim)
+	{
+		FirstPerson::freeAimTarget(_parent->getSave()->getBattleState(), _action, _targetVoxel);
 	}
 
 	// create a new projectile
@@ -464,6 +561,10 @@ bool ProjectileFlyBState::createNewProjectile()
 	if (!_parent->getPanicHandled())
 	{
 		accuracyDivider = 200.0;
+	}
+	if (_action.dualWield)
+	{
+		accuracyDivider /= FirstPerson::DualWieldAccuracy; // both hands at once (first-person view): less accurate
 	}
 
 	BattleActionAttack attack = BattleActionAttack::GetAferShoot(_action, _ammo);
@@ -588,7 +689,694 @@ bool ProjectileFlyBState::createNewProjectile()
 		_parent->getSave()->appendToHitLog(HITLOG_NEW_SHOT, _action.actor->getFaction());
 	}
 
+	// (dual wield as a volley: the other gun's round flies beside this one; taking turns, it has a turn of its own)
+	if (!_takingTurns)
+	{
+		createPartnerProjectile();
+	}
+	createPellets();
+	startGroup(); // (each pellet on its own, its setting on)
 	return true;
+}
+
+/**
+ * Dual wield taking turns: which gun fires the next round: the other one than the last round's
+ * (the chosen gun first), or the same one again when the other has no rounds left, so each fires
+ * its own mode's full burst (a player's report: a 4-round and a 5-round gun fired 4 and 1; now
+ * A B A B A B A B B). A gun is done when its mode's rounds are fired or it's out of ammo.
+ * @return The gun (0 the chosen one, 1 the other), or -1 when neither has a round left.
+ */
+int ProjectileFlyBState::nextTurnGun() const
+{
+	const bool started = _action.autoShotCounter > 0 || _turnGuns[0].fired > 0 || _turnGuns[1].fired > 0;
+	const int order[2] = { started ? 1 - _turnGun : 0, started ? _turnGun : 1 };
+	for (int gun : order)
+	{
+		const TurnGun &turnGun = _turnGuns[gun];
+		const int fired = gun == _turnGun ? _action.autoShotCounter : turnGun.fired; // (the gun firing now counts in the action)
+		const BattleItem *ammo = static_cast<const BattleItem*>(turnGun.weapon)->getAmmoForAction(turnGun.type);
+		if (ammo && ammo->getAmmoQuantity() != 0 && turnGun.weapon->haveNextShotsForAction(turnGun.type, fired))
+		{
+			return gun;
+		}
+	}
+	return -1;
+}
+
+/**
+ * Dual wield taking turns (a player's report: two guns fired "ESSENTIALLY like a 2 round shotgun",
+ * both rounds traced at once and landing together, so they couldn't burst through two enemies in
+ * a row as an auto burst's rounds do): makes the next round a gun's. The action fires that gun's
+ * weapon, mode and ammo, counting that gun's rounds, so the rest is the game's own round, as in
+ * an auto burst: its sound, accuracy (cut for both guns, see DualWieldAccuracy) and trace when it
+ * leaves, its hit, deaths and walls resolved before the next one, the hit and experience counted
+ * for that gun. The other gun pays its share of the pair's time units with its first round.
+ * @param gun The gun (0 the chosen one, 1 the other).
+ */
+void ProjectileFlyBState::takeTurn(int gun)
+{
+	_turnGuns[_turnGun].fired = _action.autoShotCounter;
+	_turnGun = gun;
+	_action.weapon = _turnGuns[gun].weapon;
+	_action.type = _turnGuns[gun].type;
+	_action.autoShotCounter = _turnGuns[gun].fired;
+	_ammo = _action.weapon->getAmmoForAction(_action.type);
+	if (gun == 1 && !_partnerPaid)
+	{
+		_partnerCharge.spendTU();
+		_partnerPaid = true;
+	}
+}
+
+/**
+ * A shotgun's pellet lands at the end of its path, the game's own way: its hit on a unit, its puff
+ * and its damage there (for a pellet traced as the round lands, or, in the first-person view, one
+ * that flew beside it). The weapon and ammo are this state's action's (for the other gun's pellets
+ * they're swapped in, see partnerHit).
+ * @param proj The pellet.
+ * @param impact What its path meets (V_OUTOFBOUNDS: nothing in the map).
+ * @param attack The shot's attack.
+ * @param offset Where on its path the hit goes (two steps back for an explosive).
+ * @return Its puff, put on the map; null if it left the map.
+ */
+Explosion *ProjectileFlyBState::pelletLands(Projectile *proj, int impact, const BattleActionAttack &attack, int offset)
+{
+	// as above: skip the shot to the end of it's path
+	proj->skipTrajectory();
+	// insert an explosion and hit
+	if (impact != V_OUTOFBOUNDS)
+	{
+		if (impact == V_UNIT)
+		{
+			projectileHitUnit(proj->getPosition(offset));
+		}
+		Explosion *explosion = new Explosion(proj->getPosition(offset), _ammo->getRules()->getHitAnimation(), 0, false, false, _ammo->getRules()->getHitAnimationFrames());
+		int power = 0;
+		if (_action.weapon->getRules()->getIgnoreAmmoPower())
+		{
+			power = _action.weapon->getRules()->getPowerBonus(attack) - _action.weapon->getRules()->getPowerRangeReduction(proj->getDistance());
+		}
+		else
+		{
+			power = _ammo->getRules()->getPowerBonus(attack) - _ammo->getRules()->getPowerRangeReduction(proj->getDistance());
+		}
+		_parent->getMap()->getExplosions()->push_back(explosion);
+		_parent->getSave()->getTileEngine()->hit(attack, proj->getPosition(offset), power, _ammo->getRules()->getDamageType());
+		// (first-person view: each pellet heard, and marked in the 3D view as the round is)
+		FirstPerson::pelletLanded(_parent->getSave()->getBattleState(), proj->getPosition(offset), proj->getPosition(offset - 12), impact, _action.weapon, _ammo);
+
+		//do not work yet
+//									if (_ammo->getRules()->getExplosionRadius(_unit) != 0)
+//									{
+//										_parent->getTileEngine()->explode({ _action, _ammo }, proj->getPosition(offset), _ammo->getRules()->getPower(), _ammo->getRules()->getDamageType(), _ammo->getRules()->getExplosionRadius(), _unit);
+//									}
+		return explosion;
+	}
+	return nullptr;
+}
+
+/**
+ * A shotgun's pellets in flight (first-person view, setting "Shotgun pellets in flight"): traced
+ * now as the game traces them when the round lands (see tracePellets), each kept flying beside the
+ * round if it goes anywhere; they hit as the round lands (see think). Otherwise the round skips to
+ * its end and the pellets are traced there, as the game does.
+ */
+void ProjectileFlyBState::createPellets()
+{
+	_pelletsFly = false;
+	if (_action.type == BA_THROW || !_ammo || _ammo->getRules()->getShotgunPellets() == 0 || !_ammo->getRules()->getDamageType()->isDirect()
+		|| !FirstPerson::pelletsInFlight(_parent->getSave()->getBattleState()))
+	{
+		return;
+	}
+	_pelletsFly = true;
+	tracePellets(_action, _ammo, _targetVoxel, *_parent->getMap()->getProjectile(), _pellets);
+	showPellets();
+}
+
+/**
+ * Traces a shotgun round's extra pellets as the game does when it lands: from the shot's origin, at
+ * the end of the round's path (two steps short) for the spread-and-choke kind, else at the round's
+ * target, each spread by its kind's rule; those that go anywhere are kept.
+ * @param action The shot (the weapon, its mode, whether both guns fire at once).
+ * @param ammo The round's ammo.
+ * @param target The point the round was fired at.
+ * @param round The round (its path traced already).
+ * @param into Gets each pellet kept, with what its path meets.
+ */
+void ProjectileFlyBState::tracePellets(const BattleAction &action, BattleItem *ammo, const Position &target, const Projectile &round, std::vector<std::pair<Projectile*, int>> &into)
+{
+	const BattleActionAttack attack = BattleActionAttack::GetAferShoot(action, ammo);
+	const int behaviorType = ammo->getRules()->getShotgunBehaviorType();
+	const int spread = ammo->getRules()->getShotgunSpread();
+	const int choke = action.weapon->getRules()->getShotgunChoke();
+	const Position firstPelletImpact = round.getEndPosition(-2); // (where the round's end is: not flown there, which would break glass on the way now)
+	BattleAction originAction = action;
+	const Position origin = _parent->getSave()->getTileEngine()->getOriginVoxel(originAction, _parent->getSave()->getTile(_origin));
+	for (int i = 1; i != ammo->getRules()->getShotgunPellets(); ++i)
+	{
+		const Position aim = behaviorType == 1 && firstPelletImpact != origin ? firstPelletImpact : target;
+		Projectile *proj = new Projectile(_parent->getMod(), _parent->getSave(), action, _origin, aim, ammo);
+		if (action.freeAim)
+		{
+			proj->spreadAsPellet(); // (an FPS-style shot's pellets spread round its line as the game's do: they all flew on it)
+		}
+		const int impact = behaviorType == 1
+			? proj->calculateTrajectory(std::max(0.0, (1.0 - spread / 100.0) * choke / 100.0))
+			: proj->calculateTrajectory(std::max(0.0, (BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / (action.dualWield ? 100.0 / FirstPerson::DualWieldAccuracy : 100.0)) - i * 5.0 * spread / 100.0));
+		if (impact != V_EMPTY)
+		{
+			into.push_back(std::make_pair(proj, impact));
+		}
+		else
+		{
+			delete proj;
+		}
+	}
+}
+
+/**
+ * Tells the map (the first-person view draws them) which pellets are in flight: this gun's and the
+ * other gun's.
+ */
+void ProjectileFlyBState::showPellets()
+{
+	std::vector<Projectile*> flying;
+	for (const auto *list : { &_pellets, &_partnerPellets })
+	{
+		for (const auto &pellet : *list) flying.push_back(pellet.first);
+	}
+	_parent->getMap()->setPellets(flying);
+}
+
+/**
+ * Forgets a gun's pellets (landed, or the shot over).
+ * @param pellets This gun's or the other gun's.
+ */
+void ProjectileFlyBState::dropPellets(std::vector<std::pair<Projectile*, int>> &pellets)
+{
+	for (const auto &pellet : pellets) delete pellet.first;
+	pellets.clear();
+	showPellets();
+}
+
+/**
+ * Dual wield as a volley (first-person view, "Akimbo volley"): the other gun fires its round at the same moment, with its
+ * own accuracy (cut as this one's, see FirstPerson::DualWieldAccuracy), ammo and sound; it flies beside this round (see think).
+ */
+void ProjectileFlyBState::createPartnerProjectile()
+{
+	BattleItem *partnerWeapon = _action.dualWeapon;
+	if (!partnerWeapon || _partnerShots <= 0 || _partner || _action.type == BA_THROW || _action.type == BA_LAUNCH)
+	{
+		return;
+	}
+	_partnerAction = _action;
+	_partnerAction.weapon = partnerWeapon;
+	_partnerAction.type = _action.dualType;
+	_partnerAction.dualWeapon = nullptr;
+	_partnerAmmo = partnerWeapon->getAmmoForAction(_partnerAction.type);
+	if (!_partnerAmmo || partnerWeapon->getArcingShot(_partnerAction.type))
+	{
+		_partnerShots = 0;
+		return;
+	}
+	Position target = _targetVoxel;
+	if (_partnerAction.freeAim)
+	{
+		FirstPerson::freeAimTarget(_parent->getSave()->getBattleState(), _partnerAction, target);
+	}
+	_partner = new Projectile(_parent->getMod(), _parent->getSave(), _partnerAction, _origin, target, _partnerAmmo);
+	_partnerTarget = target;
+	const BattleActionAttack attack = BattleActionAttack::GetAferShoot(_partnerAction, _partnerAmmo);
+	const double divider = (_parent->getPanicHandled() ? 100.0 : 200.0) / FirstPerson::DualWieldAccuracy; // (together or in turn)
+	_partnerImpact = _partner->calculateTrajectory(BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / divider);
+	if (_partnerImpact == V_EMPTY)
+	{
+		delete _partner; // no line of fire for it
+		_partner = nullptr;
+		return;
+	}
+	// a shotgun in the other hand: its pellets fly beside it too (first-person view, "Shotgun pellets
+	// in flight"); otherwise they're traced as it lands (see partnerHit)
+	_partnerPelletsFly = false;
+	if (_partnerAmmo->getRules()->getShotgunPellets() != 0 && _partnerAmmo->getRules()->getDamageType()->isDirect()
+		&& FirstPerson::pelletsInFlight(_parent->getSave()->getBattleState()))
+	{
+		_partnerPelletsFly = true;
+		tracePellets(_partnerAction, _partnerAmmo, target, *_partner, _partnerPellets);
+		showPellets();
+	}
+	const int sound = _partnerAmmo->getRules()->getFireSound() != Mod::NO_SOUND ? _partnerAmmo->getRules()->getFireSound() : partnerWeapon->getRules()->getFireSound();
+	if (sound != Mod::NO_SOUND)
+	{
+		_parent->getMod()->getSoundByDepth(_parent->getDepth(), sound)->play(-1, _parent->getMap()->getSoundAngle(_partner->getOrigin()));
+	}
+	if (!_partnerPaid)
+	{
+		// its time units, now that it fires (none if this shot never got off, or it had no line of fire):
+		// the rest of the pair's cost
+		_partnerCharge.spendTU();
+		_partnerPaid = true;
+	}
+	partnerWeapon->spendAmmoForAction(_partnerAction.type, _parent->getSave());
+	_unit->getStatistics()->shotsFiredCounter++;
+	--_partnerShots;
+	_parent->getMap()->setPartnerProjectile(_partner);
+}
+
+/**
+ * Dual wield: the other gun's round lands with this one, like a shotgun's extra pellet (its
+ * hit and puff go in with this round's; an explosive one, or one with no hit of this round to
+ * go with, gets its own explosion), and a shotgun's own pellets with it.
+ */
+void ProjectileFlyBState::partnerHit()
+{
+	if (!_partner)
+	{
+		return;
+	}
+	_partner->skipTrajectory();
+	if (!_partnerHitShown)
+	{
+		_parent->getMap()->noteShotLanded(_partner, true); // (for the first-person views; one that landed first was noted then, see partnerStops)
+	}
+	if (_partnerImpact != V_OUTOFBOUNDS)
+	{
+		const BattleActionAttack attack = BattleActionAttack::GetAferShoot(_partnerAction, _partnerAmmo);
+		const RuleItem *ammoRules = _partnerAmmo->getRules();
+		const bool explosive = ammoRules->getExplosionRadius(attack) != 0 || !ammoRules->getDamageType()->isDirect();
+		const int offset = explosive && _partnerImpact != V_UNIT ? -2 : 0;
+		const Position at = _partner->getPosition(offset);
+		if (explosive || !_hitQueued)
+		{
+			_parent->statePushFront(new ExplosionBState(_parent, _partner->getLastPositions(offset), attack, 0, false, _partner->getDistance()));
+		}
+		else
+		{
+			if (!_partnerHitShown) // (shown already when it landed first, see partnerStops)
+			{
+				_parent->getMap()->getExplosions()->push_back(new Explosion(at, ammoRules->getHitAnimation(), 0, false, false, ammoRules->getHitAnimationFrames()));
+				if (ammoRules->getHitSound() != Mod::NO_SOUND)
+				{
+					_parent->getMod()->getSoundByDepth(_parent->getDepth(), ammoRules->getHitSound())->play(-1, _parent->getMap()->getSoundAngle(at.toTile()));
+				}
+			}
+			const int power = (_partnerAction.weapon->getRules()->getIgnoreAmmoPower() ? _partnerAction.weapon->getRules()->getPowerBonus(attack) : ammoRules->getPowerBonus(attack)) - ammoRules->getPowerRangeReduction(_partner->getDistance());
+			_parent->getSave()->getTileEngine()->hit(attack, at, power, ammoRules->getDamageType());
+		}
+		if (_partnerImpact == V_UNIT)
+		{
+			// the hit counted for the other gun
+			std::swap(_action, _partnerAction);
+			std::swap(_ammo, _partnerAmmo);
+			projectileHitUnit(at);
+			std::swap(_action, _partnerAction);
+			std::swap(_ammo, _partnerAmmo);
+		}
+		// a shotgun in the other hand: its pellets land with it, those that flew beside it or traced
+		// now as the game traces a shotgun's (a player's report: it fired single slugs); counted for
+		// the other gun, and its experience as nerfed as this gun's pellets' (see think)
+		if (ammoRules->getShotgunPellets() != 0 && ammoRules->getDamageType()->isDirect())
+		{
+			if (!_partnerPelletsFly)
+			{
+				tracePellets(_partnerAction, _partnerAmmo, _partnerTarget, *_partner, _partnerPellets);
+			}
+			std::swap(_action, _partnerAction);
+			std::swap(_ammo, _partnerAmmo);
+			_unit->rememberXP();
+			for (const auto &pellet : _partnerPellets)
+			{
+				pelletLands(pellet.first, pellet.second, attack, 0);
+			}
+			_unit->nerfXP();
+			std::swap(_action, _partnerAction);
+			std::swap(_ammo, _partnerAmmo);
+		}
+	}
+	dropPellets(_partnerPellets);
+	_parent->getMap()->setPartnerProjectile(nullptr);
+	delete _partner;
+	_partner = nullptr;
+	_partnerStopped = _partnerHitShown = false;
+}
+
+/**
+ * Dual wield as a volley: the other gun's round has reached its end before this gun's (a faster
+ * round, a shorter path: a player's report, it hung there "floating, waiting for the second
+ * bullet to hit before the hit animation"). Its hit shows at once: no longer drawn (the
+ * first-person view marks where it ended), the game's hit animation (played on here, see think,
+ * until this round lands and the explosion state takes it over) and its sound; its damage still
+ * goes in with this round's hit, as the volley's does (see partnerHit). An explosive round, whose
+ * blast is its hit, and one with no hit of this round to go with (it left the map) wait for it.
+ */
+void ProjectileFlyBState::partnerStops()
+{
+	_partnerStopped = true;
+	const RuleItem *ammoRules = _partnerAmmo->getRules();
+	const BattleActionAttack attack = BattleActionAttack::GetAferShoot(_partnerAction, _partnerAmmo);
+	if (ammoRules->getExplosionRadius(attack) != 0 || !ammoRules->getDamageType()->isDirect() || _projectileImpact == V_OUTOFBOUNDS)
+	{
+		return;
+	}
+	_parent->getMap()->noteShotLanded(_partner, true); // (for the first-person views: it lands now, see partnerHit)
+	_parent->getMap()->setPartnerProjectile(nullptr);
+	_partnerHitShown = true;
+	if (_partnerImpact == V_OUTOFBOUNDS)
+	{
+		return; // (out of the map: nothing to show)
+	}
+	_partnerEarlyHit = new Explosion(_partner->getPosition(0), ammoRules->getHitAnimation(), 0, false, false, ammoRules->getHitAnimationFrames());
+	_parent->getMap()->getExplosions()->push_back(_partnerEarlyHit);
+	if (ammoRules->getHitSound() != Mod::NO_SOUND)
+	{
+		_parent->getMod()->getSoundByDepth(_parent->getDepth(), ammoRules->getHitSound())->play(-1, _parent->getMap()->getSoundAngle(_partner->getPosition(0).toTile()));
+	}
+}
+
+/**
+ * Each pellet on its own (setting "Each pellet on its own", a player's report on OXCE's "shotgun
+ * void": the game traces only its round, the lead pellet; the rest are traced and hit as it lands,
+ * and when it flies off the map they're never traced at all, every one lost): a shotgun's round
+ * and its pellets, and in a volley the other gun's round (and pellets) too, become the shot's rounds
+ * in flight together, each landing on its own as it gets there (see flyGroup). A shotgun whose
+ * pellets don't fly (the setting "Shotgun pellets in flight" off) has them traced now and all of it
+ * lands at once, as the game's does, none lost. A single round, or one whose hit is a blast (only
+ * the explosion state brings a blast), goes the game's own way.
+ */
+void ProjectileFlyBState::startGroup()
+{
+	_group.clear();
+	_groupHits.clear();
+	Projectile *round = _parent->getMap()->getProjectile();
+	if (!round || !_ammo || _action.type == BA_THROW || _action.type == BA_LAUNCH || _action.weapon->getArcingShot(_action.type)
+		|| !FirstPerson::eachPellet(_parent->getSave()->getBattleState()))
+	{
+		return;
+	}
+	// A round whose hit is a bullet's (no blast), and whether it's a shotgun's.
+	auto bulletHit = [](const BattleAction &action, BattleItem *ammo)
+	{
+		return ammo->getRules()->getDamageType()->isDirect() && ammo->getRules()->getExplosionRadius(BattleActionAttack::GetAferShoot(action, ammo)) == 0;
+	};
+	const bool shotgun = _ammo->getRules()->getShotgunPellets() != 0;
+	const bool partnerShotgun = _partner && _partnerAmmo->getRules()->getShotgunPellets() != 0;
+	if (!bulletHit(_action, _ammo) || (!shotgun && !_partner) || (_partner && !bulletHit(_partnerAction, _partnerAmmo)))
+	{
+		return;
+	}
+	if (shotgun && !_pelletsFly)
+	{
+		tracePellets(_action, _ammo, _targetVoxel, *round, _pellets);
+	}
+	if (partnerShotgun && !_partnerPelletsFly)
+	{
+		tracePellets(_partnerAction, _partnerAmmo, _partnerTarget, *_partner, _partnerPellets);
+	}
+	const bool instant = shotgun && !_pelletsFly, partnerInstant = partnerShotgun && !_partnerPelletsFly;
+	_group.push_back({ round, _projectileImpact, 0, true, instant, false });
+	for (const auto &pellet : _pellets)
+	{
+		_group.push_back({ pellet.first, pellet.second, 0, false, instant, false });
+	}
+	if (_partner)
+	{
+		_group.push_back({ _partner, _partnerImpact, 1, true, partnerInstant, false });
+		for (const auto &pellet : _partnerPellets)
+		{
+			_group.push_back({ pellet.first, pellet.second, 1, false, partnerInstant, false });
+		}
+	}
+	// what all the pellets bring in experience counts as one hit's, as the game's (see endGroup)
+	_unit->rememberXP();
+}
+
+/**
+ * Each pellet on its own: the shot's rounds fly on, one step (see startGroup). Those reaching the
+ * end of their path land now, each on its own (see landGroupRound); the last of them to land in
+ * the map, when none flies on to land in it later, brings the explosion state that ends the shot
+ * (see endGroup): this gun's round before the other gun's and before a pellet, when they land
+ * together. Rounds still flying then are leaving the map, and go with the shot. With nothing
+ * landing in the map, the shot ends once the last has left it.
+ * @param lastShot Whether this is the shot's last round (its explosion state puts the gun down).
+ */
+void ProjectileFlyBState::flyGroup(bool lastShot)
+{
+	// Each round still in flight moves on (a shotgun's whose pellets don't fly is at its end at
+	// once); those at the end of their path land.
+	std::vector<GroupRound*> landing;
+	for (GroupRound &groupRound : _group)
+	{
+		if (groupRound.landed)
+		{
+			continue;
+		}
+		if (groupRound.instant)
+		{
+			groupRound.projectile->skipTrajectory();
+		}
+		if (!groupRound.projectile->move())
+		{
+			landing.push_back(&groupRound);
+		}
+	}
+	// The hits shown so far play on.
+	for (auto hit = _groupHits.begin(); hit != _groupHits.end(); )
+	{
+		if ((*hit)->animate())
+		{
+			++hit;
+			continue;
+		}
+		_parent->getMap()->getExplosions()->remove(*hit);
+		delete *hit;
+		hit = _groupHits.erase(hit);
+	}
+	if (landing.empty())
+	{
+		return;
+	}
+	// The one ending the shot: of those landing now in the map, when no other round will land in
+	// it later.
+	GroupRound *carrier = nullptr;
+	const bool laterInMap = std::any_of(_group.begin(), _group.end(), [&landing](const GroupRound &groupRound) {
+		return !groupRound.landed && groupRound.impact != V_OUTOFBOUNDS && std::find(landing.begin(), landing.end(), &groupRound) == landing.end();
+	});
+	for (GroupRound *groupRound : landing)
+	{
+		if (!laterInMap && groupRound->impact != V_OUTOFBOUNDS
+			&& (!carrier || (groupRound->round && (!carrier->round || groupRound->gun < carrier->gun))))
+		{
+			carrier = groupRound;
+		}
+	}
+	for (GroupRound *groupRound : landing)
+	{
+		if (groupRound != carrier)
+		{
+			landGroupRound(*groupRound);
+		}
+	}
+	if (carrier || std::all_of(_group.begin(), _group.end(), [](const GroupRound &groupRound) { return groupRound.landed; }))
+	{
+		endGroup(carrier, lastShot);
+	}
+}
+
+/**
+ * Each pellet on its own: one of the shot's rounds lands at the end of its path, before the one
+ * that ends the shot (see flyGroup). In the map it hits at once: a pellet the game's own way (see
+ * pelletLands); a gun's round as the explosion state hits a bullet (its power less the range's
+ * toll, see groupRange; its hit animation and sound), its hit counted for its gun. Its hit's
+ * animation plays on here until the explosion state takes it over, and the deaths it brings come
+ * with that state, at the end of the shot. Then it's no longer drawn.
+ * @param landing The round landing.
+ */
+void ProjectileFlyBState::landGroupRound(GroupRound &landing)
+{
+	landing.landed = true;
+	if (landing.round)
+	{
+		_parent->getMap()->noteShotLanded(landing.projectile, landing.gun == 1); // (for the first-person views)
+	}
+	if (landing.gun == 1)
+	{
+		std::swap(_action, _partnerAction); // (the other gun's round: its action and ammo)
+		std::swap(_ammo, _partnerAmmo);
+	}
+	if (landing.impact != V_OUTOFBOUNDS)
+	{
+		const BattleActionAttack attack = BattleActionAttack::GetAferShoot(_action, _ammo);
+		Explosion *hit = nullptr;
+		if (landing.round)
+		{
+			const RuleItem *ammoRules = _ammo->getRules(), *weaponRules = _action.weapon->getRules();
+			const Position at = landing.projectile->getPosition(0);
+			if (landing.impact == V_UNIT)
+			{
+				projectileHitUnit(at);
+			}
+			hit = new Explosion(at, ammoRules->getHitAnimation(), 0, false, false, ammoRules->getHitAnimationFrames());
+			_parent->getMap()->getExplosions()->push_back(hit);
+			_parent->playSound(ammoRules->getHitSound(), at.toTile());
+			const int range = groupRange(landing);
+			const int power = weaponRules->getIgnoreAmmoPower() ? weaponRules->getPowerBonus(attack) - weaponRules->getPowerRangeReduction(range)
+				: ammoRules->getPowerBonus(attack) - ammoRules->getPowerRangeReduction(range);
+			_parent->getSave()->getTileEngine()->hit(attack, at, power, ammoRules->getDamageType());
+		}
+		else
+		{
+			hit = pelletLands(landing.projectile, landing.impact, attack, 0);
+		}
+		if (hit)
+		{
+			_groupHits.push_back(hit);
+		}
+	}
+	if (landing.gun == 1)
+	{
+		std::swap(_action, _partnerAction);
+		std::swap(_ammo, _partnerAmmo);
+	}
+	// No longer drawn: this gun's round stays the map's (the shot goes on), the other gun's
+	// leaves the map, a pellet goes.
+	if (landing.round && landing.gun == 0)
+	{
+		_parent->getMap()->setProjectileLanded(true);
+	}
+	else if (landing.round)
+	{
+		_parent->getMap()->setPartnerProjectile(nullptr);
+	}
+	else
+	{
+		auto &pellets = landing.gun == 0 ? _pellets : _partnerPellets;
+		pellets.erase(std::remove_if(pellets.begin(), pellets.end(), [&landing](const std::pair<Projectile*, int> &pellet) { return pellet.first == landing.projectile; }), pellets.end());
+		delete landing.projectile;
+		landing.projectile = nullptr;
+		showPellets();
+	}
+}
+
+/**
+ * Each pellet on its own: the shot ends (see flyGroup). The round landing last in the map brings
+ * the explosion state, as the game's round does: its own hit and sound, the hits before it played
+ * out, then the deaths they all brought, the gun put down after the last round, the walls set off.
+ * A pellet that does is marked in the 3D view as the others are (its sound the state's). What
+ * still flies is leaving the map: it flies on to the map's edge only to be seen, nothing waiting
+ * for it (see Map::addStrays). With nothing landing in the map, the gun is put down as the game
+ * does after a round that left it.
+ * @param carrier The round bringing the explosion state, or null if none landed in the map.
+ * @param lastShot Whether this is the shot's last round.
+ */
+void ProjectileFlyBState::endGroup(GroupRound *carrier, bool lastShot)
+{
+	// counted at its target, as the game counts a round when it lands
+	BattleUnit *targetUnit = _parent->getSave()->getTile(_action.target)->getUnit();
+	if (targetUnit && targetUnit != _unit)
+	{
+		targetUnit->getStatistics()->shotAtCounter++;
+	}
+	_parent->getMap()->resetCameraSmoothing();
+	if (carrier)
+	{
+		carrier->landed = true;
+		if (carrier->round)
+		{
+			_parent->getMap()->noteShotLanded(carrier->projectile, carrier->gun == 1); // (for the first-person views)
+		}
+		if (carrier->gun == 1)
+		{
+			std::swap(_action, _partnerAction);
+			std::swap(_ammo, _partnerAmmo);
+		}
+		const BattleActionAttack attack = BattleActionAttack::GetAferShoot(_action, _ammo);
+		const Position at = carrier->projectile->getPosition(0);
+		_parent->statePushFront(new ExplosionBState(_parent, carrier->projectile->getLastPositions(0), attack, 0, lastShot, groupRange(*carrier)));
+		_hitQueued = true;
+		if (carrier->impact == V_UNIT)
+		{
+			projectileHitUnit(at);
+		}
+		if (!carrier->round)
+		{
+			FirstPerson::pelletLanded(_parent->getSave()->getBattleState(), at, carrier->projectile->getPosition(-12), carrier->impact, _action.weapon, _ammo, false);
+		}
+		if (carrier->gun == 1)
+		{
+			std::swap(_action, _partnerAction);
+			std::swap(_ammo, _partnerAmmo);
+		}
+	}
+	else if (lastShot)
+	{
+		_unit->aim(false);
+	}
+	_unit->nerfXP();
+	FirstPerson::shotFinished(_parent->getSave()); // Include the last, synchronously resolved carrier hit.
+	_groupHits.clear(); // (the explosion state plays them out with the rest of the map's)
+	// What still flies flies on, handed to the map (taken from where it was kept).
+	Projectile *round = _parent->getMap()->getProjectile();
+	std::vector<Projectile*> strays;
+	for (GroupRound &groupRound : _group)
+	{
+		if (groupRound.landed || !groupRound.projectile)
+		{
+			continue;
+		}
+		strays.push_back(groupRound.projectile);
+		if (groupRound.projectile == round)
+		{
+			round = nullptr;
+		}
+		else if (groupRound.projectile == _partner)
+		{
+			_parent->getMap()->setPartnerProjectile(nullptr);
+			_partner = nullptr;
+		}
+		else
+		{
+			for (auto *pellets : { &_pellets, &_partnerPellets })
+			{
+				pellets->erase(std::remove_if(pellets->begin(), pellets->end(), [&groupRound](const std::pair<Projectile*, int> &pellet) { return pellet.first == groupRound.projectile; }), pellets->end());
+			}
+		}
+	}
+	_parent->getMap()->addStrays(strays);
+	_group.clear();
+	dropPellets(_pellets);
+	dropPellets(_partnerPellets);
+	if (_partner)
+	{
+		_parent->getMap()->setPartnerProjectile(nullptr);
+		delete _partner;
+		_partner = nullptr;
+	}
+	_partnerStopped = _partnerHitShown = false;
+	_parent->getMap()->setProjectile(0);
+	delete round;
+}
+
+/**
+ * Each pellet on its own: the distance a round's power falls off over when it hits, as the game
+ * has it: none for a shotgun's round (the lead pellet hits at full power wherever it lands), the
+ * distance it flew for any other round (with a launched one's legs before), and for a pellet.
+ * @param groupRound The round.
+ * @return The range, in voxels.
+ */
+int ProjectileFlyBState::groupRange(const GroupRound &groupRound) const
+{
+	if (groupRound.round)
+	{
+		const BattleItem *ammo = groupRound.gun == 0 ? _ammo : _partnerAmmo;
+		if (ammo->getRules()->getShotgunPellets() != 0)
+		{
+			return 0;
+		}
+		return (groupRound.gun == 0 ? _range : 0) + (int)groupRound.projectile->getDistance();
+	}
+	return (int)groupRound.projectile->getDistance();
 }
 
 /**
@@ -596,7 +1384,8 @@ bool ProjectileFlyBState::createNewProjectile()
  */
 void ProjectileFlyBState::deinit()
 {
-	_parent->getMap()->setFollowProjectile(true); // turn back on when done shooting
+	if (!_nextLeg) _parent->getMap()->finishProjectileCamera();
+	_parent->getMap()->setFollowProjectile(true);
 }
 
 /**
@@ -607,22 +1396,37 @@ void ProjectileFlyBState::deinit()
 void ProjectileFlyBState::think()
 {
 	/// checks if a weapon has any more shots to fire.
-	auto noMoreShotsToShoot = [this]() { return !_action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) || !_action.weapon->getAmmoForAction(_action.type); };
+	/// (dual wield: either gun, taking turns; a volley's other gun with rounds left over fires them after this one's, see below)
+	auto noMoreShotsToShoot = [this]() {
+		if (_takingTurns) return nextTurnGun() < 0;
+		const bool thisGun = _action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) && _action.weapon->getAmmoForAction(_action.type);
+		return !thisGun && !(_action.dualWeapon && _partnerShots > 0);
+	};
 
 	_parent->getSave()->getBattleState()->clearMouseScrollingState();
 	/* TODO refactoring : store the projectile in this state, instead of getting it from the map each time? */
 	if (_parent->getMap()->getProjectile() == 0)
 	{
 		bool hasFloor = _action.actor->haveNoFloorBelow() == false;
-		bool unitCanFly = _action.actor->getMovementType() == MT_FLY;
+		// (OpenXcom3D: a unit Doom's IDCLIP holds in the air stays there, as one that flies does: its burst goes on. It
+		// fired one round of five from the air: GitHub issue #206.)
+		bool unitCanFly = _action.actor->getMovementType() == MT_FLY || FirstPerson::noclipFloats(_parent->getSave()->getBattleState(), _action.actor);
 
-		if (_action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter)
+		// (dual wield as a volley: the other gun's rounds left after this gun's last follow on
+		// their own, in turn, so each gun fires its full burst)
+		if (!_takingTurns && _action.dualWeapon && _partnerShots > 0 && !_action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter))
+		{
+			_turnGuns[1].fired = _action.dualWeapon->getActionConf(_action.dualType)->shots - _partnerShots;
+			_takingTurns = true;
+		}
+		const bool roundsLeft = _takingTurns ? nextTurnGun() >= 0
+			: _action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) && _ammo->getAmmoQuantity() != 0;
+		if (roundsLeft
 			&& !_action.actor->isOut()
-			&& _ammo->getAmmoQuantity() != 0
 			&& (hasFloor || unitCanFly))
 		{
 			createNewProjectile();
-			if (_action.cameraPosition.z != -1)
+			if (!_parent->getMap()->projectileCamera().steady() && _action.cameraPosition.z != -1)
 			{
 				_parent->getMap()->getCamera()->setMapOffset(_action.cameraPosition);
 				_parent->getMap()->invalidate();
@@ -630,7 +1434,11 @@ void ProjectileFlyBState::think()
 		}
 		else
 		{
-			if (_action.cameraPosition.z != -1 && _action.waypoints.size() <= 1)
+			if (_takingTurns)
+			{
+				takeTurn(0); // (dual wield: the action is the chosen gun's again)
+			}
+			if (!_parent->getMap()->projectileCamera().steady() && _action.cameraPosition.z != -1 && _action.waypoints.size() <= 1)
 			{
 				_parent->getMap()->getCamera()->setMapOffset(_action.cameraPosition);
 				_parent->getMap()->invalidate();
@@ -651,16 +1459,39 @@ void ProjectileFlyBState::think()
 			_parent->popState();
 		}
 	}
+	else if (!_group.empty())
+	{
+		flyGroup(noMoreShotsToShoot()); // (each pellet on its own)
+	}
 	else
 	{
 		BattleActionAttack attack = BattleActionAttack::GetAferShoot(_action, _ammo);
-		if (_action.type != BA_THROW && _ammo && _ammo->getRules()->getShotgunPellets() != 0)
+		if (_action.type != BA_THROW && _ammo && _ammo->getRules()->getShotgunPellets() != 0 && !_pelletsFly)
 		{
 			// shotgun pellets move to their terminal location instantly as fast as possible
 			_parent->getMap()->getProjectile()->skipTrajectory();
 		}
+		if (_partner && !_partner->move() && !_partnerStopped)
+		{
+			partnerStops(); // (dual wield as a volley: the other gun's round, beside this one, has landed first)
+		}
+		if (_partnerEarlyHit && !_partnerEarlyHit->animate())
+		{
+			// (its early hit played out, see partnerStops)
+			_parent->getMap()->getExplosions()->remove(_partnerEarlyHit);
+			delete _partnerEarlyHit;
+			_partnerEarlyHit = nullptr;
+		}
+		for (const auto *list : { &_pellets, &_partnerPellets })
+		{
+			for (const auto &pellet : *list)
+			{
+				pellet.first->move(); // (first-person view: a shotgun's pellets in flight, beside the round)
+			}
+		}
 		if (!_parent->getMap()->getProjectile()->move())
 		{
+			_parent->getMap()->noteShotLanded(_parent->getMap()->getProjectile(), false); // (OpenXcom3D: for the first-person views)
 			// impact !
 			if (_action.type == BA_THROW)
 			{
@@ -704,6 +1535,7 @@ void ProjectileFlyBState::think()
 				_action.waypoints.pop_front();
 				_action.target = _action.waypoints.front();
 				// launch the next projectile in the waypoint cascade
+				_nextLeg = true;
 				ProjectileFlyBState *nextWaypoint = new ProjectileFlyBState(_parent, _action, _origin, _range + _parent->getMap()->getProjectile()->getDistance());
 				nextWaypoint->setOriginVoxel(_parent->getMap()->getProjectile()->getPosition(-1));
 				if (_origin == _action.target)
@@ -742,6 +1574,7 @@ void ProjectileFlyBState::think()
 						noMoreShotsToShoot(),
 						shotgun ? 0 : _range + _parent->getMap()->getProjectile()->getDistance()
 					));
+					_hitQueued = true;
 
 					if (_projectileImpact == V_UNIT)
 					{
@@ -754,83 +1587,72 @@ void ProjectileFlyBState::think()
 					// special shotgun behaviour: trace extra projectile paths, and add bullet hits at their termination points.
 					if (shotgun)
 					{
-						int behaviorType = _ammo->getRules()->getShotgunBehaviorType();
-						int spread = _ammo->getRules()->getShotgunSpread();
-						int choke = _action.weapon->getRules()->getShotgunChoke();
-						Position firstPelletImpact = _parent->getMap()->getProjectile()->getPosition(-2);
-						Position originalTarget = _targetVoxel;
-
-						int i = 1;
-						while (i != _ammo->getRules()->getShotgunPellets())
+						// (first-person view: the pellets that flew beside the round, see createPellets)
+						if (_pelletsFly)
 						{
-							if (behaviorType == 1)
+							for (const auto &pellet : _pellets)
 							{
-								// use impact location to determine spread (instead of originally targeted voxel), as long as it's not the same as the origin
-								if (firstPelletImpact != _parent->getSave()->getTileEngine()->getOriginVoxel(_action, _parent->getSave()->getTile(_origin)))
-								{
-									_targetVoxel = firstPelletImpact;
-								}
-								else
-								{
-									_targetVoxel = originalTarget;
-								}
+								pelletLands(pellet.first, pellet.second, attack, offset);
 							}
+							dropPellets(_pellets);
+						}
+						else
+						{
+							int behaviorType = _ammo->getRules()->getShotgunBehaviorType();
+							int spread = _ammo->getRules()->getShotgunSpread();
+							int choke = _action.weapon->getRules()->getShotgunChoke();
+							Position firstPelletImpact = _parent->getMap()->getProjectile()->getPosition(-2);
+							Position originalTarget = _targetVoxel;
 
-
-							Projectile *proj = new Projectile(_parent->getMod(), _parent->getSave(), _action, _origin, _targetVoxel, _ammo);
-
-							// let it trace to the point where it hits
-							int secondaryImpact = V_EMPTY;
-							if (behaviorType == 1)
+							int i = 1;
+							while (i != _ammo->getRules()->getShotgunPellets())
 							{
-								// pellet spread based on spread and choke values
-								secondaryImpact = proj->calculateTrajectory(std::max(0.0, (1.0 - spread / 100.0) * choke / 100.0));
-
-							}
-							else
-							{
-								// pellet spread based on spread and firing accuracy with diminishing formula
-								// identical with vanilla formula when spread = 100 (default)
-								secondaryImpact = proj->calculateTrajectory(std::max(0.0, (BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / 100.0) - i * 5.0 * spread / 100.0));
-							}
-
-							if (secondaryImpact != V_EMPTY)
-							{
-								// as above: skip the shot to the end of it's path
-								proj->skipTrajectory();
-								// insert an explosion and hit
-								if (secondaryImpact != V_OUTOFBOUNDS)
+								if (behaviorType == 1)
 								{
-									if (secondaryImpact == V_UNIT)
+									// use impact location to determine spread (instead of originally targeted voxel), as long as it's not the same as the origin
+									if (firstPelletImpact != _parent->getSave()->getTileEngine()->getOriginVoxel(_action, _parent->getSave()->getTile(_origin)))
 									{
-										projectileHitUnit(proj->getPosition(offset));
-									}
-									Explosion *explosion = new Explosion(proj->getPosition(offset), _ammo->getRules()->getHitAnimation(), 0, false, false, _ammo->getRules()->getHitAnimationFrames());
-									int power = 0;
-									if (_action.weapon->getRules()->getIgnoreAmmoPower())
-									{
-										power = _action.weapon->getRules()->getPowerBonus(attack) - _action.weapon->getRules()->getPowerRangeReduction(proj->getDistance());
+										_targetVoxel = firstPelletImpact;
 									}
 									else
 									{
-										power = _ammo->getRules()->getPowerBonus(attack) - _ammo->getRules()->getPowerRangeReduction(proj->getDistance());
+										_targetVoxel = originalTarget;
 									}
-									_parent->getMap()->getExplosions()->push_back(explosion);
-									_parent->getSave()->getTileEngine()->hit(attack, proj->getPosition(offset), power, _ammo->getRules()->getDamageType());
-
-									//do not work yet
-//									if (_ammo->getRules()->getExplosionRadius(_unit) != 0)
-//									{
-//										_parent->getTileEngine()->explode({ _action, _ammo }, proj->getPosition(offset), _ammo->getRules()->getPower(), _ammo->getRules()->getDamageType(), _ammo->getRules()->getExplosionRadius(), _unit);
-//									}
 								}
-							}
-							++i;
-							delete proj;
-						}
 
-						// reset back for the next shot in the (potential) autoshot sequence
-						_targetVoxel = originalTarget;
+
+								Projectile *proj = new Projectile(_parent->getMod(), _parent->getSave(), _action, _origin, _targetVoxel, _ammo);
+								if (_action.freeAim)
+								{
+									proj->spreadAsPellet(); // (OpenXcom3D: an FPS-style shot's pellets spread round its line as the game's do)
+								}
+
+								// let it trace to the point where it hits
+								int secondaryImpact = V_EMPTY;
+								if (behaviorType == 1)
+								{
+									// pellet spread based on spread and choke values
+									secondaryImpact = proj->calculateTrajectory(std::max(0.0, (1.0 - spread / 100.0) * choke / 100.0));
+
+								}
+								else
+								{
+									// pellet spread based on spread and firing accuracy with diminishing formula
+									// identical with vanilla formula when spread = 100 (default)
+									secondaryImpact = proj->calculateTrajectory(std::max(0.0, (BattleUnit::getFiringAccuracy(attack, _parent->getMod()) / (_action.dualWield ? 100.0 / FirstPerson::DualWieldAccuracy : 100.0)) - i * 5.0 * spread / 100.0));
+								}
+
+								if (secondaryImpact != V_EMPTY)
+								{
+									pelletLands(proj, secondaryImpact, attack, offset);
+								}
+								++i;
+								delete proj;
+							}
+
+							// reset back for the next shot in the (potential) autoshot sequence
+							_targetVoxel = originalTarget;
+						}
 					}
 
 					// nerf unit's XP values (gained via extra shotgun bullets)
@@ -842,6 +1664,10 @@ void ProjectileFlyBState::think()
 				}
 			}
 
+			_partnerEarlyHit = nullptr; // (the other gun's early hit, if it still plays, goes on with the explosion state's)
+			partnerHit();
+			FirstPerson::shotFinished(_parent->getSave()); // Both guns and all extra pellets have landed.
+			dropPellets(_pellets); // (a round out of the map: its pellets go nowhere, as the game traces none)
 			delete _parent->getMap()->getProjectile();
 			_parent->getMap()->setProjectile(0);
 		}
@@ -857,8 +1683,11 @@ void ProjectileFlyBState::cancel()
 	if (_parent->getMap()->getProjectile())
 	{
 		_parent->getMap()->getProjectile()->skipTrajectory();
+		if (_partner) _partner->skipTrajectory();
+		for (const auto &pellet : _pellets) pellet.first->skipTrajectory();
+		for (const auto &pellet : _partnerPellets) pellet.first->skipTrajectory();
 		Position p = _parent->getMap()->getProjectile()->getPosition().toTile();
-		if (!_parent->getMap()->getCamera()->isOnScreen(p, false, 0, false))
+		if (!_parent->getMap()->projectileCamera().steady() && !_parent->getMap()->getCamera()->isOnScreen(p, false, 0, false))
 			_parent->getMap()->getCamera()->centerOnPosition(p);
 	}
 	if (_parent->areAllEnemiesNeutralized())

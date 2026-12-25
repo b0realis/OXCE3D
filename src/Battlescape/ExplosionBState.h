@@ -47,9 +47,12 @@ private:
 	int _radius;
 	int _range;
 	bool _areaOfEffect, _lowerWeapon, _hit, _psi;
+	bool _settledInPlace = false; // (OpenXcom3D: a link of a chain settled at once under the blast that set it off, see settleChain)
 
 	/// Calculates the effects of the explosion.
 	void explode();
+	/// Sets off at once, under this blast, the chain of explosives it set off (OpenXcom3D add-on, setting "Instant chain explosions"); false if it set none off.
+	bool settleChain();
 	/// Set new value to reference if new value is not equal -1.
 	void optValue(int &oldValue, int newValue) const;
 public:

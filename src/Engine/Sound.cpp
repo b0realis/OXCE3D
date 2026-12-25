@@ -17,6 +17,8 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Sound.h"
+#include <algorithm>
+#include <cstdlib>
 #include "Options.h"
 #include "Logger.h"
 #include "Unicode.h"
@@ -72,12 +74,37 @@ void Sound::load(SDL_RWops *rw) {
 /**
  * Plays the contained sound effect.
  * @param channel Use specified channel, -1 to use any channel
+ * @return The channel it plays on, -1 if none (OpenXcom3D: for the setting "Burst sound freeze", see BattlescapeGame::playSound).
  */
-void Sound::play(int channel, int angle, int distance) const
+/**
+ * Packs a distance into a stereo angle: angles stay below DistanceStep (the map's own ones are
+ * 280..440), so a multiple of it can carry the distance through code that passes only an angle.
+ * @param angle Stereo angle, 0..359.
+ * @param distance 0 (near) to 255 (far), as for Mix_SetPosition.
+ */
+int Sound::packDistance(int angle, int distance)
+{
+	return ((angle % 360) + 360) % 360 + DistanceStep * (1 + std::clamp(distance, 0, 255));
+}
+
+int Sound::play(int channel, int angle, int distance) const
  {
+	const bool trace = std::getenv("OXC3D_COMBAT_TRACE") != nullptr;
+	if (angle >= DistanceStep)
+	{
+		// an angle with a distance packed in (see packDistance)
+		distance = std::max(distance, angle / DistanceStep - 1);
+		angle %= DistanceStep;
+	}
 	if (!Options::mute && _sound)
  	{
 		int chan = Mix_PlayChannel(channel, _sound.get(), 0);
+		if (trace)
+		{
+			Log(LOG_INFO) << "OpenXcom3D combat: sound channel=" << chan << " angle=" << angle << " distance=" << distance
+				<< " stereo=" << Options::StereoSound << " sampleBytes=" << _sound->alen
+				<< " sampleVolume=" << (int)_sound->volume << " channelVolume=" << (chan >= 0 ? Mix_Volume(chan, -1) : -1);
+		}
 		if (chan == -1)
 		{
 			Log(LOG_WARNING) << Mix_GetError();
@@ -89,7 +116,13 @@ void Sound::play(int channel, int angle, int distance) const
 				Log(LOG_WARNING) << Mix_GetError();
 			}
 		}
+		return chan;
 	}
+	else if (trace)
+	{
+		Log(LOG_INFO) << "OpenXcom3D combat: sound skipped muted=" << Options::mute << " sample=" << (_sound != nullptr);
+	}
+	return -1;
 }
 
 /**

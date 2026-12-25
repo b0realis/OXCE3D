@@ -59,6 +59,7 @@
 #include "../Savegame/BattleUnitStatistics.h"
 #include "ConfirmEndMissionState.h"
 #include "../fmath.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -231,6 +232,24 @@ int BattlescapeGame::think()
 			_save->resetUnitHitStates();
 			if (!_debugPlay)
 			{
+				// Oxce3D #371. Only check between actions, after pending deaths,
+				// explosions and falls. Stun or mind control can still wear off.
+				if (Options::battleAutoEnd && !_save->isPreview() && !_save->getDebugMode() && FirstPerson::hasOptionsTab(getMod()))
+				{
+					bool squadLost = false;
+					for (const auto *unit : *_save->getUnits())
+					{
+						if (unit->getOriginalFaction() != FACTION_PLAYER || unit->isIgnored() || unit->isSummonedPlayerUnit()) continue;
+						squadLost = unit->getStatus() == STATUS_DEAD;
+						if (!squadLost) break;
+					}
+					if (squadLost && tallyUnits().liveSoldiers == 0)
+					{
+						_endTurnRequested = true;
+						statePushBack(0);
+						return ret;
+					}
+				}
 				if (_save->getSelectedUnit())
 				{
 					if (!handlePanickingUnit(_save->getSelectedUnit()))
@@ -801,6 +820,13 @@ void BattlescapeGame::checkForCasualties(const RuleDamageType *damageType, Battl
 			}
 		}
 
+		if (killStat.status == STATUS_DEAD || killStat.status == STATUS_UNCONSCIOUS) // (OpenXcom3D: setting "Kill feed", a row for it)
+		{
+			const bool unowned = !origMurderer && (terrainExplosion || !hiddenExplosion);
+			FirstPerson::casualty(_parentState, unowned ? nullptr : murderer, victim, killStat.weapon == "STR_WEAPON_UNKNOWN" ? killStat.weaponAmmo : killStat.weapon,
+				killStat.status == STATUS_UNCONSCIOUS, unowned && terrainExplosion);
+		}
+
 		if (murderer && killStat.status != STATUS_IGNORE_ME)
 		{
 			if (murderer->getFaction() == FACTION_PLAYER && murderer->getOriginalFaction() != FACTION_PLAYER)
@@ -907,7 +933,14 @@ void BattlescapeGame::checkForCasualties(const RuleDamageType *damageType, Battl
 				}
 				if (damageType)
 				{
-					statePushNext(new UnitDieBState(this, victim, damageType, noSound));
+					// #358. Direct reactions interrupt the active unit on foot as well as in flight.
+					// Skip only the pre-collapse turn. UnitDieBState still owns the fall and sound.
+					const bool reactionAction = attack.type == BA_SNAPSHOT || attack.type == BA_AIMEDSHOT
+						|| attack.type == BA_AUTOSHOT || attack.type == BA_HIT;
+					const bool interrupted = reactionAction && damageType->isDirect() && attack.attacker
+						&& attack.attacker->getFaction() != _save->getSide() && victim->getFaction() == _save->getSide()
+						&& FirstPerson::hasOptionsTab(getMod());
+					statePushNext(new UnitDieBState(this, victim, damageType, noSound, interrupted));
 				}
 				else
 				{
@@ -1146,6 +1179,14 @@ void BattlescapeGame::handleState()
 {
 	if (!_states.empty())
 	{
+		// (OpenXcom3D: the battle waits while the 3D view shows a chain of explosions, settled at
+		// once, rippling out from its first blast, so its dead fall after it; a blast plays on, see
+		// FirstPerson::chainRippleHolds)
+		if (!dynamic_cast<ExplosionBState*>(_states.front()) && FirstPerson::chainRippleHolds(_parentState))
+		{
+			getMap()->invalidate();
+			return;
+		}
 		// end turn request?
 		if (_states.front() == 0)
 		{
@@ -1371,46 +1412,14 @@ void BattlescapeGame::setStateInterval(Uint32 interval)
 }
 
 
-/**
- * Checks against reserved time units and energy units.
- * @param bu Pointer to the unit.
- * @param tu Number of time units to check.
- * @param energy Number of energy units to check.
- * @param justChecking True to suppress error messages, false otherwise.
- * @return bool Whether or not we got enough time units.
- */
-bool BattlescapeGame::checkReservedTU(BattleUnit *bu, int tu, int energy, bool justChecking)
+// The map and the rules must agree even when a mod omits a firing mode.
+BattleActionCost BattlescapeGame::playerReserve(BattleUnit *bu, int *kneelCost) const
 {
+	if (kneelCost) *kneelCost = 0;
 	BattleActionCost cost;
 	cost.actor = bu;
 	cost.type = _save->getTUReserved(); // avoid changing _tuReserved in this method
 	cost.weapon = bu->getMainHandWeapon(false); // check TUs against slowest weapon if we have two weapons
-
-	if (_save->getSide() != bu->getFaction() || _save->getSide() == FACTION_NEUTRAL)
-	{
-		return tu <= bu->getTimeUnits();
-	}
-
-	if (_save->getSide() == FACTION_HOSTILE && !_debugPlay) // aliens reserve TUs as a percentage rather than just enough for a single action.
-	{
-		AIModule *ai = bu->getAIModule();
-		if (ai)
-		{
-			cost.type = ai->getReserveMode();
-		}
-		cost.updateTU();
-		cost.Energy += energy;
-		cost.Time = tu; //override original
-		switch (cost.type)
-		{
-		case BA_SNAPSHOT: cost.Time += (bu->getBaseStats()->tu / 3); break; // 33%
-		case BA_AUTOSHOT: cost.Time += ((bu->getBaseStats()->tu / 5)*2); break; // 40%
-		case BA_AIMEDSHOT: cost.Time += (bu->getBaseStats()->tu / 2); break; // 50%
-		default: break;
-		}
-		return cost.Time <= 0 || cost.haveTU();
-	}
-
 	cost.updateTU();
 	// if the weapon has no autoshot, reserve TUs for snapshot
 	if (cost.Time == 0 && cost.type == BA_AUTOSHOT)
@@ -1434,11 +1443,57 @@ bool BattlescapeGame::checkReservedTU(BattleUnit *bu, int tu, int energy, bool j
 		}
 		else
 		{
-			return true;
+			return BattleActionCost();
 		}
 	}
 
 	cost.Time += tuKneel;
+	if (kneelCost) *kneelCost = tuKneel;
+	return cost;
+}
+
+/**
+ * Checks against reserved time units and energy units.
+ * @param bu Pointer to the unit.
+ * @param tu Number of time units to check.
+ * @param energy Number of energy units to check.
+ * @param justChecking True to suppress error messages, false otherwise.
+ * @return bool Whether or not we got enough time units.
+ */
+bool BattlescapeGame::checkReservedTU(BattleUnit *bu, int tu, int energy, bool justChecking)
+{
+	if (_save->getSide() != bu->getFaction() || _save->getSide() == FACTION_NEUTRAL)
+	{
+		return tu <= bu->getTimeUnits();
+	}
+
+	if (_save->getSide() == FACTION_HOSTILE && !_debugPlay) // aliens reserve TUs as a percentage rather than just enough for a single action.
+	{
+		BattleActionCost cost;
+		cost.actor = bu;
+		cost.type = _save->getTUReserved(); // avoid changing _tuReserved in this method
+		cost.weapon = bu->getMainHandWeapon(false); // check TUs against slowest weapon if we have two weapons
+		AIModule *ai = bu->getAIModule();
+		if (ai)
+		{
+			cost.type = ai->getReserveMode();
+		}
+		cost.updateTU();
+		cost.Energy += energy;
+		cost.Time = tu; //override original
+		switch (cost.type)
+		{
+		case BA_SNAPSHOT: cost.Time += (bu->getBaseStats()->tu / 3); break; // 33%
+		case BA_AUTOSHOT: cost.Time += ((bu->getBaseStats()->tu / 5)*2); break; // 40%
+		case BA_AIMEDSHOT: cost.Time += (bu->getBaseStats()->tu / 2); break; // 50%
+		default: break;
+		}
+		return cost.Time <= 0 || cost.haveTU();
+	}
+
+	int tuKneel = 0;
+	BattleActionCost cost = playerReserve(bu, &tuKneel);
+	if (!cost.actor) return true;
 
 	//current TU is less that required for reserved shoot, we can't reserved anything.
 	if (!cost.haveTU() && !justChecking)
@@ -1551,7 +1606,11 @@ bool BattlescapeGame::handlePanickingUnit(BattleUnit *unit)
 
 	// show a little infobox with the name of the unit and "... is panicking"
 	Game *game = _parentState->getGame();
-	if (unit->getVisible() || !Options::noAlienPanicMessages)
+	if (FirstPerson::breakdown(_parentState, unit))
+	{
+		getMap()->getCamera()->centerOnPosition(unit->getPosition()); // the first-person view shows it its own way
+	}
+	else if (unit->getVisible() || !Options::noAlienPanicMessages)
 	{
 		getMap()->getCamera()->centerOnPosition(unit->getPosition());
 		if (status == STATUS_PANICKING)
@@ -1616,6 +1675,28 @@ bool BattlescapeGame::handlePanickingUnit(BattleUnit *unit)
 }
 
 /**
+ * Interrupt only the selected actor's movement; combat states remain intact.
+ * @return True while the actor still needs to settle its native step/turn.
+ */
+bool BattlescapeGame::stopUnitMovement(BattleUnit *unit)
+{
+	if (!unit || unit->isOut() || unit->getFaction() != FACTION_PLAYER || !getPanicHandled()) return false;
+	bool found = false;
+	auto stop = [&](BattleState *state) {
+		if (state && state->getAction().actor == unit)
+		{
+			if (auto *walk = dynamic_cast<UnitWalkBState*>(state))
+			{
+				walk->requestStop();
+				found = true;
+			}
+		}
+	};
+	for (auto *state : _states) stop(state);
+	return found && (unit->getStatus() == STATUS_WALKING || unit->getStatus() == STATUS_FLYING || unit->getStatus() == STATUS_TURNING);
+}
+
+/**
   * Cancels the current action the user had selected (firing, throwing,..)
   * @param bForce Force the action to be cancelled.
   * @return Whether an action was cancelled or not.
@@ -1670,6 +1751,7 @@ bool BattlescapeGame::cancelCurrentAction(bool bForce)
 				_currentAction.type = BA_NONE;
 				_currentAction.skillRules = nullptr;
 				_currentAction.result = ""; // TODO
+				FirstPerson::aimCalledOff(); // (OpenXcom3D: the hit log's note from the 3D view ends with the pick)
 				setupCursor();
 				_parentState->getGame()->getCursor()->setVisible(true);
 				return true;
@@ -1700,6 +1782,7 @@ void BattlescapeGame::cancelAllActions()
 	_currentAction.type = BA_NONE;
 	_currentAction.skillRules = nullptr;
 	_currentAction.result = ""; // TODO
+	FirstPerson::aimCalledOff(); // (OpenXcom3D: the hit log's note from the 3D view ends with the pick)
 	setupCursor();
 	_parentState->getGame()->getCursor()->setVisible(true);
 }
@@ -1791,8 +1874,16 @@ void BattlescapeGame::primaryAction(Position pos)
 				getMap()->getWaypoints()->clear();
 				_parentState->getGame()->getCursor()->setVisible(false);
 				_currentAction.cameraPosition = getMap()->getCamera()->getMapOffset();
-				_states.push_back(new ProjectileFlyBState(this, _currentAction));
-				statePushFront(new UnitTurnBState(this, _currentAction));
+				FirstPerson::mapAkimbo(_parentState, _currentAction); // (OpenXcom3D: the other hand's gun sprays along, marked on the map)
+				if (FirstPerson::shotKeepsFacing(_parentState, _currentAction)) // (OpenXcom3D: VR mode turns the soldier by the stick alone)
+				{
+					statePushFront(new ProjectileFlyBState(this, _currentAction));
+				}
+				else
+				{
+					_states.push_back(new ProjectileFlyBState(this, _currentAction));
+					statePushFront(new UnitTurnBState(this, _currentAction));
+				}
 				_currentAction.sprayTargeting = false;
 				_currentAction.waypoints.clear();
 			}
@@ -1926,8 +2017,18 @@ void BattlescapeGame::primaryAction(Position pos)
 
 			_parentState->getGame()->getCursor()->setVisible(false);
 			_currentAction.cameraPosition = getMap()->getCamera()->getMapOffset();
-			_states.push_back(new ProjectileFlyBState(this, _currentAction));
-			statePushFront(new UnitTurnBState(this, _currentAction)); // first of all turn towards the target
+			FirstPerson::isoExactAim(_parentState, _currentAction); // Exact or Shift. Alt controls the camera.
+			FirstPerson::mapAkimbo(_parentState, _currentAction); // (OpenXcom3D: the other hand's gun along, marked on the map)
+			if (FirstPerson::shotKeepsFacing(_parentState, _currentAction)) // (OpenXcom3D: VR mode turns the soldier by the stick alone)
+			{
+				statePushFront(new ProjectileFlyBState(this, _currentAction));
+			}
+			else
+			{
+				_states.push_back(new ProjectileFlyBState(this, _currentAction));
+				statePushFront(new UnitTurnBState(this, _currentAction)); // first of all turn towards the target
+			}
+			_currentAction.targetVoxel = Position(-1, -1, -1); // (OpenXcom3D: the point for this shot only)
 		}
 	}
 	else
@@ -1953,13 +2054,20 @@ void BattlescapeGame::primaryAction(Position pos)
 		}
 		else if (playableUnitSelected())
 		{
+			if (FirstPerson::isoNoclipMove(_parentState, pos)) return; // OpenXcom3D: IDCLIP's destination click on 3DIso
 			bool isCtrlPressed = Options::strafe && _save->isCtrlPressed(true);
 			bool isAltPressed = Options::strafe && _save->isAltPressed(true);
 			bool isShiftPressed = _save->isShiftPressed(true);
+			// OpenXcom3D: "Safe path" held, the move walks round a fall where it can (see Pathfinding::setSafePath). For this
+			// click's searches only.
+			const bool safePath = FirstPerson::safePathHeld(_save);
+			struct SafePath { Pathfinding *pathfinding; ~SafePath() { pathfinding->setSafePath(false); } } safe{ _save->getPathfinding() };
+			_save->getPathfinding()->setSafePath(safePath);
 			if (bPreviewed && (
 				_currentAction.target != pos ||
 				_save->getPathfinding()->isModifierCtrlUsed() != isCtrlPressed ||
-				_save->getPathfinding()->isModifierAltUsed() != isAltPressed))
+				_save->getPathfinding()->isModifierAltUsed() != isAltPressed ||
+				_save->getPathfinding()->isSafePathUsed() != safePath))
 			{
 				_save->getPathfinding()->removePreview();
 			}
@@ -3272,7 +3380,8 @@ void BattlescapeGame::playSound(int sound, const Position &pos)
 {
 	if (sound != Mod::NO_SOUND)
 	{
-		_parentState->getGame()->getMod()->getSoundByDepth(_save->getDepth(), sound)->play(-1, _parentState->getMap()->getSoundAngle(pos));
+		const int channel = _parentState->getGame()->getMod()->getSoundByDepth(_save->getDepth(), sound)->play(-1, _parentState->getMap()->getSoundAngle(pos));
+		FirstPerson::battleSoundPlayed(_parentState, channel); // (OpenXcom3D: setting "Burst sound freeze", the blow's sound that burst the soldier looked through)
 	}
 }
 
@@ -3283,7 +3392,8 @@ void BattlescapeGame::playSound(int sound)
 {
 	if (sound != Mod::NO_SOUND)
 	{
-		_parentState->getGame()->getMod()->getSoundByDepth(_save->getDepth(), sound)->play();
+		const int channel = _parentState->getGame()->getMod()->getSoundByDepth(_save->getDepth(), sound)->play();
+		FirstPerson::battleSoundPlayed(_parentState, channel); // (OpenXcom3D: setting "Burst sound freeze", as above)
 	}
 }
 

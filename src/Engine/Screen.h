@@ -63,6 +63,8 @@ public:
 	/// Cleans up the display screen.
 	~Screen();
 	/// Get horizontal offset.
+	/// OpenXcom3D: where on the display the game's picture is shown (inside any black bands), in display pixels.
+	void getPictureArea(int &x, int &y, int &width, int &height) const;
 	int getDX() const;
 	/// Get vertical offset.
 	int getDY() const;

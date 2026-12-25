@@ -25,6 +25,7 @@
 #include <functional>
 #include "../Engine/RNG.h"
 #include "../Engine/Game.h"
+#include "../Engine/Logger.h"
 #include "../Engine/Action.h"
 #include "../Mod/Mod.h"
 #include "../Engine/LocalizedText.h"
@@ -2474,6 +2475,7 @@ void GeoscapeState::time1Day()
 		{
 			const RuleResearch *bonus = 0;
 			const RuleResearch *research = project->getRules();
+			Log(LOG_INFO) << "Research complete " << research->getName();
 
 			// 3a. remove finished research from the base where it was researched
 			xbase->removeResearch(project);

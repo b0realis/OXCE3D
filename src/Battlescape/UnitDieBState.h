@@ -38,9 +38,10 @@ private:
 	bool _noSound;
 	int _extraFrame;
 	bool _overKill;
+	bool _quick;    // OpenXcom3D: setting "Quick deaths": down at once, the fall playing on its own (see FirstPerson::noteQuickFall)
 public:
 	/// Creates a new UnitDieBState class
-	UnitDieBState(BattlescapeGame *parent, BattleUnit *unit, const RuleDamageType *damageType, bool noSound);
+	UnitDieBState(BattlescapeGame *parent, BattleUnit *unit, const RuleDamageType *damageType, bool noSound, bool skipDeathTurn = false);
 	/// Cleans up the UnitDieBState.
 	~UnitDieBState();
 	/// Initializes the state.

@@ -26,12 +26,36 @@
 #include "../Interface/Text.h"
 #include "../Interface/TextButton.h"
 #include "../Interface/TextList.h"
+#include "../Interface/TextEdit.h"
 #include "../Engine/Options.h"
 #include "../Engine/Action.h"
+#include "../FirstPerson/FirstPersonApi.h" // (OpenXcom3D add-on: the search, see FirstPerson::searchFinds)
+#include "../FirstPerson/ProjectileCamera.h"
 #include <algorithm>
 
 namespace OpenXcom
 {
+
+static const char *projectileCameraLabel(int value)
+{
+	if (value == ProjectileCamera::Fixed) return "STR_FPS_CAMERA_FIXED";
+	if (value == ProjectileCamera::Classic) return "STR_FPS_CAMERA_CLASSIC";
+	return "STR_FPS_CAMERA_SMART";
+}
+
+/**
+ * (OpenXcom3D add-on) One of the search's words: they are in the OpenXcom3D mod's languages; with that mod switched off,
+ * in English, not their ids.
+ * @param state The screen, for its language.
+ * @param id The word's id.
+ * @param english It in English.
+ * @return The word.
+ */
+static std::string searchWord(const State *state, const char *id, const char *english)
+{
+	const std::string word = state->tr(id);
+	return word == id ? std::string(english) : word;
+}
 
 /**
  * Initializes all the elements in the Advanced Options window.
@@ -47,6 +71,9 @@ OptionsAdvancedState::OptionsAdvancedState(OptionsOrigin origin) : OptionsBaseSt
 	_btnOXCE = new TextButton(70, 16, 168, 8);
 	_btnOTHER = new TextButton(70, 16, 242, 8);
 	_lstOptions = new TextList(200, 120, 94, 26);
+	// (OpenXcom3D add-on: the search line, over the buttons while a search is on: its label, then what has been typed)
+	_txtSearch = new Text(80, 16, 94, 8);
+	_edtSearch = new TextEdit(this, 120, 16, 174, 8);
 
 	_owner = _btnOXC;
 
@@ -77,6 +104,8 @@ OptionsAdvancedState::OptionsAdvancedState(OptionsOrigin origin) : OptionsBaseSt
 		_greyedOutColor = _game->getMod()->getInterface("battlescape")->getElement("disabledUserOption")->color;
 		add(_lstOptions, "optionLists", "battlescape");
 	}
+	add(_txtSearch);
+	add(_edtSearch);
 
 	centerAllSurfaces();
 
@@ -102,6 +131,15 @@ OptionsAdvancedState::OptionsAdvancedState(OptionsOrigin origin) : OptionsBaseSt
 	int no = text.getTextWidth();
 
 	int rightcol = std::max(yes, no) + 2;
+	const bool cameraOptions = FirstPerson::hasOptionsTab(_game->getMod());
+	if (cameraOptions)
+	{
+		for (int mode = ProjectileCamera::Smart; mode <= ProjectileCamera::Classic; ++mode)
+		{
+			text.setText(tr(projectileCameraLabel(mode)));
+			rightcol = std::max(rightcol, text.getTextWidth() + 2);
+		}
+	}
 	int leftcol = _lstOptions->getWidth() - rightcol;
 
 	// Set up objects
@@ -116,10 +154,23 @@ OptionsAdvancedState::OptionsAdvancedState(OptionsOrigin origin) : OptionsBaseSt
 
 	_colorGroup = _lstOptions->getSecondaryColor();
 
+	// (OpenXcom3D add-on: the search line in the headings' colour, what's typed in the list's; in a battle, whose colours
+	// give its big font a dark shade on the window's picture, both in the headings' colour)
+	_txtSearch->setBig();
+	_txtSearch->setColor(_colorGroup);
+	_txtSearch->setText(searchWord(this, "STR_FPS_SEARCH", "SEARCH:"));
+	_txtSearch->setVisible(false);
+	_edtSearch->setX(_txtSearch->getX() + _txtSearch->getTextWidth() + 6);
+	_edtSearch->setBig();
+	_edtSearch->setColor(origin == OPT_BATTLESCAPE ? _colorGroup : _lstOptions->getColor());
+	_edtSearch->onChange((ActionHandler)&OptionsAdvancedState::edtSearchChange);
+	_edtSearch->setVisible(false);
+
 	for (const auto& optionInfo : Options::getOptionInfo())
 	{
 		if (optionInfo.type() != OPTION_KEY && !optionInfo.description().empty())
 		{
+			if (!cameraOptions && optionInfo.id() == "battleProjectileCamera") continue;
 			if (optionInfo.category() == "STR_GENERAL")
 			{
 				_settingsGeneral[optionInfo.owner()].push_back(optionInfo);
@@ -160,6 +211,7 @@ void OptionsAdvancedState::init()
 	OptionsBaseState::init();
 
 	updateList();
+	_txtTooltip->setText(searchWord(this, "STR_FPS_SEARCH_HINT_ADVANCED", "Type to search both lists by name, description or section (all the words typed); Esc ends the search.")); // (OpenXcom3D add-on: till the mouse is on a row)
 }
 
 /**
@@ -167,6 +219,11 @@ void OptionsAdvancedState::init()
  */
 void OptionsAdvancedState::updateList()
 {
+	if (_searching)
+	{
+		listSearch(); // (OpenXcom3D add-on)
+		return;
+	}
 	OptionOwner idx = _owner == _btnOXC ? OPTION_OXC : _owner == _btnOXCE ? OPTION_OXCE : OPTION_OTHER;
 
 	_offsetGeneralMin = -1;
@@ -257,9 +314,9 @@ void OptionsAdvancedState::addSettings(const std::vector<OptionInfo> &settings)
 		}
 		else if (optionInfo.type() == OPTION_INT)
 		{
-			std::ostringstream ss;
-			ss << *optionInfo.asInt();
-			value = ss.str();
+			int n = *optionInfo.asInt();
+			if (optionInfo.asInt() == &Options::battleProjectileCamera) value = tr(projectileCameraLabel(n));
+			else value = std::to_string(n);
 		}
 		_lstOptions->addRow(2, name.c_str(), value.c_str());
 		// grey out fixed options
@@ -278,6 +335,10 @@ void OptionsAdvancedState::addSettings(const std::vector<OptionInfo> &settings)
  */
 OptionInfo *OptionsAdvancedState::getSetting(size_t sel)
 {
+	if (_searching)
+	{
+		return sel < _rowSettings.size() ? _rowSettings[sel] : nullptr; // (OpenXcom3D add-on)
+	}
 	int selInt = sel;
 	OptionOwner idx = _owner == _btnOXC ? OPTION_OXC : _owner == _btnOXCE ? OPTION_OXCE : OPTION_OTHER;
 
@@ -361,7 +422,11 @@ void OptionsAdvancedState::lstOptionsClick(Action *action)
 		*i += increment;
 
 		int min = 0, max = 0;
-		if (i == &Options::battleExplosionHeight)
+		if (i == &Options::battleProjectileCamera)
+		{
+			max = ProjectileCamera::Classic;
+		}
+		else if (i == &Options::battleExplosionHeight)
 		{
 			min = 0;
 			max = 3;
@@ -443,9 +508,8 @@ void OptionsAdvancedState::lstOptionsClick(Action *action)
 			*i = min;
 		}
 
-		std::ostringstream ss;
-		ss << *i;
-		settingText = ss.str();
+		if (i == &Options::battleProjectileCamera) settingText = tr(projectileCameraLabel(*i));
+		else settingText = std::to_string(*i);
 	}
 	_lstOptions->setCellText(sel, 1, settingText);
 }
@@ -470,6 +534,145 @@ void OptionsAdvancedState::lstOptionsMouseOut(Action *)
 void OptionsAdvancedState::btnGroupPress(Action*)
 {
 	updateList();
+}
+
+/**
+ * OpenXcom3D add-on: the search (a player, GitHub issue #297: "query options also apply to advanced oxc and oxce
+ * options?", as the 3D VIEW tab has it, GitHub issue #290). A letter, figure or sign typed starts it, and the list shows
+ * the settings of both lists whose name, description or section has all the words typed, under their list's and
+ * section's names, each changed there as in its list. Esc ends it (not the options: the Cancel button takes Esc too), as
+ * does rubbing it all out; Enter does nothing then (the OK button takes it too).
+ * @param action Pointer to an action.
+ */
+void OptionsAdvancedState::handle(Action *action)
+{
+	const SDL_Event &event = *action->getDetails();
+	if (event.type == SDL_KEYDOWN)
+	{
+		const SDLKey key = event.key.keysym.sym;
+		if (_searching && key == SDLK_ESCAPE)
+		{
+			endSearch();
+			return;
+		}
+		if (_searching && (key == SDLK_RETURN || key == SDLK_KP_ENTER))
+		{
+			return;
+		}
+		const unsigned typed = event.key.keysym.unicode;
+		const bool plain = !(SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_META));
+		// (the quick search key, Q, as the game's lists have it: the search started empty, the key not typed into it, #291)
+		if (!_searching && plain && key == Options::keyToggleQuickSearch)
+		{
+			startSearch();
+			return;
+		}
+		if (!_searching && typed > ' ' && typed != 127 && plain)
+		{
+			startSearch();
+		}
+		if (_searching) _edtSearch->setFocus(true, false); // (again, after the line was clicked: see below)
+	}
+	OptionsBaseState::handle(action);
+	// (a click on the search line focuses it for its keys alone, the list no longer clicked: back to sharing them)
+	if (_searching && event.type == SDL_MOUSEBUTTONDOWN && _edtSearch->isFocused())
+	{
+		_edtSearch->setFocus(false);
+		_edtSearch->setFocus(true, false);
+	}
+}
+
+/**
+ * OpenXcom3D add-on: starts a search (see handle): the search line, empty, in place of the list's buttons.
+ */
+void OptionsAdvancedState::startSearch()
+{
+	_searching = true;
+	_btnOXC->setVisible(false);
+	_btnOXCE->setVisible(false);
+	_txtSearch->setVisible(true);
+	_edtSearch->setVisible(true);
+	_edtSearch->setText("");
+	_edtSearch->setFocus(true, false);
+	updateList(); // (at once: a search started by Q has nothing typed yet, and the rows shown would be the old list's, #300)
+}
+
+/**
+ * OpenXcom3D add-on: ends the search: the buttons back in place of the search line, and the list of the one pressed.
+ */
+void OptionsAdvancedState::endSearch()
+{
+	_searching = false;
+	_edtSearch->setFocus(false);
+	_edtSearch->setText("");
+	_edtSearch->setVisible(false);
+	_txtSearch->setVisible(false);
+	_btnOXC->setVisible(true);
+	_btnOXCE->setVisible(true);
+	_rowSettings.clear();
+	updateList();
+}
+
+/**
+ * OpenXcom3D add-on: lists what the words typed find; all rubbed out, the search ends.
+ * @param action Pointer to an action.
+ */
+void OptionsAdvancedState::edtSearchChange(Action *)
+{
+	if (_edtSearch->getText().empty())
+	{
+		endSearch();
+		return;
+	}
+	updateList();
+}
+
+/**
+ * OpenXcom3D add-on: the search's list: the settings of both lists (and a fork's own) that have every word typed, in
+ * lower case, anywhere in their name, their description or their list's and section's names, under those names.
+ */
+void OptionsAdvancedState::listSearch()
+{
+	const std::string typed = _edtSearch->getText();
+	_lstOptions->clearList();
+	_rowSettings.clear();
+	const struct { OptionOwner owner; TextButton *button; } owners[] = { { OPTION_OXC, _btnOXC }, { OPTION_OXCE, _btnOXCE }, { OPTION_OTHER, _btnOTHER } };
+	const struct { std::vector<OptionInfo> *settings; const char *name; } sections[] = {
+		{ _settingsGeneral, "STR_GENERAL" }, { _settingsGeo, "STR_GEOSCAPE" }, { _settingsBase, "STR_BASESCAPE" },
+		{ _settingsBattle, "STR_BATTLESCAPE" }, { _settingsAI, "STR_AI" } };
+	for (const auto &owner : owners)
+	{
+		for (const auto &section : sections)
+		{
+			const std::string heading = owner.button->getText() + ": " + std::string(tr(section.name));
+			std::vector<OptionInfo> found;
+			std::vector<OptionInfo*> foundRows;
+			for (OptionInfo &setting : section.settings[owner.owner])
+			{
+				// (fuzzy, as the 3D VIEW tab's: either case, inside other words, spaces and marks not counted)
+				const std::string text = std::string(tr(setting.description())) + " " + std::string(tr(setting.description() + "_DESC")) + " " + heading;
+				if (!FirstPerson::searchFinds(text, typed)) continue;
+				found.push_back(setting);
+				foundRows.push_back(&setting);
+			}
+			if (found.empty()) continue;
+			if (!_rowSettings.empty())
+			{
+				_lstOptions->addRow(2, "", "");
+				_rowSettings.push_back(nullptr);
+			}
+			_lstOptions->addRow(2, heading.c_str(), "");
+			_lstOptions->setCellColor(_lstOptions->getLastRowIndex(), 0, _colorGroup);
+			_rowSettings.push_back(nullptr);
+			addSettings(found);
+			_rowSettings.insert(_rowSettings.end(), foundRows.begin(), foundRows.end());
+		}
+	}
+	if (_rowSettings.empty())
+	{
+		_lstOptions->addRow(2, searchWord(this, "STR_FPS_SEARCH_NONE", "NOTHING FOUND").c_str(), "");
+		_lstOptions->setCellColor(_lstOptions->getLastRowIndex(), 0, _colorGroup);
+	}
 }
 
 }

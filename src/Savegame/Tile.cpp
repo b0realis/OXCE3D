@@ -32,9 +32,15 @@
 #include "../Battlescape/BattlescapeGame.h"
 #include "../fmath.h"
 #include "SavedBattleGame.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
+
+Uint32 *Tile::changeCounts = nullptr; // (OpenXcom3D: see noteChange)
+const Tile *Tile::changeCountsFirst = nullptr;
+size_t Tile::changeCountsSize = 0;
+Uint32 Tile::changeCountNow = 0;
 
 /// How many bytes various fields use in a serialized tile. See header.
 Tile::SerializationKey Tile::serializationKey =
@@ -219,6 +225,7 @@ void Tile::saveBinary(Uint8** buffer) const
  */
 void Tile::setMapData(MapData *dat, int mapDataID, int mapDataSetID, TilePart part)
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	_objects[part] = dat;
 	_mapData->ID[part] = mapDataID;
 	_mapData->SetID[part] = mapDataSetID;
@@ -323,7 +330,7 @@ bool Tile::hasNoFloor(const SavedBattleGame *savedBattleGame) const
 		if (_pos.z > 0 && savedBattleGame)
 		{
 			const Tile* tileBelow = savedBattleGame->getBelowTile(this);
-			if (tileBelow != 0 && tileBelow->getTerrainLevel() == -24)
+			if (tileBelow != 0 && (tileBelow->getTerrainLevel() == -24 || FirstPerson::solidGroundBelow(savedBattleGame->getMod(), tileBelow))) // (OpenXcom3D: GitHub issue #266)
 				return false;
 		}
 	}
@@ -361,6 +368,7 @@ int Tile::getFootstepSound(Tile *tileBelow) const
  */
 int Tile::openDoor(TilePart part, BattleUnit *unit, BattleActionType reserve, bool rClick)
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	if (!_objects[part]) return -1;
 
 	BattleActionCost cost;
@@ -406,6 +414,7 @@ int Tile::openDoor(TilePart part, BattleUnit *unit, BattleActionType reserve, bo
 
 int Tile::closeUfoDoor()
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	int retval = 0;
 
 	for (int part = O_FLOOR; part <= O_NORTHWALL; ++part)
@@ -428,6 +437,7 @@ int Tile::closeUfoDoor()
  */
 void Tile::setDiscovered(bool flag, TilePart part)
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	if (_objectsCache[part].discovered != flag)
 	{
 		_objectsCache[part].discovered = flag;
@@ -456,6 +466,7 @@ bool Tile::isDiscovered(TilePart part) const
  */
 void Tile::resetLight(LightLayers layer)
 {
+	if (_light[layer]) noteChange(); // (OpenXcom3D: see noteChange)
 	_light[layer] = 0;
 }
 
@@ -467,6 +478,7 @@ void Tile::resetLightMulti(LightLayers layer)
 {
 	for (int l = layer; l < LL_MAX; l++)
 	{
+		if (_light[l]) noteChange(); // (OpenXcom3D: see noteChange)
 		_light[l] = 0;
 	}
 }
@@ -479,7 +491,10 @@ void Tile::resetLightMulti(LightLayers layer)
 void Tile::addLight(int light, LightLayers layer)
 {
 	if (_light[layer] < light)
+	{
+		noteChange(); // (OpenXcom3D: see noteChange)
 		_light[layer] = light;
+	}
 }
 
 /**
@@ -667,6 +682,7 @@ int Tile::getFuel(TilePart part) const
  */
 void Tile::ignite(int power)
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	if (getFlammability() != 255)
 	{
 		power = power - (getFlammability() / 10) + 15;
@@ -759,6 +775,7 @@ BattleUnit *Tile::getOverlappingUnit(const SavedBattleGame *saveBattleGame, Tile
  */
 void Tile::setFire(int fire)
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	_fire = Clamp(fire, 0, 255);
 	_animationOffset = RNG::generate(0,3);
 }
@@ -778,6 +795,7 @@ int Tile::getFire() const
  */
 void Tile::addSmoke(int smoke)
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	if (_fire == 0)
 	{
 		if (_overlaps == 0)
@@ -799,6 +817,7 @@ void Tile::addSmoke(int smoke)
  */
 void Tile::setSmoke(int smoke)
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	_smoke = Clamp(smoke, 0, 255);
 	_animationOffset = RNG::generate(0,3);
 }
@@ -926,6 +945,7 @@ static inline void applyEnvi(BattleUnit* unit, int smoke, int fire, bool smokeDa
  */
 void Tile::prepareNewTurn(bool smokeDamage)
 {
+	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
 	// we've received new smoke in this turn, but we're not on fire, average out the smoke.
 	if ( _overlaps != 0 && _smoke != 0 && _fire == 0)
 	{

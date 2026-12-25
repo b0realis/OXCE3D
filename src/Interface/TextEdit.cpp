@@ -146,6 +146,38 @@ void TextEdit::initText(Font *big, Font *small, Language *lang)
  * Changes the string displayed on screen.
  * @param text Text string.
  */
+bool TextEdit::acceptControllerText(const std::string &text, bool apply)
+{
+	const UString proposed = Unicode::convUtf8ToUtf32(text);
+	const UString old = _value;
+	const size_t oldCaret = _caretPos;
+	_value.clear();
+	_caretPos = 0;
+	bool valid = true;
+	for (auto c : proposed)
+	{
+		if (!isValidChar(c) || exceedsMaxWidth(c)) { valid = false; break; }
+		_value += c;
+		++_caretPos;
+	}
+	_value = old;
+	_caretPos = oldCaret;
+	if (!valid) return false;
+	if (apply)
+	{
+		setText(text);
+		setFocus(false);
+		SDL_Event event = {}; event.type = SDL_KEYDOWN; event.key.keysym.sym = SDLK_RETURN;
+		Action action(&event, 1, 1, 0, 0);
+		action.setSender(this);
+		if (_change) (_state->*_change)(&action);
+		if (_enter) (_state->*_enter)(&action);
+		// Save-name fields and other older screens use an ordinary Return handler.
+		InteractiveSurface::keyboardPress(&action, _state);
+	}
+	return true;
+}
+
 void TextEdit::setText(const std::string &text)
 {
 	_value = Unicode::convUtf8ToUtf32(text);

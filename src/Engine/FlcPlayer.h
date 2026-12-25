@@ -33,6 +33,7 @@ class Game;
 class FlcPlayer
 {
 private:
+	bool _padArmed = false;
 
 	Uint8 *_fileBuf;
 	Uint32 _fileSize;

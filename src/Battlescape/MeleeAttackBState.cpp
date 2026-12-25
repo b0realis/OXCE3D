@@ -119,7 +119,8 @@ void MeleeAttackBState::init()
 	// terrain melee
 	if (terrainMeleeTilePart > 0)
 	{
-		_voxel = _action.target.toVoxel() + Position(8, 8, 12);
+		// (OpenXcom3D: where the first-person crosshair struck the part, when it gave the point)
+		_voxel = _action.targetVoxel.x >= 0 ? _action.targetVoxel : _action.target.toVoxel() + Position(8, 8, 12);
 		performMeleeAttack(terrainMeleeTilePart);
 		return;
 	}
@@ -233,6 +234,10 @@ void MeleeAttackBState::performMeleeAttack(int terrainMeleeTilePart)
 	difference.y = Clamp<Sint16>(difference.y, -1, 1);
 
 	Position damagePosition = _voxel + difference;
+	if (terrainMeleeTilePart > 0 && _action.targetVoxel.x >= 0)
+	{
+		damagePosition = _voxel; // (OpenXcom3D: the very point struck, on the part's own tile; the nudge is for a unit)
+	}
 
 
 	// make an explosion action

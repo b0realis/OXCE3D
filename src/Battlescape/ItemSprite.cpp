@@ -21,6 +21,7 @@
 #include "../Savegame/BattleUnit.h"
 #include "../Savegame/BattleItem.h"
 #include "../Savegame/SavedBattleGame.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -55,12 +56,13 @@ ItemSprite::~ItemSprite()
  */
 void ItemSprite::draw(const BattleItem* item, int x, int y, int shade)
 {
-	const Surface* sprite = item->getFloorSprite(_itemSurface, _save, _animationFrame, shade);
+	const Surface* sprite = FirstPerson::corpseFloorPicture(_save, item); // (OpenXcom3D: a corpse the mod's unit table gives a picture of its own)
+	if (!sprite) sprite = item->getFloorSprite(_itemSurface, _save, _animationFrame, shade);
 	if (sprite)
 	{
 		ScriptWorkerBlit work;
 		BattleItem::ScriptFill(&work, item, _save, BODYPART_ITEM_FLOOR, _animationFrame, shade);
-		work.executeBlit(sprite, _dest, x, y, shade);
+		work.executeBlit(FirstPerson::charredCorpsePicture(_save, item, sprite), _dest, x, y, shade);
 	}
 }
 
@@ -69,7 +71,8 @@ void ItemSprite::draw(const BattleItem* item, int x, int y, int shade)
  */
 void ItemSprite::drawShadow(const BattleItem* item, int x, int y)
 {
-	const Surface* sprite = item->getFloorSprite(_itemSurface, _save, _animationFrame, 16);
+	const Surface* sprite = FirstPerson::corpseFloorPicture(_save, item); // (OpenXcom3D: see draw)
+	if (!sprite) sprite = item->getFloorSprite(_itemSurface, _save, _animationFrame, 16);
 	if (sprite)
 	{
 		sprite->blitNShade(_dest, x, y, 16);

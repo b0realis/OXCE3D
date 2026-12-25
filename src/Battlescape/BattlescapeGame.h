@@ -90,6 +90,17 @@ struct BattleAction : BattleActionCost
 	bool sprayTargeting; // Used to separate waypoint checks between confirm firing mode and the "spray" autoshot
 	BattleActionOrigin relativeOrigin = BattleActionOrigin::CENTRE; // preferred origin voxel (centre, left or right)
 	int terrainMeleeTilePart = 0; // terrain melee
+	Position targetVoxel = Position(-1, -1, -1); // exact point to aim at (first-person crosshair); x < 0 = pick one on the target tile
+	bool instantMove = false; // walk without the step animation (first-person view)
+	int walkPhaseMs = 0; // a step phase's milliseconds, 0: the game's own pace (first-person view: the Live command feed's map shows the 3D view's steps)
+	int walkPhaseStep = 1; // step phases walked a tick (first-person view: a quick step of the 3D view's, on the Live command feed's map)
+	bool freeAim = false; // FPS-style shot (first-person view): each round goes where the view aims it, no accuracy roll
+	bool eyeOrigin = false; // the shot leaves from the 3D eye's place across the tile, as an FPS-style one does, the rest the game's (first-person view option: close range)
+	bool forced = false; // forced shot (first-person view options): as with Ctrl held for force fire (an arcing shot at the target tile, whatever its curve meets; a straight one at targetVoxel, whatever is in the way)
+	bool dualWield = false; // fired along with the gun in the other hand (first-person view option): less accurate (FirstPerson::DualWieldAccuracy)
+	BattleItem *dualWeapon = nullptr; // ...that gun, and its fire mode: the two take turns round by round, each round resolved before the next leaves, as an auto burst's
+	BattleActionType dualType = BA_NONE;
+	bool dualVolley = false; // ...or fire as a volley instead, its rounds flying beside this one's and landing with them (first-person view, "Akimbo volley")
 
 	/// Default constructor
 	BattleAction() : target(-1, -1, -1), targeting(false), value(0), diff(0), autoShotCounter(0), cameraPosition(0, 0, -1), desperate(false), finalFacing(-1), finalAction(false), number(0), sprayTargeting(false) { }
@@ -188,6 +199,8 @@ public:
 	void setStateInterval(Uint32 interval);
 	/// Checks for casualties in battle.
 	void checkForCasualties(const RuleDamageType *damageType, BattleActionAttack attack, bool hiddenExplosion = false, bool terrainExplosion = false);
+	/// Price a player's chosen reserve, with the same mode fallbacks as movement.
+	BattleActionCost playerReserve(BattleUnit *unit, int *kneelCost = nullptr) const;
 	/// Checks reserved tu and energy.
 	bool checkReservedTU(BattleUnit *bu, int tu, int energy, bool justChecking = false);
 	/// Handles unit AI.
@@ -214,6 +227,8 @@ public:
 	bool cancelCurrentAction(bool bForce = false);
 	/// Cancels all actions.
 	void cancelAllActions();
+	/// Stop only this player's movement; true while its paid step/turn is settling.
+	bool stopUnitMovement(BattleUnit *unit);
 	/// Gets a pointer to access action members directly.
 	BattleAction *getCurrentAction();
 	/// Determines whether there is an action currently going on.

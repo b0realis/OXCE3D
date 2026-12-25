@@ -33,6 +33,7 @@
 #include "../Mod/Armor.h"
 #include "../Mod/Mod.h"
 #include "UnitFallBState.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -88,6 +89,26 @@ void UnitWalkBState::deinit()
  */
 void UnitWalkBState::think()
 {
+	if (_stopRequested)
+	{
+		// This walk owns the active path; never cancel another native action.
+		// Keep the paid step and its FOV/reaction/fall processing, discard its tail.
+		_pf->abortPath();
+		if (_beforeFirstStep)
+		{
+			// Native pre-walk turning can defer its cost until movement starts.
+			// Taking direct control must not turn those completed turns into free TU.
+			_unit->spendTimeUnits(_preMovementCost * _unit->getTurnCost());
+			_preMovementCost = 0;
+			_beforeFirstStep = false;
+		}
+		if (_unit->getStatus() == STATUS_TURNING) _unit->abortTurn();
+		if (_unit->getStatus() == STATUS_STANDING && !_falling && !_fallingWhenStopped)
+		{
+			postPathProcedures();
+			return;
+		}
+	}
 	if (!_unit->getArmor()->allowsMoving())
 	{
 		_pf->abortPath();
@@ -97,7 +118,7 @@ void UnitWalkBState::think()
 
 	bool unitSpotted = false;
 	int size = _unit->getArmor()->getSize() - 1;
-	bool onScreen = (_unit->getVisible() && _parent->getMap()->getCamera()->isOnScreen(_unit->getPosition(), true, size, false));
+	bool onScreen = (!_action.instantMove && _unit->getVisible() && _parent->getMap()->getCamera()->isOnScreen(_unit->getPosition(), true, size, false));
 	if (_unit->isKneeled())
 	{
 		if (_parent->kneel(_unit))
@@ -142,8 +163,13 @@ void UnitWalkBState::think()
 		if ((_parent->getSave()->getTile(_unit->getDestination())->getUnit() == 0) || // next tile must be not occupied
 			(_parent->getSave()->getTile(_unit->getDestination())->getUnit() == _unit))
 		{
-			bool onScreenBoundary = (_unit->getVisible() && _parent->getMap()->getCamera()->isOnScreen(_unit->getPosition(), true, size, true));
+			bool onScreenBoundary = (!_action.instantMove && _unit->getVisible() && _parent->getMap()->getCamera()->isOnScreen(_unit->getPosition(), true, size, true));
 			_unit->keepWalking(_parent->getSave(), onScreenBoundary); // advances the phase
+			// (OpenXcom3D: a quick step of the 3D view's walks more phases a tick, see FirstPersonMode::feedStepPhaseMs)
+			for (int more = 1; more < _action.walkPhaseStep && onScreenBoundary && (_unit->getStatus() == STATUS_WALKING || _unit->getStatus() == STATUS_FLYING); ++more)
+			{
+				_unit->keepWalking(_parent->getSave(), true);
+			}
 			playMovementSound();
 			if (_parent->getSave()->isPreview())
 			{
@@ -211,6 +237,11 @@ void UnitWalkBState::think()
 					_pf->abortPath();
 					return;
 				}
+			}
+
+			if (!_falling)
+			{
+				FirstPerson::bleed(_parent->getSave(), _unit, false); // (OpenXcom3D: setting "Blood trails", a step's drops)
 			}
 
 			if (_unit->getFaction() != FACTION_PLAYER)
@@ -519,6 +550,11 @@ void UnitWalkBState::postPathProcedures()
  */
 void UnitWalkBState::setNormalWalkSpeed()
 {
+	if (_action.walkPhaseMs > 0)
+	{
+		_parent->setStateInterval(_action.walkPhaseMs); // (OpenXcom3D: the 3D view's step at its own pace, see FirstPersonMode::feedStepPhaseMs)
+		return;
+	}
 	if (_unit->getFaction() == FACTION_PLAYER)
 		_parent->setStateInterval(Options::battleXcomSpeed);
 	else
@@ -531,6 +567,7 @@ void UnitWalkBState::setNormalWalkSpeed()
  */
 void UnitWalkBState::playMovementSound()
 {
+	if (_action.walkPhaseMs > 0) return; // (OpenXcom3D: a step of the 3D view's, which plays its footsteps itself)
 	int size = _unit->getArmor()->getSize() - 1;
 	if ((!_unit->getVisible() && !_parent->getSave()->getDebugMode()) || !_parent->getMap()->getCamera()->isOnScreen(_unit->getPosition(), true, size, false)) return;
 

@@ -20,6 +20,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 #include "CrossPlatform.h"
+#include "../FirstPerson/SessionLog.h"
 #include <exception>
 #include <algorithm>
 #include <sstream>
@@ -260,6 +261,9 @@ std::vector<std::string> findDataFolders()
 		path.push_back('/');
 		Log(LOG_DEBUG) << "findDataFolders(): GetModuleFileNameW/PathRemoveFileSpecW: " << path;
 		if (seen.end() == seen.find(path)) { seen.insert(path); list.push_back(path); }
+		// (OpenXcom3D: its zip's layout, bin\ and data\ side by side: the binary started by hand, without play.bat's -data)
+		const std::string beside = path + "../data/";
+		if (seen.end() == seen.find(beside)) { seen.insert(beside); list.push_back(beside); }
 	}
 
 	// Get working directory
@@ -282,7 +286,7 @@ std::vector<std::string> findDataFolders()
 
 	// Get user-specific data folders
 	char const *const xdg_data_home = getenv("XDG_DATA_HOME");
-	if (xdg_data_home && *xdg_data_home)
+	if (xdg_data_home && xdg_data_home[0] == '/') // (OpenXcom3D: only an absolute path, as the XDG specification has it)
  	{
 		snprintf(path, MAXPATHLEN, "%s/openxcom/", xdg_data_home);
  	}
@@ -308,8 +312,11 @@ std::vector<std::string> findDataFolders()
 		char *dir = strtok(xdg_data_dirs_copy, ":");
 		while (dir != 0)
 		{
-			snprintf(path, MAXPATHLEN, "%s/openxcom/", dir);
-			list.push_back(path);
+			if (dir[0] == '/') // (OpenXcom3D: only absolute paths, as the XDG specification has it)
+			{
+				snprintf(path, MAXPATHLEN, "%s/openxcom/", dir);
+				list.push_back(path);
+			}
 			dir = strtok(0, ":");
 		}
 	}
@@ -338,8 +345,10 @@ std::vector<std::string> findDataFolders()
 			const size_t dir_pos = exe_path.find_last_of("/");
 			if (dir_pos != std::string::npos) {
 				std::string dir = exe_path.substr(0, dir_pos);
+				const std::string beside = dir + "/../data/"; // OpenXcom3D: its packages' and installer's layout, bin/ and data/ side by side (the binary started by hand, without play.sh's -data)
 				list.push_back( dir.append("/") );
 				list.push_back( dir.append("/../share/openxcom/") ); // Relative FHS
+				list.push_back( beside );
 			}
 		}
 	}
@@ -350,6 +359,16 @@ std::vector<std::string> findDataFolders()
 
 	return list;
 }
+
+// OpenXcom3D builds keep their own user and config folders (data folders are shared), so a mod
+// that requires the OpenXcom3D engine never ends up active in a stock OXCE installation's settings.
+#ifndef OXCE_NO_FIRSTPERSON
+#define OXCE_USER_DIR "openxcom3d"
+#define OXCE_USER_DIR_TITLE "OpenXcom3D"
+#else
+#define OXCE_USER_DIR "openxcom"
+#define OXCE_USER_DIR_TITLE "OpenXcom"
+#endif
 
 /**
  * Builds a list of predefined paths for the User folder
@@ -368,7 +387,7 @@ std::vector<std::string> findUserFolders()
 #ifdef _WIN32
 	std::unordered_set<std::string> seen;
 	wchar_t pathW[MAX_PATH+1];
-	const std::wstring oxconst = pathToWindows("OpenXcom/");
+	const std::wstring oxconst = pathToWindows(OXCE_USER_DIR_TITLE "/");
 	const std::wstring usconst = pathToWindows("user/");
 
 	// Get Documents folder
@@ -408,27 +427,32 @@ std::vector<std::string> findUserFolders()
 	char const *home = getHome();
 	char path[MAXPATHLEN];
 
-	// Get user folders
-	if (char const *const xdg_data_home = getenv("XDG_DATA_HOME"))
+	// Get user folders (OpenXcom3D: an XDG variable only when it is an absolute path, as the specification has it)
+	if (char const *const xdg_data_home = getenv("XDG_DATA_HOME"); xdg_data_home && xdg_data_home[0] == '/')
  	{
-		snprintf(path, MAXPATHLEN, "%s/openxcom/", xdg_data_home);
+		snprintf(path, MAXPATHLEN, "%s/" OXCE_USER_DIR "/", xdg_data_home);
  	}
  	else
  	{
 #ifdef __APPLE__
-		snprintf(path, MAXPATHLEN, "%s/Library/Application Support/OpenXcom/", home);
+		snprintf(path, MAXPATHLEN, "%s/Library/Application Support/" OXCE_USER_DIR_TITLE "/", home);
 #else
-		snprintf(path, MAXPATHLEN, "%s/.local/share/openxcom/", home);
+		snprintf(path, MAXPATHLEN, "%s/.local/share/" OXCE_USER_DIR "/", home);
 #endif
  	}
 	list.push_back(path);
 
 	// Get old-style folder
-	snprintf(path, MAXPATHLEN, "%s/.openxcom/", home);
+	snprintf(path, MAXPATHLEN, "%s/." OXCE_USER_DIR "/", home);
 	list.push_back(path);
 
 	// Get working directory
 	list.push_back("./user/");
+	// (OpenXcom3D: a portable game's own profile, user/ beside its bin/: looked for first, see findPortableUserFolder)
+	if (std::string portable = findPortableUserFolder(); !portable.empty())
+	{
+		list.push_back(portable);
+	}
 #endif
 
 	return list;
@@ -454,17 +478,54 @@ std::string findConfigFolder()
 #else
 	char const *home = getHome();
 	char path[MAXPATHLEN];
-	// Get config folders
-	if (char const *const xdg_config_home = getenv("XDG_CONFIG_HOME"))
+	// Get config folders (OpenXcom3D: an XDG variable only when it is an absolute path, as the specification has it)
+	if (char const *const xdg_config_home = getenv("XDG_CONFIG_HOME"); xdg_config_home && xdg_config_home[0] == '/')
 	{
-		snprintf(path, MAXPATHLEN, "%s/openxcom/", xdg_config_home);
+		snprintf(path, MAXPATHLEN, "%s/" OXCE_USER_DIR "/", xdg_config_home);
 		return path;
 	}
 	else
 	{
-		snprintf(path, MAXPATHLEN, "%s/.config/openxcom/", home);
+		snprintf(path, MAXPATHLEN, "%s/.config/" OXCE_USER_DIR "/", home);
 		return path;
 	}
+#endif
+}
+
+/**
+ * OpenXcom3D: a portable game's profile, the user/ folder beside the folder its binary is in (the release unpacked, or
+ * installed with install.py --portable: bin/ and user/ side by side), when there is one; Linux only.
+ * @return The folder, with a slash at its end; empty for none.
+ */
+std::string findPortableUserFolder()
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+	char buffer[PATH_MAX];
+	const ssize_t count = readlink("/proc/self/exe", buffer, PATH_MAX);
+	if (count <= 0) return "";
+	const std::string exe(buffer, count);
+	const size_t slash = exe.find_last_of('/');
+	if (slash == std::string::npos) return "";
+	const std::string user = exe.substr(0, slash) + "/../user/";
+	return folderExists(user) ? user : "";
+#else
+	return "";
+#endif
+}
+
+/**
+ * OpenXcom3D: the folder for the log on Linux, the XDG state folder ($XDG_STATE_HOME/openxcom3d/, ~/.local/state/openxcom3d/
+ * without it); elsewhere none (the log stays in the user folder).
+ * @return The folder, with a slash at its end; empty for none.
+ */
+std::string findStateFolder()
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+	char const *const xdg_state_home = getenv("XDG_STATE_HOME");
+	if (xdg_state_home && xdg_state_home[0] == '/') return std::string(xdg_state_home) + "/" OXCE_USER_DIR "/";
+	return std::string(getHome()) + "/.local/state/" OXCE_USER_DIR "/";
+#else
+	return "";
 #endif
 }
 
@@ -1610,7 +1671,7 @@ const std::string& getLogFileName() { return logFileName; }
  * and turns on writing them to the actual log (and flushes the buffer).
  */
 void setLogFileName(const std::string& name) {
-	deleteFile(name);
+	if (name == logFileName || !SessionLog::begin(name, getDateModified(name))) return;
 	size_t sz = logBuffer.size();
 	Log(LOG_DEBUG) << "setLogFileName("<<name<<") was '"<<logFileName<<"'; "<<sz<<" in buffer";
 	logFileName = name;

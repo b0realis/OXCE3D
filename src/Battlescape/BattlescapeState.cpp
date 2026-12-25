@@ -22,6 +22,8 @@
 #include "../fmath.h"
 #include <SDL_gfxPrimitives.h>
 #include "Map.h"
+#include "../FirstPerson/FirstPersonApi.h"
+#include "../FirstPerson/FirstPersonController.h"
 #include "Camera.h"
 #include "BattlescapeState.h"
 #include "AbortMissionState.h"
@@ -106,6 +108,7 @@ BattlescapeState::BattlescapeState() :
 	_numberOfDirectlyVisibleUnits(0), _numberOfEnemiesTotal(0), _numberOfEnemiesTotalPlusWounded(0)
 {
 	_save = _game->getSavedGame()->getSavedBattle();
+	Log(LOG_INFO) << "Entering mission " << _save->getMissionType() << ", turn " << _save->getTurn();
 
 	std::fill_n(_visibleUnit, 10, (BattleUnit*)(0));
 
@@ -138,6 +141,8 @@ BattlescapeState::BattlescapeState() :
 	// Create the battlemap view
 	// the actual map height is the total height minus the height of the buttonbar
 	_map = new Map(_game, screenWidth, screenHeight, 0, 0, visibleMapHeight);
+
+	_firstPerson = nullptr;
 
 	_numLayers = new NumberText(3, 5, x + 232, y + 6);
 	_rank = new Surface(26, 23, x + 107, y + 33);
@@ -723,6 +728,9 @@ BattlescapeState::BattlescapeState() :
 
 	_battleGame = new BattlescapeGame(_save, this);
 
+	// OpenXcom3D: the first-person mode exists only when an active mod enables it
+	_firstPerson = FirstPerson::create(_game, this);
+
 	_barHealthColor = _barHealth->getColor();
 }
 
@@ -732,6 +740,8 @@ BattlescapeState::BattlescapeState() :
  */
 BattlescapeState::~BattlescapeState()
 {
+	FirstPerson::destroy(_firstPerson);
+	_firstPerson = nullptr; // (OpenXcom3D: the battle's pending actions, deleted next, find no first-person mode)
 	delete _animTimer;
 	delete _gameTimer;
 	delete _battleGame;
@@ -764,6 +774,11 @@ void BattlescapeState::resetPalettes()
  */
 void BattlescapeState::init()
 {
+	if (_resumeHiddenCursor)
+	{
+		_game->getCursor()->setVisible(false);
+		_resumeHiddenCursor = false;
+	}
 	if (_paletteResetRequested)
 	{
 		_paletteResetRequested = false;
@@ -865,13 +880,22 @@ void BattlescapeState::think()
 		if (_popups.empty())
 		{
 			State::think();
+			FirstPerson::beforeBattleThink(_firstPerson); // OpenXcom3D add-on (the Live command feed's drone held: its DYNAMIC off)
 			int ret = _battleGame->think();
 			if (ret > -1)
 			{
 				_map->refreshAIProgress(100 - ret); // progress = 100 - ret;
 			}
 			_animTimer->think(this, 0);
-			_gameTimer->think(this, 0);
+			// A late link may rebuild lighting and sight. Yield to the renderer
+			// after expensive work, only during the 3D views' extra catch-up.
+			const bool catchingBlasts = _firstPerson && Timer::maxFrameSkip > Options::maxFrameSkip
+				&& !_map->getExplosions()->empty();
+			// OXCE accelerates long chains to 1 ms ticks. On the Deck, showing
+			// intermediate frames keeps a whole link from landing on each frame.
+			const bool paceChain = catchingBlasts && _gameTimer->getInterval() == 1 && FirstPerson::deckProfile();
+			_gameTimer->think(this, 0, catchingBlasts ? 8 : 0, paceChain ? 4 : 0);
+			FirstPerson::think(_firstPerson);
 			if (popped)
 			{
 				_battleGame->handleNonTargetAction();
@@ -913,14 +937,30 @@ void BattlescapeState::mapOver(Action *action)
 			return;
 		}
 
+		// (OpenXcom3D: a movement of nothing scrolls nothing and sets no cursor back: where setting
+		// the cursor back is itself reported as a movement, each one answered the last without end.)
+		if (action->getDetails()->motion.xrel == 0 && action->getDetails()->motion.yrel == 0)
+		{
+			return;
+		}
+
 		_isMouseScrolled = true;
 
 		if (Options::touchEnabled == false)
 		{
 			// Set the mouse cursor back
-			SDL_EventState(SDL_MOUSEMOTION, SDL_IGNORE);
-			SDL_WarpMouse(_game->getScreen()->getWidth() / 2, _game->getScreen()->getHeight() / 2 - _map->getIconHeight() / 2);
-			SDL_EventState(SDL_MOUSEMOTION, SDL_ENABLE);
+			// (OpenXcom3D: only as it nears the screen's edge, which is what setting it back is for:
+			// the scroll goes by the movements added up, wherever the cursor is. A player, GitHub
+			// issue #158: fullscreen at a resolution that isn't the display's own, holding the drag
+			// scroll's button "absolutely tanks FPS", the cursor set back on every movement.)
+			const int screenWidth = _game->getScreen()->getWidth(), screenHeight = _game->getScreen()->getHeight();
+			const int mouseX = action->getDetails()->motion.x, mouseY = action->getDetails()->motion.y;
+			if (mouseX < screenWidth / 4 || mouseX >= screenWidth * 3 / 4 || mouseY < screenHeight / 4 || mouseY >= screenHeight * 3 / 4)
+			{
+				SDL_EventState(SDL_MOUSEMOTION, SDL_IGNORE);
+				SDL_WarpMouse(screenWidth / 2, screenHeight / 2 - _map->getIconHeight() / 2);
+				SDL_EventState(SDL_MOUSEMOTION, SDL_ENABLE);
+			}
 		}
 
 		// Check the threshold
@@ -941,8 +981,8 @@ void BattlescapeState::mapOver(Action *action)
 			_map->getCamera()->scrollXY(scrollX, scrollY, true);
 			delta2 = _map->getCamera()->getMapOffset() - delta2;
 
-			// Keep the limits...
-			if (scrollX != delta2.x || scrollY != delta2.y)
+			// Keep the limits... (3DIso research: not with its picture zoomed or turned, where the map's move is never the one asked for)
+			if ((scrollX != delta2.x || scrollY != delta2.y) && !_map->getCamera()->hasScrollTransform())
 			{
 				_totalMouseMoveX = -(int) (delta2.x * action->getXScale());
 				_totalMouseMoveY = -(int) (delta2.y * action->getYScale());
@@ -966,8 +1006,8 @@ void BattlescapeState::mapOver(Action *action)
 			delta2 = _map->getCamera()->getMapOffset() - delta2;
 			delta = _map->getCamera()->getMapOffset() - delta;
 
-			// Keep the limits...
-			if (scrollX != delta2.x || scrollY != delta2.y)
+			// Keep the limits... (3DIso research: not with its picture zoomed or turned, where the map's move is never the one asked for)
+			if ((scrollX != delta2.x || scrollY != delta2.y) && !_map->getCamera()->hasScrollTransform())
 			{
 				_totalMouseMoveX = (int) (delta2.x * action->getXScale());
 				_totalMouseMoveY = (int) (delta2.y * action->getYScale());
@@ -975,8 +1015,11 @@ void BattlescapeState::mapOver(Action *action)
 
 			int barWidth = _game->getScreen()->getCursorLeftBlackBand();
 			int barHeight = _game->getScreen()->getCursorTopBlackBand();
-			int cursorX = _cursorPosition.x + Round(delta.x * action->getXScale());
-			int cursorY = _cursorPosition.y + Round(delta.y * action->getYScale());
+			// (OpenXcom3D: the picture's move on the screen, the map's own but where 3DIso shows it zoomed or turned)
+			double moveX = delta.x, moveY = delta.y;
+			_map->getCamera()->screenMoveOf(moveX, moveY);
+			int cursorX = _cursorPosition.x + Round(moveX * action->getXScale());
+			int cursorY = _cursorPosition.y + Round(moveY * action->getYScale());
 			_cursorPosition.x = Clamp(cursorX, barWidth, _game->getScreen()->getWidth() - barWidth - (int)(Round(action->getXScale())));
 			_cursorPosition.y = Clamp(cursorY, barHeight, _game->getScreen()->getHeight() - barHeight - (int)(Round(action->getYScale())));
 
@@ -1106,6 +1149,7 @@ void BattlescapeState::mapClick(Action *action)
 		}
 		else if (_game->isMiddleClick(action, true))
 		{
+			if (FirstPerson::mapAimKeepsMiddle(this)) return; // (OpenXcom3D: an action aimed on the map from first person: the middle button scrolls, its click calls nothing off, GitHub issue #323)
 			_battleGame->cancelCurrentAction();
 			BattleUnit *bu = _save->selectUnit(pos);
 			if (bu && (bu->getVisible() || _save->getDebugMode()))
@@ -1140,6 +1184,7 @@ void BattlescapeState::mapIn(Action *)
  */
 void BattlescapeState::btnUnitUpClick(Action *)
 {
+	if (playableUnitSelected() && FirstPerson::isoNoclipMove(this, _save->getSelectedUnit()->getPosition() + Position(0, 0, 1))) return;
 	if (playableUnitSelected() && _save->getPathfinding()->validateUpDown(_save->getSelectedUnit(), _save->getSelectedUnit()->getPosition(), Pathfinding::DIR_UP))
 	{
 		_battleGame->cancelAllActions();
@@ -1153,6 +1198,7 @@ void BattlescapeState::btnUnitUpClick(Action *)
  */
 void BattlescapeState::btnUnitDownClick(Action *)
 {
+	if (playableUnitSelected() && FirstPerson::isoNoclipMove(this, _save->getSelectedUnit()->getPosition() + Position(0, 0, -1))) return;
 	if (playableUnitSelected() && _save->getPathfinding()->validateUpDown(_save->getSelectedUnit(), _save->getSelectedUnit()->getPosition(), Pathfinding::DIR_DOWN))
 	{
 		_battleGame->cancelAllActions();
@@ -1189,6 +1235,7 @@ void BattlescapeState::btnShowMapClick(Action *)
 	//MiniMapState
 	if (allowButtons())
 	{
+		if (FirstPerson::tacticalMap(this)) return; // (OpenXcom3D: the tactical map, from the 3D view with its setting on)
 		int maxShade = _map->reShadeMinimap(7); // 7 = vanilla
 		_game->pushState (new MiniMapState (_map->getCamera(), _save, maxShade));
 	}
@@ -1446,8 +1493,15 @@ void BattlescapeState::btnHelpClick(Action *)
 		return;
 	}
 
-	if (allowButtons(true))
+	// #371. The options key can pause during hidden movement and
+	// projectiles. PauseState itself disables unsafe mid-action saves.
+	const bool watching = _firstPerson && _save->getSide() != FACTION_PLAYER;
+	if (watching || allowButtons(true))
+	{
+		_resumeHiddenCursor = !_game->getCursor()->getVisible();
+		if (_resumeHiddenCursor) _game->getCursor()->setVisible(true);
 		_game->pushState(new PauseState(OPT_BATTLESCAPE));
+	}
 }
 
 /**
@@ -1545,6 +1599,11 @@ void BattlescapeState::btnLeftHandItemClick(Action *action)
 {
 	if (playableUnitSelected())
 	{
+		// (OpenXcom3D: Ctrl and Shift held, a click marks the two guns to fire together on the map)
+		if (!_game->isRightClick(action, true) && _game->isCtrlPressed(true) && _game->isShiftPressed(true) && FirstPerson::toggleMapAkimbo(this, _save->getSelectedUnit()))
+		{
+			return;
+		}
 		// concession for touch devices:
 		// click on the item to cancel action, and don't pop up a menu to select a new one
 		// TODO: wrap this in an IFDEF ?
@@ -1594,6 +1653,11 @@ void BattlescapeState::btnRightHandItemClick(Action *action)
 {
 	if (playableUnitSelected())
 	{
+		// (OpenXcom3D: Ctrl and Shift held, a click marks the two guns to fire together on the map)
+		if (!_game->isRightClick(action, true) && _game->isCtrlPressed(true) && _game->isShiftPressed(true) && FirstPerson::toggleMapAkimbo(this, _save->getSelectedUnit()))
+		{
+			return;
+		}
 		// concession for touch devices:
 		// click on the item to cancel action, and don't pop up a menu to select a new one
 		// TODO: wrap this in an IFDEF ?
@@ -2111,6 +2175,7 @@ void BattlescapeState::drawHandsItems()
 	}
 	drawItem(leftHandItem, _btnLeftHandItem, _numAmmoLeft, _numMedikitLeft, _numTwoHandedIndicatorLeft, left, left2);
 	drawItem(rightHandItem, _btnRightHandItem, _numAmmoRight, _numMedikitRight, _numTwoHandedIndicatorRight, right, right2);
+	FirstPerson::drawMapAkimbo(this, battleUnit, _btnLeftHandItem, _btnRightHandItem); // (OpenXcom3D: akimbo on the map's mini targets)
 }
 
 /**
@@ -2282,7 +2347,13 @@ void BattlescapeState::updateSoldierInfo(bool checkFOV)
 	{
 		_barMana->setMax(battleUnit->getBaseStats()->mana);
 		_barMana->setValue(battleUnit->getMana());
+		_barMana->setScale(FirstPerson::statBarScale(this, battleUnit->getBaseStats()->mana, _barMana->getWidth()));
 	}
+	// (OpenXcom3D: the bars' scale, setting "Stat bars": a stat whose maximum is longer than the bar shrinks to fit)
+	_barTimeUnits->setScale(FirstPerson::statBarScale(this, battleUnit->getBaseStats()->tu, _barTimeUnits->getWidth()));
+	_barEnergy->setScale(FirstPerson::statBarScale(this, battleUnit->getBaseStats()->stamina, _barEnergy->getWidth()));
+	_barHealth->setScale(FirstPerson::statBarScale(this, battleUnit->getBaseStats()->health, _barHealth->getWidth()));
+	_barMorale->setScale(FirstPerson::statBarScale(this, 100, _barMorale->getWidth()));
 
 	toggleKneelButton(battleUnit);
 
@@ -2548,6 +2619,25 @@ void BattlescapeState::animate()
 }
 
 /**
+ * Blits the screen; the first-person mode may leave out the classic HUD.
+ */
+void BattlescapeState::blit()
+{
+	if (!FirstPerson::blit(_firstPerson))
+	{
+		State::blit();
+	}
+}
+
+/**
+ * Does the first-person mode want the mouse captured for mouse look?
+ */
+bool BattlescapeState::wantsMouseCapture() const
+{
+	return FirstPerson::wantsMouseCapture(_firstPerson);
+}
+
+/**
  * Handles the battle game state.
  */
 void BattlescapeState::handleState()
@@ -2698,13 +2788,20 @@ inline void BattlescapeState::handle(Action *action)
 {
 	if (!_firstInit)
 	{
+		if (FirstPerson::handle(_firstPerson, action))
+		{
+			return;
+		}
+
 		if (_game->getCursor()->getVisible() || ((action->getDetails()->type == SDL_MOUSEBUTTONDOWN || action->getDetails()->type == SDL_MOUSEBUTTONUP) && _game->isRightClick(action)))
 		{
 			State::handle(action);
 
 			if (Options::touchEnabled == false && _isMouseScrolling && !Options::battleDragScrollInvert)
 			{
-				_map->setSelectorPosition((_cursorPosition.x - _game->getScreen()->getCursorLeftBlackBand()) / action->getXScale(), (_cursorPosition.y - _game->getScreen()->getCursorTopBlackBand()) / action->getYScale());
+				// (OpenXcom3D: kept there, as the mouse's place, for a refresh of the selector: 3DIso refreshes it every frame,
+				// which put it back under the pointer, set back to the screen's middle; GitHub issue #301)
+				_map->keepSelectorAt((_cursorPosition.x - _game->getScreen()->getCursorLeftBlackBand()) / action->getXScale(), (_cursorPosition.y - _game->getScreen()->getCursorTopBlackBand()) / action->getYScale());
 			}
 
 			if (Options::oxceThumbButtons && action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
@@ -3510,6 +3607,8 @@ void BattlescapeState::popup(State *state)
  */
 void BattlescapeState::finishBattle(bool abort, int inExitArea)
 {
+	Log(LOG_INFO) << (abort ? "Aborting mission " : "Finishing mission ") << _save->getMissionType() << ", turn " << _save->getTurn();
+	FirstPerson::setIsoFullColour(false); // (3DIso research: what follows the battle shows in the palette again)
 	bool isPreview = _save->isPreview();
 
 	while (!_game->isState(this))
@@ -4078,6 +4177,7 @@ void BattlescapeState::resize(int &dX, int &dY)
 	{
 		pos += dX;
 	}
+	FirstPerson::resized(_firstPerson, dX, dY); // OpenXcom3D add-on
 
 }
 

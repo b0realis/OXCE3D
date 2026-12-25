@@ -1045,6 +1045,10 @@ public:
 			//check for GCC warnings, it thinks that we try use extremely long strings there...
 			assert(size_a < SIZE_MAX/2);
 
+			if (size_a == 0)
+			{
+				return 0; // empty refs can have null pointers, which memcmp must not get
+			}
 			return memcmp(a._begin, b._begin, size_a);
 		}
 		else if (size_a < size_b)

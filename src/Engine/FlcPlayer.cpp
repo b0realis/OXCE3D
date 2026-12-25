@@ -27,6 +27,8 @@
 #endif
 #endif
 #include "FlcPlayer.h"
+#include "../FirstPerson/SessionLog.h"
+#include "../FirstPerson/FirstPersonController.h"
 #include <algorithm>
 #include <cassert>
 #include <string.h>
@@ -194,6 +196,7 @@ void FlcPlayer::deInit()
 void FlcPlayer::play(bool skipLastFrame)
 {
 	_playingState = PLAYING;
+	_padArmed = false;
 
 	// Vertically center the video
 	_dy = (_mainScreen->h - _headerHeight) / 2;
@@ -223,13 +226,17 @@ void FlcPlayer::play(bool skipLastFrame)
 void FlcPlayer::delay(Uint32 milliseconds)
 {
 	Uint32 pauseStart = SDL_GetTicks();
-	while(_playingState != SKIPPED && SDL_GetTicks() < (pauseStart + milliseconds))
+	while(_playingState != SKIPPED && SDL_GetTicks() - pauseStart < milliseconds)
 	{
 		SDLPolling();
+		SDL_Delay(1);
 	}
 }
 void FlcPlayer::SDLPolling()
 {
+	// Movies run outside Game::run. Consume the press here so the next
+	// screen cannot inherit a held button.
+	if (FirstPerson::controllerVideoSkip(_game, _padArmed)) _playingState = SKIPPED;
 	SDL_Event event;
 	while (SDL_PollEvent(&event))
 	{
@@ -256,6 +263,7 @@ void FlcPlayer::SDLPolling()
 			}
 			break;
 		case SDL_QUIT:
+			SessionLog::finish(CrossPlatform::getLogFileName());
 			exit(0);
 		default:
 			break;

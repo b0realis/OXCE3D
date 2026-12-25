@@ -31,6 +31,7 @@
 #include "../Savegame/Tile.h"
 #include "../Engine/RNG.h"
 #include "../Engine/Options.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include "../fmath.h"
 
 namespace OpenXcom
@@ -83,7 +84,16 @@ Projectile::Projectile(Mod *mod, SavedBattleGame *save, BattleAction action, Pos
 			{
 				_speed = std::max(1, _speed + _action.weapon->getRules()->getBulletSpeed());
 			}
+			// (first-person view: shotgun ammo without a sprite gets the one its damage type's ammo uses most, so the map draws its round and pellets in flight)
+			if (_bulletSprite == Mod::NO_SURFACE && _ammo->getRules()->getShotgunPellets() != 0)
+			{
+				_bulletSprite = FirstPerson::shotgunBulletSprite(_mod, _ammo->getRules());
+			}
 		}
+	}
+	if (_action.freeAim)
+	{
+		_speed *= 4; // FPS-style shot (first-person view): a bullet's pace
 	}
 	if ((targetVoxel.x - origin.x) + (targetVoxel.y - origin.y) >= 0)
 	{
@@ -132,11 +142,22 @@ int Projectile::calculateTrajectory(double accuracy, const Position& originVoxel
 		_action.actor->getFaction() == FACTION_PLAYER &&
 		_action.autoShotCounter == 1 &&
 		(!_save->isCtrlPressed(true) || !Options::forceFire) &&
+		!_action.forced && // a shot forced from the first-person view, as with Ctrl held
 		_save->getBattleGame()->getPanicHandled() &&
 		_action.type != BA_LAUNCH &&
-		!_action.sprayTargeting)
+		!_action.sprayTargeting &&
+		!_action.freeAim) // an FPS-style shot hits whatever is in the way
 	{
 		Position hitPos = _trajectory.at(0).toTile();
+		// (OpenXcom3D: a shot at an exact point, the first-person crosshair's, skips the game's own aim, whose line checks
+		// mark what is in the way for the map to pulse (TileEngine::canTargetUnit): refused, the part this line meets first
+		// is marked instead; a player, GitHub issue #300: "can't make shot no longer flashes offending terrain in the way")
+		Tile *const firstMet = _action.targetVoxel.x >= 0 ? _save->getTile(hitPos) : nullptr;
+		auto refuse = [&]() {
+			if (firstMet) firstMet->setObstacle(test);
+			_trajectory.clear();
+			return V_EMPTY;
+		};
 		if (test == V_UNIT && _save->getTile(hitPos) && _save->getTile(hitPos)->getUnit() == 0) //no unit? must be lower
 		{
 			hitPos = Position(hitPos.x, hitPos.y, hitPos.z-1);
@@ -148,16 +169,14 @@ int Projectile::calculateTrajectory(double accuracy, const Position& originVoxel
 			{
 				if (hitPos.y - 1 != _action.target.y)
 				{
-					_trajectory.clear();
-					return V_EMPTY;
+					return refuse();
 				}
 			}
 			else if (test == V_WESTWALL)
 			{
 				if (hitPos.x - 1 != _action.target.x)
 				{
-					_trajectory.clear();
-					return V_EMPTY;
+					return refuse();
 				}
 			}
 			else if (test == V_UNIT)
@@ -166,14 +185,12 @@ int Projectile::calculateTrajectory(double accuracy, const Position& originVoxel
 				BattleUnit *targetUnit = targetTile->getUnit(); // Note: hitPos could be 1 tile lower and hitUnit could be on both tiles; change in OXC?
 				if (hitUnit != targetUnit)
 				{
-					_trajectory.clear();
-					return V_EMPTY;
+					return refuse();
 				}
 			}
 			else
 			{
-				_trajectory.clear();
-				return V_EMPTY;
+				return refuse();
 			}
 		}
 	}
@@ -198,7 +215,17 @@ int Projectile::calculateTrajectory(double accuracy, const Position& originVoxel
 
 	// apply some accuracy modifiers.
 	// This will results in a new target voxel
-	applyAccuracy(originVoxel, &_targetVoxel, accuracy, false, extendLine);
+	if (_action.freeAim && !_pelletSpread)
+	{
+		// FPS-style shot: the first-person view already spread it; only carry the line on
+		const Position d = _targetVoxel - originVoxel;
+		const double length = std::max(1.0, std::sqrt((double)(d.x * d.x + d.y * d.y + d.z * d.z)));
+		_targetVoxel = originVoxel + Position((int)(d.x * 16000.0 / length), (int)(d.y * 16000.0 / length), (int)(d.z * 16000.0 / length));
+	}
+	else
+	{
+		applyAccuracy(originVoxel, &_targetVoxel, accuracy, false, extendLine);
+	}
 
 	// finally do a line calculation and store this trajectory.
 	return _save->getTileEngine()->calculateLineVoxel(originVoxel, _targetVoxel, true, &_trajectory, bu);
@@ -223,20 +250,26 @@ int Projectile::calculateThrow(double accuracy)
 
 	if (_action.type == BA_THROW)
 	{
+		// (OpenXcom3D: setting "Throwing" Modern: the exact point aimed at under the first-person crosshair first, then the tile's middle)
+		if (_action.targetVoxel.x >= 0) targets.push_back(_action.targetVoxel);
 		targets.push_back(targetVoxel);
 	}
 	else
 	{
 		BattleUnit *tu = targetTile->getOverlappingUnit(_save);
-		if (Options::forceFire && _save->isCtrlPressed(true) && _save->getSide() == FACTION_PLAYER)
+		if ((Options::forceFire && _save->isCtrlPressed(true) && _save->getSide() == FACTION_PLAYER) || _action.forced)
 		{
-			targets.push_back(_action.target.toVoxel() + Position(0, 0, 12));
+			// (OpenXcom3D: forced at the exact point aimed at under the first-person crosshair, if one was, rather than the tile's corner)
+			targets.push_back(_action.targetVoxel.x >= 0 ? _action.targetVoxel : _action.target.toVoxel() + Position(0, 0, 12));
 			forced = true;
 		}
 		else if (tu && ((_action.actor->getFaction() != FACTION_PLAYER) ||
 			tu->getVisible()))
 		{ //unit
 			targetVoxel.z += tu->getFloatHeight(); //ground level is the base
+			// (OpenXcom3D: setting "Realistic hitboxes": a big unit aimed at its middle, where its picture
+			// stands, rather than at the tile's; see FirstPerson::arcAimAtPicture)
+			FirstPerson::arcAimAtPicture(_save->getBattleState(), tu, targetVoxel);
 			targets.push_back(targetVoxel + Position(0, 0, tu->getHeight()/2 + 1));
 			targets.push_back(targetVoxel + Position(0, 0, 2));
 			targets.push_back(targetVoxel + Position(0, 0, tu->getHeight() - 1));
@@ -268,6 +301,11 @@ int Projectile::calculateThrow(double accuracy)
 		else if (targetTile->getMapData(O_FLOOR) != 0)
 		{
 			targets.push_back(targetVoxel);
+		}
+		if (!forced && _action.targetVoxel.x >= 0)
+		{
+			// (OpenXcom3D: the exact point aimed at under the first-person crosshair first, then the game's own points)
+			targets.insert(targets.begin(), _action.targetVoxel);
 		}
 	}
 
@@ -305,7 +343,18 @@ int Projectile::calculateThrow(double accuracy)
 
 
 		test = _save->getTileEngine()->calculateParabolaVoxel(originVoxel, targetVoxel, true, &_trajectory, _action.actor, curvature, deltas);
-		if (forced) return O_OBJECT; //fake hit
+		if (_trajectory.empty())
+		{
+			// (OpenXcom3D: blocked at its very first step, from against a wall, the deviated arc
+			// leaves no path, which was read from its end: another try)
+			test = V_OUTOFBOUNDS;
+			continue;
+		}
+		// (OpenXcom3D: a forced arc that leaves the map is tried again, another deviation, as an
+		// unforced one is, and refused if none stays in; taken as a hit where it left, it burst in
+		// the open air: GitHub issue #72)
+		if (forced && test != V_OUTOFBOUNDS) return O_OBJECT; //fake hit
+		if (forced) continue;
 		Position endPoint = getPositionFromEnd(_trajectory, ItemDropVoxelOffset).toTile();
 		Tile *endTile = _save->getTile(endPoint);
 		// check if the item would land on a tile with a blocking object
@@ -503,6 +552,9 @@ bool Projectile::move()
 		}
 
 		_distance += TileEngine::trajectoryStepSize(_trajectory, _position);
+		// (OpenXcom3D: glass in a window's opening, in the 3D view, shatters as it goes through; from
+		// a few steps back, its way)
+		FirstPerson::roundPassed(_save->getBattleState(), _trajectory[_position], getPositionFromStart(_trajectory, (int)_position - 8));
 
 		if (_vaporColor != -1 && _ammo && _action.type != BA_THROW)
 		{

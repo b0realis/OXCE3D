@@ -31,6 +31,7 @@
 #include "PrimeGrenadeState.h"
 #include "MedikitState.h"
 #include "ScannerState.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include "../Savegame/SavedGame.h"
 #include "../Savegame/SavedBattleGame.h"
 #include "../Savegame/Tile.h"
@@ -458,7 +459,9 @@ void ActionMenuState::handleAction()
 			if (_action->spendTU(&_action->result))
 			{
 				_game->popState();
-				_game->pushState (new ScannerState(_action));
+				// (OpenXcom3D: in the 3D view, held up there instead)
+				if (!FirstPerson::scannerIn3D(_game->getSavedGame()->getSavedBattle()->getBattleState(), _action->actor, _action->weapon))
+					_game->pushState (new ScannerState(_action));
 			}
 			else
 			{

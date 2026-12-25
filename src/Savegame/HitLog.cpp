@@ -120,6 +120,12 @@ void HitLog::appendToHitLog(HitLogEntryType type, UnitFaction faction, const std
 		_ss << _lastPlayerWeapon;
 		_ss << "\n\n";
 		break;
+	case HITLOG_NO_DAMAGE:
+	case HITLOG_SMALL_DAMAGE:
+	case HITLOG_BIG_DAMAGE:
+		appendToHitLog(type, faction); // the hit's word, as ever
+		_ss << text; // (OpenXcom3D: setting "Detailed hit log": whom it hurt, by how much, whether it fell)
+		break;
 	default:
 		break;
 	}

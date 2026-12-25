@@ -27,6 +27,7 @@
 #include "../Engine/Options.h"
 #include "../Mod/Armor.h"
 #include "../Mod/Mod.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -94,7 +95,7 @@ void UnitFallBState::think()
 
 		falling = unit->haveNoFloorBelow()
 			&& unit->getPosition().z != 0
-			&& unit->getMovementType() != MT_FLY
+			&& (unit->getMovementType() != MT_FLY || FirstPerson::fallsWithFlightOff(_parent->getSave()->getBattleState(), unit)) // (OpenXcom3D: setting "Fall when flight stops")
 			&& unit->getWalkingPhase() == 0;
 
 		if (falling)

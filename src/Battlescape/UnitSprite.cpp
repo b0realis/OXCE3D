@@ -28,6 +28,8 @@
 #include "../Mod/Mod.h"
 #include "../Engine/Exception.h"
 
+#include "../FirstPerson/FirstPersonSpritePose.h"
+
 namespace OpenXcom
 {
 
@@ -49,10 +51,58 @@ UnitSprite::UnitSprite(Surface* dest, const Mod* mod, const SavedBattleGame* sav
 	_part(0), _animationFrame(frame), _drawingRoutine(0),
 	_helmet(helmet),
 	_red(red), _blue(blue),
-	_x(0), _y(0), _shade(0), _burn(0),
+	_x(0), _y(0), _shade(0), _burn(0), _viewRotation(0),
 	_mask(0, 0)
 {
 
+}
+
+/**
+ * OpenXcom3D: the unit is drawn falling: in its own fall, or in the frame set by setFallOverride.
+ */
+bool UnitSprite::collapsing() const
+{
+	return _fallOverride >= 0 || _unit->getStatus() == STATUS_COLLAPSING;
+}
+
+/**
+ * OpenXcom3D: the frame of the fall drawn: the unit's own, or the one set by setFallOverride.
+ */
+int UnitSprite::fallingPhase() const
+{
+	return _fallOverride >= 0 ? _fallOverride : _unit->getFallingPhase();
+}
+
+/**
+ * OpenXcom3D: the unit is drawn walking: as it walks, or in the phase set by setWalkOverride.
+ */
+bool UnitSprite::walking() const
+{
+	return _walkOverride >= 0 || _unit->getStatus() == STATUS_WALKING;
+}
+
+/**
+ * OpenXcom3D: the phase of the walk drawn: the unit's own, or the one set by setWalkOverride.
+ */
+int UnitSprite::walkingPhase() const
+{
+	return _walkOverride >= 0 ? _walkOverride : _unit->getWalkingPhase();
+}
+
+/**
+ * Unit direction as drawn: the real direction, rotated by the view rotation.
+ */
+int UnitSprite::viewDir() const
+{
+	return (_unit->getDirection() + _viewRotation) % 8;
+}
+
+/**
+ * Turret direction as drawn: the real direction, rotated by the view rotation.
+ */
+int UnitSprite::viewTurretDir() const
+{
+	return (_unit->getTurretDirection() + _viewRotation) % 8;
 }
 
 /**
@@ -147,11 +197,13 @@ void UnitSprite::blitItem(Part& item)
 	ScriptWorkerBlit work;
 	BattleItem::ScriptFill(&work, (item.bodyPart == BODYPART_ITEM_RIGHTHAND ? _itemR : _itemL), _save, item.bodyPart, _animationFrame, _shade);
 
-	_dest->lock();
+	// (OpenXcom3D: on a surface of its own, when the 3D view asks for the parts one by one)
+	Surface *dest = _partCapture && _partCapture[item.bodyPart] ? _partCapture[item.bodyPart] : _dest;
+	dest->lock();
 
-	work.executeBlit(item.src, _dest,  _x + item.offX, _y + item.offY, _shade, _mask);
+	work.executeBlit(item.src, dest,  _x + item.offX, _y + item.offY, _shade, _mask);
 
-	_dest->unlock();
+	dest->unlock();
 }
 
 /**
@@ -165,13 +217,16 @@ void UnitSprite::blitBody(Part& body)
 		return;
 	}
 	ScriptWorkerBlit work;
-	BattleUnit::ScriptFill(&work, _unit, _save, body.bodyPart, _animationFrame, _shade, _burn);
+	const int colorFrame = _bodyColorFrame >= 0 ? _bodyColorFrame : _animationFrame;
+	BattleUnit::ScriptFill(&work, _unit, _save, body.bodyPart, colorFrame, _shade, _burn);
 
-	_dest->lock();
+	// (OpenXcom3D: on a surface of its own, when the 3D view asks for the parts one by one)
+	Surface *dest = _partCapture && _partCapture[body.bodyPart] ? _partCapture[body.bodyPart] : _dest;
+	dest->lock();
 
-	work.executeBlit(body.src, _dest,  _x + body.offX, _y + body.offY, _shade, _mask);
+	work.executeBlit(body.src, dest,  _x + body.offX, _y + body.offY, _shade, _mask);
 
-	_dest->unlock();
+	dest->unlock();
 }
 
 /**
@@ -188,7 +243,7 @@ void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade,
 	_shade = shade;
 	_mask = mask;
 
-	if (_unit->isOut())
+	if (_unit->isOut() && !_drawOut) // OpenXcom3D: unless asked for as it stood (see setDrawOut)
 	{
 		// unit is drawn as an item
 		return;
@@ -206,7 +261,7 @@ void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade,
 	_burn = 0;
 	int overkill = _unit->getOverKillDamage();
 	int maxHp = _unit->getBaseStats()->health;
-	if (overkill)
+	if (overkill && !_drawOut) // OpenXcom3D: a unit drawn as it stood isn't burnt by what killed it (nor divided by an armor's no death frames)
 	{
 		if (overkill > maxHp)
 		{
@@ -245,8 +300,17 @@ void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade,
 		&UnitSprite::drawRoutine21,
 		&UnitSprite::drawRoutine3,
 	};
-	// Call the matching routine
-	(this->*(routines[_drawingRoutine]))();
+	// X-Piratez and other mods select frames by script as well as by index.
+	if (_fallOverride >= 0 || _walkOverride >= 0)
+	{
+		const bool fall = _fallOverride >= 0;
+		const SpritePose pose(unit, fall ? STATUS_COLLAPSING : STATUS_WALKING, fall ? _fallOverride : _walkOverride);
+		(this->*(routines[_drawingRoutine]))();
+	}
+	else
+	{
+		(this->*(routines[_drawingRoutine]))();
+	}
 	// draw fire
 	if (unit->getFire() > 0)
 	{
@@ -368,13 +432,13 @@ void UnitSprite::drawRoutine0()
 	const int offXAiming = 0;
 	const int soldierHeight = 22;
 
-	const int unitDir = _unit->getDirection();
-	const int walkPhase = _unit->getWalkingPhase();
+	const int unitDir = viewDir();
+	const int walkPhase = walkingPhase();
 
-	if (_unit->getStatus() == STATUS_COLLAPSING)
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
@@ -404,7 +468,7 @@ void UnitSprite::drawRoutine0()
 
 
 	// when walking, torso(fixed sprite) has to be animated up/down
-	if (_unit->getStatus() == STATUS_WALKING)
+	if (walking())
 	{
 		if (_drawingRoutine == 10)
 			torsoHandsWeaponY = mutonYoffWalk[walkPhase];
@@ -500,7 +564,7 @@ void UnitSprite::drawRoutine0()
 
 
 		// the fixed arm(s) have to be animated up/down when walking
-		if (_unit->getStatus() == STATUS_WALKING)
+		if (walking())
 		{
 			itemR.offY = (itemR.offY + torsoHandsWeaponY);
 			rightArm.offY = (torsoHandsWeaponY);
@@ -550,7 +614,7 @@ void UnitSprite::drawRoutine0()
 			selectUnit(rightArm, rarmShoot, unitDir);
 		}
 
-		if (_unit->getStatus() == STATUS_WALKING)
+		if (walking())
 		{
 			itemL.offY = (itemL.offY + torsoHandsWeaponY);
 			leftArm.offY = (torsoHandsWeaponY);
@@ -568,7 +632,7 @@ void UnitSprite::drawRoutine0()
 		itemR.offY = (itemR.offY + offYKneel + offsetTFTD);
 		itemL.offY = (itemL.offY + offYKneel + offsetTFTD);
 	}
-	else if (_unit->getStatus() != STATUS_WALKING)
+	else if (!walking())
 	{
 		leftArm.offY = (0);
 		rightArm.offY = (0);
@@ -596,7 +660,7 @@ void UnitSprite::drawRoutine0()
 		if (itemL)
 			itemL.offX = (itemL.offX + offXAiming);
 	}
-	else if (!itemR && _drawingRoutine == 10 && _unit->getStatus() == STATUS_WALKING && unitDir == 2)
+	else if (!itemR && _drawingRoutine == 10 && walking() && unitDir == 2)
 	{
 		rightArm.offX = (-6);
 	}
@@ -661,21 +725,21 @@ void UnitSprite::drawRoutine1()
 	constexpr static int offY3[8] = { -4, -4, -1, 0, 5, 0, 1, 0 }; // for the left handed rifles
 	constexpr static int offXAiming = 0;
 
-	if (_unit->getStatus() == STATUS_COLLAPSING)
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
 
-	const int unitDir = _unit->getDirection();
-	const int walkPhase = _unit->getWalkingPhase();
+	const int unitDir = viewDir();
+	const int walkPhase = walkingPhase();
 
 	selectUnit(leftArm, larm, unitDir);
 	selectUnit(rightArm, rarm, unitDir);
 	// when walking, torso(fixed sprite) has to be animated up/down
-	if (_unit->getStatus() == STATUS_WALKING)
+	if (walking())
 	{
 		selectUnit(torso, walk, (5 * unitDir) + (walkPhase / 1.6)); // floater only has 5 walk animations instead of 8
 		torso.offY = (yoffWalk[walkPhase]);
@@ -693,7 +757,7 @@ void UnitSprite::drawRoutine1()
 		// draw handob item
 		if (_unit->getStatus() == STATUS_AIMING && _itemR->getRules()->isTwoHanded())
 		{
-			int dir = (_unit->getDirection() + 2)%8;
+			int dir = (viewDir() + 2)%8;
 			selectItem(itemR, _itemR, dir);
 			itemR.offX = (offX[unitDir]);
 			itemR.offY = (offY[unitDir]);
@@ -749,7 +813,7 @@ void UnitSprite::drawRoutine1()
 			selectUnit(rightArm, rarmShoot, unitDir);
 		}
 
-		if (_unit->getStatus() == STATUS_WALKING)
+		if (walking())
 		{
 			leftArm.offY = (yoffWalk[walkPhase]);
 			itemL.offY = (itemL.offY + yoffWalk[walkPhase]);
@@ -758,7 +822,7 @@ void UnitSprite::drawRoutine1()
 		}
 	}
 
-	if (_unit->getStatus() != STATUS_WALKING)
+	if (!walking())
 	{
 		leftArm.offY = (0);
 		rightArm.offY = (0);
@@ -820,20 +884,20 @@ void UnitSprite::drawRoutine2()
 	}
 
 	// draw the tank itself
-	selectUnit(s, hoverTank + (_part * 8), _unit->getDirection());
+	selectUnit(s, hoverTank + (_part * 8), viewDir());
 	blitBody(s);
 
 	// draw the turret, together with the last part
 	if (_part == 3 && turret != -1)
 	{
 		Part t{ BODYPART_LARGE_TURRET };
-		selectUnit(t, 64 + (turret * 8), _unit->getTurretDirection());
+		selectUnit(t, 64 + (turret * 8), viewTurretDir());
 		int turretOffsetX = 0;
 		int turretOffsetY = -4;
 		if (hoverTank)
 		{
-			turretOffsetX += offX[_unit->getDirection()];
-			turretOffsetY += offy[_unit->getDirection()];
+			turretOffsetX += offX[viewDir()];
+			turretOffsetY += offy[viewDir()];
 		}
 		t.offX = (turretOffsetX);
 		t.offY = (turretOffsetY);
@@ -868,7 +932,7 @@ void UnitSprite::drawRoutine3()
 		}
 	}
 
-	selectUnit(s, (_part * 8), _unit->getDirection());
+	selectUnit(s, (_part * 8), viewDir());
 
 	blitBody(s);
 
@@ -921,18 +985,18 @@ void UnitSprite::drawRoutine4()
 		die = 148;
 	}
 
-	const int unitDir = _unit->getDirection();
+	const int unitDir = viewDir();
 
-	if (_unit->getStatus() == STATUS_COLLAPSING)
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
-	else if (_unit->getStatus() == STATUS_WALKING)
+	else if (walking())
 	{
-		selectUnit(s, walk, (8 * unitDir) + _unit->getWalkingPhase());
+		selectUnit(s, walk, (8 * unitDir) + walkingPhase());
 	}
 	else if (_drawingRoutine != 17)
 	{
@@ -1024,13 +1088,13 @@ void UnitSprite::drawRoutine5()
 {
 	Part s{ BODYPART_LARGE_TORSO + _part };
 
-	if (_unit->getStatus() == STATUS_WALKING)
+	if (walking())
 	{
-		selectUnit(s, 32 + (_part * 4), (_unit->getDirection() * 16) + ((_unit->getWalkingPhase() / 2) % 4));
+		selectUnit(s, 32 + (_part * 4), (viewDir() * 16) + ((walkingPhase() / 2) % 4));
 	}
 	else
 	{
-		selectUnit(s, 0 + (_part * 8), _unit->getDirection());
+		selectUnit(s, 0 + (_part * 8), viewDir());
 	}
 
 	blitBody(s);
@@ -1058,16 +1122,16 @@ void UnitSprite::drawRoutine6()
 	constexpr static int offY3[8] = { -4, -4, -1, 0, 5, 0, 1, 0 }; // for the left handed rifles
 	constexpr static int offXAiming = 0;
 
-	if (_unit->getStatus() == STATUS_COLLAPSING)
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
 
-	const int unitDir = _unit->getDirection();
-	const int walkPhase = _unit->getWalkingPhase();
+	const int unitDir = viewDir();
+	const int walkPhase = walkingPhase();
 
 	selectUnit(torso, Torso, unitDir);
 	selectUnit(leftArm, larmStand, unitDir);
@@ -1075,7 +1139,7 @@ void UnitSprite::drawRoutine6()
 
 
 	// when walking, torso(fixed sprite) has to be animated up/down
-	if (_unit->getStatus() == STATUS_WALKING)
+	if (walking())
 	{
 		int xoffWalk = 0;
 		if (unitDir < 3)
@@ -1140,7 +1204,7 @@ void UnitSprite::drawRoutine6()
 
 
 		// the fixed arm(s) have to be animated up/down when walking
-		if (_unit->getStatus() == STATUS_WALKING)
+		if (walking())
 		{
 			itemR.offY = (yoffWalk[walkPhase]);
 			rightArm.offY = (yoffWalk[walkPhase]);
@@ -1178,7 +1242,7 @@ void UnitSprite::drawRoutine6()
 			selectUnit(rightArm, rarmShoot, unitDir);
 		}
 
-		if (_unit->getStatus() == STATUS_WALKING)
+		if (walking())
 		{
 			leftArm.offY = (yoffWalk[walkPhase]);
 			itemL.offY = (offY2[unitDir] + yoffWalk[walkPhase]);
@@ -1187,7 +1251,7 @@ void UnitSprite::drawRoutine6()
 		}
 	}
 	// offset everything but legs when kneeled
-	if (_unit->getStatus() != STATUS_WALKING)
+	if (!walking())
 	{
 		leftArm.offY = (0);
 		rightArm.offY = (0);
@@ -1233,22 +1297,22 @@ void UnitSprite::drawRoutine7()
 	constexpr static int rarmWalk = 40;
 	constexpr static int yoffWalk[8] = {1, 0, -1, 0, 1, 0, -1, 0}; // bobbing up and down
 
-	if (_unit->getStatus() == STATUS_COLLAPSING)
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
 
-	const int unitDir = _unit->getDirection();
-	const int walkPhase = _unit->getWalkingPhase();
+	const int unitDir = viewDir();
+	const int walkPhase = walkingPhase();
 
 	selectUnit(torso, Torso, unitDir);
 
 
 	// when walking, torso(fixed sprite) has to be animated up/down
-	if (_unit->getStatus() == STATUS_WALKING)
+	if (walking())
 	{
 		torso.offY = (yoffWalk[walkPhase]);
 		selectUnit(legs, legsWalk, 24 * unitDir + walkPhase);
@@ -1292,10 +1356,10 @@ void UnitSprite::drawRoutine8()
 
 	selectUnit(legs, Body, Pulsate[_animationFrame % 8]);
 
-	if (_unit->getStatus() == STATUS_COLLAPSING)
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
@@ -1317,10 +1381,10 @@ void UnitSprite::drawRoutine9()
 
 	selectUnit(torso, Body, _animationFrame % 8);
 
-	if (_unit->getStatus() == STATUS_COLLAPSING)
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
@@ -1339,7 +1403,7 @@ void UnitSprite::drawRoutine11()
 	constexpr static int offTurretYBelow[8] = { -11, -13, -16, -16, -16, -13, -11, -12 }; // turret offsets
 
 	int body = 0;
-	int animFrame = _unit->getWalkingPhase() % 4;
+	int animFrame = walkingPhase() % 4;
 	if (_unit->getOriginalMovementType() == MT_FLY)
 	{
 		body = 128;
@@ -1347,21 +1411,24 @@ void UnitSprite::drawRoutine11()
 	}
 
 	Part s{ BODYPART_LARGE_TORSO + _part };
-	selectUnit(s, body + (_part * 4), 16 * _unit->getDirection() + animFrame);
+	selectUnit(s, body + (_part * 4), 16 * viewDir() + animFrame);
 	s.offY = (4);
 	blitBody(s);
 
-	int turret = _unit->getTurretType();
-	// draw the turret, overlapping all 4 parts
-	if ((_part == 3 || _part == 0) && turret != -1 && !_unit->getFloorAbove())
+	const int turret = _unit->getTurretType();
+	// The map can be looking through a floor above this vehicle. That flag
+	// belongs to its view level. A 3D camera tests the ceiling itself and
+	// composes all four hull pieces, so paint the rotated turret once, last.
+	const bool drawTurret = _cameraView ? _part == 3 : (_part == 3 || _part == 0) && !_unit->getFloorAbove();
+	if (turret != -1 && drawTurret)
 	{
 		Part t{ BODYPART_LARGE_TURRET };
-		selectUnit(t, 256 + (turret * 8), _unit->getTurretDirection());
-		t.offX = (offTurretX[_unit->getDirection()]);
+		selectUnit(t, 256 + (turret * 8), viewTurretDir());
+		t.offX = (offTurretX[viewDir()]);
 		if (_part == 3)
-			t.offY = (offTurretYBelow[_unit->getDirection()]);
+			t.offY = (offTurretYBelow[viewDir()]);
 		else
-			t.offY = (offTurretYAbove[_unit->getDirection()]);
+			t.offY = (offTurretYAbove[viewDir()]);
 		blitBody(t);
 	}
 
@@ -1390,10 +1457,10 @@ void UnitSprite::drawRoutine16()
 
 	selectUnit(s, 0, _animationFrame % 8);
 
-	if ( (_unit->getStatus() == STATUS_COLLAPSING))
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
@@ -1410,20 +1477,20 @@ void UnitSprite::drawRoutine19()
 	// magic numbers
 	constexpr static int stand = 0, move = 8, die = 16;
 
-	if (_unit->getStatus() == STATUS_COLLAPSING)
+	if (collapsing())
 	{
 		Part coll{ BODYPART_COLLAPSING };
-		selectUnit(coll, die, _unit->getFallingPhase());
+		selectUnit(coll, die, fallingPhase());
 		blitBody(coll);
 		return;
 	}
-	else if (_unit->getStatus() == STATUS_WALKING)
+	else if (walking())
 	{
-		selectUnit(s, move, _unit->getDirection());
+		selectUnit(s, move, viewDir());
 	}
 	else
 	{
-		selectUnit(s, stand, _unit->getDirection());
+		selectUnit(s, stand, viewDir());
 	}
 
 	blitBody(s);
@@ -1436,14 +1503,13 @@ void UnitSprite::drawRoutine20()
 {
 	Part s{ BODYPART_LARGE_TORSO + _part };
 
-	if (_unit->getStatus() == STATUS_WALKING)
-	{
-		selectUnit(s, (_part * 5), (_unit->getWalkingPhase()/2%4) + 5 * (4 * _unit->getDirection()));
-	}
-	else
-	{
-		selectUnit(s, (_part * 5), 5 * (4 * _unit->getDirection()));
-	}
+	// X-Piratez uses this sheet layout for a sentry. Its rotating top is
+	// painted into the eight poses. Use that facing for the camera sprite
+	// alone. Keep the original hull reference for voxel part captures.
+	const bool sentry = _cameraView && !_partCapture && _unit->getTurretType() != -1;
+	const int direction = sentry ? viewTurretDir() : viewDir();
+	const int step = walking() ? walkingPhase() / 2 % 4 : 0;
+	selectUnit(s, _part * 5, step + 20 * direction);
 
 	blitBody(s);
 }
@@ -1455,7 +1521,7 @@ void UnitSprite::drawRoutine21()
 {
 	Part s{ BODYPART_LARGE_TORSO + _part };
 
-	selectUnit(s, (_part * 4), (_unit->getDirection() * 16) + (_animationFrame % 4));
+	selectUnit(s, (_part * 4), (viewDir() * 16) + (_animationFrame % 4));
 
 	blitBody(s);
 }

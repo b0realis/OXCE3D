@@ -181,6 +181,9 @@ struct EngineData
  */
 const EngineData supportedEngines[] = {
 	{ OPENXCOM_VERSION_ENGINE, { OPENXCOM_VERSION_NUMBER }},
+#ifndef OXCE_NO_FIRSTPERSON
+	{ "OpenXcom3D", { 1, 0, 21, 0 } }, // first-person add-on 1.21, see src/FirstPerson
+#endif
 	{ "", { 0, 0, 0, 0 } }, // assume that every engine support mods from base game, remove if its not true.
 };
 

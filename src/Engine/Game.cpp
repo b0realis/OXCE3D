@@ -17,6 +17,12 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Game.h"
+#include <typeinfo>
+#if defined(__GNUG__) && !defined(_MSC_VER)
+#include <cxxabi.h>
+#include <cstdlib>
+#endif
+#include "../FirstPerson/FirstPersonApi.h"
 #include "../resource.h"
 #include <algorithm>
 #include <cmath>
@@ -47,6 +53,23 @@
 
 namespace OpenXcom
 {
+/// Log screen and popup transitions once, never in the frame loop.
+/// Class names identify the screen without recording player-entered text.
+static std::string screenName(const State &state)
+{
+	const char *name = typeid(state).name();
+#if defined(__GNUG__) && !defined(_MSC_VER)
+	int status = 0;
+	char *decoded = abi::__cxa_demangle(name, nullptr, nullptr, &status);
+	std::string result = decoded ? decoded : name;
+	std::free(decoded);
+#else
+	std::string result = name;
+#endif
+	const auto scope = result.rfind("::");
+	return scope == std::string::npos ? result : result.substr(scope + 2);
+}
+
 
 const double Game::VOLUME_GRADIENT = 10.0;
 
@@ -56,7 +79,7 @@ const double Game::VOLUME_GRADIENT = 10.0;
  * @param title Title of the game window.
  */
 Game::Game(const std::string &title) : _screen(0), _cursor(0), _lang(0), _save(0), _mod(0), _quit(false), _init(false), _update(false),  _mouseActive(true), _timeUntilNextFrame(0),
-	_ctrl(false), _alt(false), _shift(false), _rmb(false), _mmb(false), _scrollStep(1)
+	_ctrl(false), _alt(false), _shift(false), _rmb(false), _mmb(false), _scrollStep(1), _mouseCaptured(false), _mouseReleases(0)
 {
 	Options::reload = false;
 	Options::mute = false;
@@ -111,6 +134,7 @@ Game::Game(const std::string &title) : _screen(0), _cursor(0), _lang(0), _save(0
  */
 Game::~Game()
 {
+	FirstPerson::closeControllers();
 	Sound::stop();
 	Music::stop();
 
@@ -151,6 +175,7 @@ void Game::run()
 
 	while (!_quit)
 	{
+		Uint32 frameDrawnIn = 0; // OpenXcom3D: how long this pass's frame took to draw (see the rest below)
 		// Clean up states
 		while (!_deleted.empty())
 		{
@@ -181,6 +206,7 @@ void Game::run()
 		// Process events
 		while (SDL_PollEvent(&_event))
 		{
+			FirstPerson::controllerPhysicalEvent(_event);
 			if (CrossPlatform::isQuitShortcut(_event))
 				_event.type = SDL_QUIT;
 			switch (_event.type)
@@ -192,6 +218,7 @@ void Game::run()
 					// An event other than SDL_APPMOUSEFOCUS change happened.
 					if (reinterpret_cast<SDL_ActiveEvent*>(&_event)->state & ~SDL_APPMOUSEFOCUS)
 					{
+						_fpsCounter->resetSample(); // Don't report lost focus as a rendering hitch.
 						Uint8 currentState = SDL_GetAppState();
 						// Game is minimized
 						if (!(currentState & SDL_APPACTIVE))
@@ -330,9 +357,12 @@ void Game::run()
 		// Process rendering
 		if (runningState != PAUSED)
 		{
+			// Gamepads share the same handlers as mouse/keyboard, after physical events.
+			if (_init) FirstPerson::controllerFrame(this, _states.back());
+			if (!_init) continue; // initialize any newly opened controller keyboard/menu first
 			// Process logic
 			_states.back()->think();
-			_fpsCounter->think();
+			updateMouseCapture(_states.back()->wantsMouseCapture());
 			if (Options::FPS > 0 && !(Options::useOpenGL && Options::vSyncForOpenGL))
 			{
 				// Update our FPS delay time based on the time of the last draw.
@@ -349,7 +379,7 @@ void Game::run()
 			{
 				// make a note of when this frame update occurred.
 				_timeOfLastFrame = SDL_GetTicks();
-				_fpsCounter->addFrame();
+				_fpsCounter->addFrame(_timeOfLastFrame);
 				_screen->clear();
 				std::list<State*>::iterator i = _states.end();
 				do
@@ -365,6 +395,7 @@ void Game::run()
 				_fpsCounter->blit(_screen->getSurface());
 				_cursor->blit(_screen->getSurface());
 				_screen->flip();
+				frameDrawnIn = SDL_GetTicks() - _timeOfLastFrame;
 			}
 		}
 
@@ -372,7 +403,9 @@ void Game::run()
 		switch (runningState)
 		{
 			case RUNNING:
-				SDL_Delay(1); //Save CPU from going 100%
+				// OpenXcom3D: no rest after a frame that kept the CPU busy for 4 ms or more (the 3D view's): the CPU wasn't going
+				// to 100% on nothing, and the rest's millisecond was a frame's 6% at 60 fps
+				if (frameDrawnIn < 4) SDL_Delay(1); //Save CPU from going 100%
 				break;
 			case SLOWED: case PAUSED:
 				SDL_Delay(100); break; //More slowing down.
@@ -383,8 +416,75 @@ void Game::run()
 }
 
 /**
+ * Captures the mouse (hidden cursor + input grab = relative motion in SDL 1.2) while
+ * the top state wants it, e.g. for first-person mouse look, and gives it back with the
+ * cursor where it was when it was captured (the first time: in the middle of the window) as
+ * soon as another state is on top.
+ *
+ * Giving it back is one move of the pointer and no more. While the mouse is captured SDL
+ * adds its movements up to a place of its own and, when the capture ends, puts the pointer
+ * there; SDL_WarpMouse then moves it to the place noted here, and SDL reports that as a
+ * movement, which the cursor and the states follow like any other. The game's own cursor is
+ * also placed at once, since it is shown at once and that report is read a frame later.
+ * (Nothing else is done about the pointer, on purpose. On a Mac's Retina display SDL 1.2's
+ * stand-in put the pointer at twice the place asked for, which looked like many faults at
+ * once: the cursor in the bottom right, a cursor that jumped after looking around, a mouse
+ * that turned nothing until a click. That is put right where it was wrong, in the stand-in
+ * the Mac app carries: tools/macos/sdl12-compat-hidpi-warp.patch. Checks and second tries
+ * added here against it only got in each other's way, and are gone.)
+ * @param capture Should the mouse be captured?
+ */
+void Game::updateMouseCapture(bool capture)
+{
+	if (capture == _mouseCaptured)
+	{
+		return;
+	}
+	_mouseCaptured = capture;
+	if (capture)
+	{
+		SDL_GetMouseState(&_freeMouseX, &_freeMouseY);
+		_cursor->setHidden(true);
+		SDL_ShowCursor(SDL_DISABLE);
+		SDL_WM_GrabInput(SDL_GRAB_ON);
+	}
+	else
+	{
+		SDL_WM_GrabInput(Options::captureMouse);
+		SDL_ShowCursor(SDL_ENABLE);
+		const SDL_Surface *video = SDL_GetVideoSurface();
+		if (video)
+		{
+			if (_freeMouseX < 0 || _freeMouseY < 0 || _freeMouseX >= video->w || _freeMouseY >= video->h)
+			{
+				_freeMouseX = video->w / 2;
+				_freeMouseY = video->h / 2;
+			}
+			SDL_WarpMouse(_freeMouseX, _freeMouseY);
+			SDL_Event placed;
+			memset(&placed, 0, sizeof(placed));
+			placed.type = SDL_MOUSEMOTION;
+			placed.motion.x = (Uint16)_freeMouseX;
+			placed.motion.y = (Uint16)_freeMouseY;
+			Action placing = Action(&placed, _screen->getXScale(), _screen->getYScale(), _screen->getCursorTopBlackBand(), _screen->getCursorLeftBlackBand());
+			_cursor->handle(&placing);
+		}
+		_cursor->setHidden(false);
+		++_mouseReleases; // (the state that wanted it back skips the cursor's jump, see getMouseReleases)
+	}
+}
+
+/**
  * Stops the state machine and the game is shut down.
  */
+void Game::dispatchControllerEvent(SDL_Event &event)
+{
+	if (!_init || _states.empty() || !_mouseActive) return;
+	Action action(&event, _screen->getXScale(), _screen->getYScale(), _screen->getCursorTopBlackBand(), _screen->getCursorLeftBlackBand());
+	_cursor->handle(&action);
+	_states.back()->handle(&action);
+}
+
 void Game::quit()
 {
 	// Hard-learned lesson: there's a billion+ situations, where this causes a corrupted save and subsequent crashes. It's not worth it!
@@ -468,6 +568,7 @@ void Game::setState(State *state)
  */
 void Game::pushState(State *state)
 {
+	Log(LOG_INFO) << "Open " << screenName(*state);
 	_states.push_back(state);
 	_init = false;
 }
@@ -480,6 +581,7 @@ void Game::pushState(State *state)
  */
 void Game::popState()
 {
+	Log(LOG_INFO) << "Close " << screenName(*_states.back());
 	_deleted.push_back(_states.back());
 	_states.pop_back();
 	_init = false;

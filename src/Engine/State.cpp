@@ -167,6 +167,14 @@ void State::preAdd(Surface *surface)
  * they have to be added in ascending Z-Order to be blitted
  * correctly onto the screen.
  */
+TextEdit *State::getFocusedTextEdit() const
+{
+	for (auto surface : _surfaces)
+		if (auto text = dynamic_cast<TextEdit*>(surface))
+			if (text->acceptsControllerInput()) return text;
+	return nullptr;
+}
+
 void State::add(Surface *surface)
 {
 	// Set palette

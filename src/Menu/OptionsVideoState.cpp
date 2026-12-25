@@ -229,7 +229,7 @@ OptionsVideoState::OptionsVideoState(OptionsOrigin origin) : OptionsBaseState(or
 #endif
 
 	size_t selFilter = 0;
-	if (Screen::useOpenGL())
+	if (Options::useOpenGL) // Show the saved filter even when the Deck presents unfiltered frames through GL.
 	{
 #ifndef __NO_OPENGL
 		std::string path = Options::useOpenGLShader;

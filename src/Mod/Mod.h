@@ -34,6 +34,7 @@
 #include "RuleAlienMission.h"
 #include "RuleBaseFacilityFunctions.h"
 #include "RuleItem.h"
+#include "../FirstPerson/RuleFirstPerson.h"
 
 namespace OpenXcom
 {
@@ -254,6 +255,7 @@ private:
 	int _manaMissingWoundThreshold = 200;
 	int _healthMissingWoundThreshold = 100;
 	bool _manaEnabled, _manaBattleUI, _manaTrainingPrimary, _manaTrainingSecondary, _manaReplenishAfterMission;
+	RuleFirstPerson _firstPerson;
 	bool _healthReplenishAfterMission = true;
 	std::string _manaUnlockResearchName;
 	const RuleResearch* _manaUnlockResearch = nullptr;
@@ -746,6 +748,8 @@ public:
 	const std::map<std::string, RuleCommendations *> &getCommendationsList() const;
 	/// Gets generated unit rules.
 	Unit *getUnit(const std::string &name, bool error = false) const;
+	/// Gets every unit rule, by its type (OpenXcom3D: the kill feed names a unit by its look among them, see FirstPersonKillFeed::seenName).
+	const std::map<std::string, Unit*> &getUnitsByType() const { return _units; }
 	/// Gets alien race rules.
 	AlienRace *getAlienRace(const std::string &name, bool error = false) const;
 	/// Gets the available alien races.
@@ -931,6 +935,9 @@ public:
 
 	/// Is the mana feature enabled (default false)?
 	bool isManaFeatureEnabled() const { return _manaEnabled; }
+	/// Gets the first-person mode settings (OpenXcom3D); disabled unless a mod enables it.
+	const RuleFirstPerson &getFirstPerson() const { return _firstPerson; }
+	bool isTwotsGaussRule() const { return _firstPerson.twotsInfiniteGauss() && _modCurrent && _modCurrent->name == "TWoTS"; }
 	/// Is the mana bar enabled for the Battlescape UI (default false)?
 	bool isManaBarEnabled() const { return _manaBattleUI; }
 	/// Is the mana trained as a primary skill (e.g. like firing accuracy)?

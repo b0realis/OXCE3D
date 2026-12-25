@@ -106,6 +106,19 @@ int Explosion::getCurrentFrame() const
 }
 
 /**
+ * Gets the last frame of the animation: the start frame plus its number of frames, which
+ * defaults (when not set by the ammo) by kind, as animate() has it. (OpenXcom3D add-on: its 3D
+ * view dissolves each frame into the next, and must not run on into the frames of another
+ * animation in the same sprite set.)
+ * @return The last frame.
+ */
+int Explosion::getLastFrame() const
+{
+	const int frames = _frames > 0 ? _frames : _hit ? HIT_FRAMES : _big ? EXPLODE_FRAMES : BULLET_FRAMES;
+	return _startFrame + frames - 1;
+}
+
+/**
  * Returns flag to indicate if it is a bullet hit (false), or a real explosion (true).
  * @return True if it is a real explosion, false if it is a bullet hit.
  */

@@ -62,6 +62,7 @@
 #include "../Mod/RuleBaseFacility.h"
 #include "../Mod/Texture.h"
 #include "Pathfinding.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -1350,7 +1351,16 @@ void BattlescapeGenerator::deployXCOM(const RuleStartingCondition* startingCondi
 void BattlescapeGenerator::autoEquip(std::vector<BattleUnit*> units, Mod *mod, std::vector<BattleItem*> *craftInv,
 		RuleInventory *groundRuleInv, int worldShade, bool allowAutoLoadout, bool overrideEquipmentLayout)
 {
-	for (int pass = 0; pass < 4; ++pass)
+	// (OpenXcom3D: setting "Auto-equip guns first", off by default (GitHub issue #46): guns before
+	// melee weapons, the strongest first, see FirstPerson::autoEquipTakes; off, the game's
+	// own four passes below, unchanged.)
+	const bool gunsFirst = FirstPerson::autoEquipGunsFirst(mod);
+	if (gunsFirst)
+	{
+		FirstPerson::sortAutoEquip(*craftInv);
+	}
+	const int leftoversPass = gunsFirst ? FirstPerson::AutoEquipLeftoversPass : 3;
+	for (int pass = 0; pass <= leftoversPass; ++pass)
 	{
 		BattleItem* bi = nullptr;
 		for (auto iter = craftInv->begin(); iter != craftInv->end();)
@@ -1366,7 +1376,11 @@ void BattlescapeGenerator::autoEquip(std::vector<BattleUnit*> units, Mod *mod, s
 			{
 				bool add = false;
 
-				switch (pass)
+				if (gunsFirst)
+				{
+					add = FirstPerson::autoEquipTakes(bi->getRules(), pass, worldShade > mod->getMaxDarknessToSeeUnits());
+				}
+				else switch (pass)
 				{
 				// priority 1: rifles.
 				case 0:
@@ -1400,7 +1414,7 @@ void BattlescapeGenerator::autoEquip(std::vector<BattleUnit*> units, Mod *mod, s
 						}
 						// let's not be greedy, we'll only take a second extra clip
 						// if everyone else has had a chance to take a first.
-						bool allowSecondClip = (pass == 3);
+						bool allowSecondClip = (pass == leftoversPass);
 						if (bu->addItem(bi, mod, allowSecondClip, allowAutoLoadout))
 						{
 							iter = craftInv->erase(iter);

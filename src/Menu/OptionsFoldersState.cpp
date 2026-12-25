@@ -22,6 +22,11 @@
 #include "../Engine/FileMap.h"
 #include "../Engine/Options.h"
 #include "../Interface/Text.h"
+#include "../Interface/TextList.h"
+#include "../Interface/Window.h"
+#include "../Mod/Mod.h"
+#include "../Mod/RuleInterface.h"
+#include "../Engine/Game.h"
 
 namespace OpenXcom
 {
@@ -35,35 +40,25 @@ OptionsFoldersState::OptionsFoldersState(OptionsOrigin origin) : OptionsBaseStat
 	setCategory(_btnFolders);
 
 	// Create object
-	_txtDataFolder = new Text(218, 9, 94, 8);
-	_txtUserFolder = new Text(218, 9, 94, 59);
-	_txtSaveFolder = new Text(218, 9, 94, 86);
-	_txtConfigFolder = new Text(218, 9, 94, 121);
+	// (OpenXcom3D: the folders in one list that scrolls, its bar on the right inside the window: long paths ran into the
+	// window's frame, and the log's folder, its own since the XDG layout on Linux, made a row more (GitHub issue #309, a player
+	// looked for the log where it once was; the owner: "Folder list should have scroll on the right"))
+	_lstFolders = new TextList(200, 136, 94, 8);
 
-	_txtDataFolderPath1 = new Text(218, 17, 94, 18);
-	_txtDataFolderPath2 = new Text(218, 17, 94, 38);
-	_txtUserFolderPath = new Text(218, 17, 94, 69);
-	_txtSaveFolderPath = new Text(218, 25, 94, 96);
-	_txtConfigFolderPath = new Text(218, 17, 94, 131);
-
-	add(_txtDataFolder, "text1", "foldersMenu");
-	add(_txtUserFolder, "text1", "foldersMenu");
-	add(_txtSaveFolder, "text1", "foldersMenu");
-	add(_txtConfigFolder, "text1", "foldersMenu");
-
-	add(_txtDataFolderPath1, "text2", "foldersMenu");
-	add(_txtDataFolderPath2, "text2", "foldersMenu");
-	add(_txtUserFolderPath, "text2", "foldersMenu");
-	add(_txtSaveFolderPath, "text2", "foldersMenu");
-	add(_txtConfigFolderPath, "text2", "foldersMenu");
+	add(_lstFolders, "text2", "foldersMenu");
 
 	centerAllSurfaces();
 
 	// Set up object
-	_txtDataFolder->setText(tr("STR_DATA_FOLDER"));
-	_txtUserFolder->setText(tr("STR_USER_FOLDER"));
-	_txtSaveFolder->setText(tr("STR_SAVE_FOLDER"));
-	_txtConfigFolder->setText(tr("STR_CONFIG_FOLDER"));
+	_lstFolders->setColumns(1, 200);
+	_lstFolders->setWordWrap(true);
+	_lstFolders->setSelectable(true);
+	_lstFolders->setBackground(_window);
+	_lstFolders->onMouseClick((ActionHandler)&OptionsFoldersState::lstFoldersClick);
+	_lstFolders->onMouseOver((ActionHandler)&OptionsFoldersState::lstFoldersMouseOver);
+	_lstFolders->onMouseOut((ActionHandler)&OptionsFoldersState::lstFoldersMouseOut);
+	const Element *headingRule = _game->getMod()->getInterface("foldersMenu")->getElementOptional("text1");
+	const Uint8 headingColor = headingRule ? (Uint8)headingRule->color : _lstFolders->getSecondaryColor();
 
 	std::string file1 = "GEODATA/BACKPALS.DAT";
 	std::string file2 = "openxcom.png";
@@ -80,41 +75,16 @@ OptionsFoldersState::OptionsFoldersState(OptionsOrigin origin) : OptionsBaseStat
 		oxceDataFolder = FileMap::at(file2)->fullpath;
 		oxceDataFolder = oxceDataFolder.substr(0, oxceDataFolder.find(file2));
 	}
+	// (the folder the log is written to, see Options::init)
+	const std::string &logFile = CrossPlatform::getLogFileName();
+	const size_t slash = logFile.find_last_of("/\\");
+	const std::string logFolder = slash == std::string::npos ? logFile : logFile.substr(0, slash + 1);
 
-	_txtDataFolderPath1->setText(origDataFolder);
-	_txtDataFolderPath1->setWordWrap(true);
-	_txtDataFolderPath1->setTooltip("STR_DATA_FOLDER_DESC_1");
-	_txtDataFolderPath1->onMouseIn((ActionHandler)&OptionsFoldersState::txtTooltipIn);
-	_txtDataFolderPath1->onMouseOut((ActionHandler)&OptionsFoldersState::txtTooltipOut);
-	_txtDataFolderPath1->onMouseClick((ActionHandler)&OptionsFoldersState::txtClick);
-
-	_txtDataFolderPath2->setText(oxceDataFolder);
-	_txtDataFolderPath2->setWordWrap(true);
-	_txtDataFolderPath2->setTooltip("STR_DATA_FOLDER_DESC_2");
-	_txtDataFolderPath2->onMouseIn((ActionHandler)&OptionsFoldersState::txtTooltipIn);
-	_txtDataFolderPath2->onMouseOut((ActionHandler)&OptionsFoldersState::txtTooltipOut);
-	_txtDataFolderPath2->onMouseClick((ActionHandler)&OptionsFoldersState::txtClick);
-
-	_txtUserFolderPath->setText(Options::getUserFolder());
-	_txtUserFolderPath->setWordWrap(true);
-	_txtUserFolderPath->setTooltip("STR_USER_FOLDER_DESC");
-	_txtUserFolderPath->onMouseIn((ActionHandler)&OptionsFoldersState::txtTooltipIn);
-	_txtUserFolderPath->onMouseOut((ActionHandler)&OptionsFoldersState::txtTooltipOut);
-	_txtUserFolderPath->onMouseClick((ActionHandler)&OptionsFoldersState::txtClick);
-
-	_txtSaveFolderPath->setText(Options::getMasterUserFolder());
-	_txtSaveFolderPath->setWordWrap(true);
-	_txtSaveFolderPath->setTooltip("STR_SAVE_FOLDER_DESC");
-	_txtSaveFolderPath->onMouseIn((ActionHandler)&OptionsFoldersState::txtTooltipIn);
-	_txtSaveFolderPath->onMouseOut((ActionHandler)&OptionsFoldersState::txtTooltipOut);
-	_txtSaveFolderPath->onMouseClick((ActionHandler)&OptionsFoldersState::txtClick);
-
-	_txtConfigFolderPath->setText(Options::getConfigFolder());
-	_txtConfigFolderPath->setWordWrap(true);
-	_txtConfigFolderPath->setTooltip("STR_CONFIG_FOLDER_DESC");
-	_txtConfigFolderPath->onMouseIn((ActionHandler)&OptionsFoldersState::txtTooltipIn);
-	_txtConfigFolderPath->onMouseOut((ActionHandler)&OptionsFoldersState::txtTooltipOut);
-	_txtConfigFolderPath->onMouseClick((ActionHandler)&OptionsFoldersState::txtClick);
+	addFolders("STR_DATA_FOLDER", { origDataFolder, oxceDataFolder }, { "STR_DATA_FOLDER_DESC_1", "STR_DATA_FOLDER_DESC_2" }, headingColor);
+	addFolders("STR_USER_FOLDER", { Options::getUserFolder() }, { "STR_USER_FOLDER_DESC" }, headingColor);
+	addFolders("STR_SAVE_FOLDER", { Options::getMasterUserFolder() }, { "STR_SAVE_FOLDER_DESC" }, headingColor);
+	addFolders("STR_CONFIG_FOLDER", { Options::getConfigFolder() }, { "STR_CONFIG_FOLDER_DESC" }, headingColor);
+	addFolders("STR_LOG_FOLDER", { logFolder }, { "STR_LOG_FOLDER_DESC" }, headingColor);
 }
 
 /**
@@ -126,19 +96,69 @@ OptionsFoldersState::~OptionsFoldersState()
 }
 
 /**
- * Opens the location of the appropriate folder.
+ * Adds a heading row and a row for each of its folders (OpenXcom3D: see the constructor).
+ * @param heading The heading's string id.
+ * @param paths The folders.
+ * @param tips Each folder's tooltip's string id.
+ * @param headingColor The heading's colour.
+ */
+void OptionsFoldersState::addFolders(const std::string &heading, const std::vector<std::string> &paths, const std::vector<std::string> &tips, Uint8 headingColor)
+{
+	_lstFolders->addRow(1, tr(heading).c_str());
+	_lstFolders->setRowColor(_rowPaths.size(), headingColor);
+	_rowPaths.push_back(std::string());
+	_rowTips.push_back(tips.empty() ? std::string() : tips.front());
+	for (size_t index = 0; index < paths.size(); ++index)
+	{
+		_lstFolders->addRow(1, paths[index].c_str());
+		_rowPaths.push_back(paths[index]);
+		_rowTips.push_back(index < tips.size() ? tips[index] : std::string());
+	}
+}
+
+/**
+ * Opens the location of the folder of the row clicked.
  * @param action Pointer to an action.
  */
-void OptionsFoldersState::txtClick(Action* action)
+void OptionsFoldersState::lstFoldersClick(Action *)
 {
-	Text* sender = (Text*)action->getSender();
-	std::string path = sender->getText();
+	const unsigned int row = _lstFolders->getSelectedRow();
+	if (row >= _rowPaths.size() || _rowPaths[row].empty())
+	{
+		return;
+	}
+	std::string path = _rowPaths[row];
 	if (Options::getDataFolder().empty() && path.size() < 10)
 	{
 		// "UFO/", "TFTD/", "common/", "standard/"
 		path = CrossPlatform::getExeFolder() + path;
 	}
 	CrossPlatform::openExplorer(path);
+}
+
+/**
+ * Shows the tooltip of the row under the pointer.
+ * @param action Pointer to an action.
+ */
+void OptionsFoldersState::lstFoldersMouseOver(Action *action)
+{
+	const unsigned int row = _lstFolders->getSelectedRow();
+	const std::string tip = row < _rowTips.size() ? _rowTips[row] : std::string();
+	if (tip == _currentTooltip)
+	{
+		return;
+	}
+	_lstFolders->setTooltip(tip);
+	txtTooltipIn(action);
+}
+
+/**
+ * Clears the tooltip.
+ * @param action Pointer to an action.
+ */
+void OptionsFoldersState::lstFoldersMouseOut(Action *action)
+{
+	txtTooltipOut(action);
 }
 
 }

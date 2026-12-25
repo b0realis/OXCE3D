@@ -61,6 +61,10 @@ public:
 	bool isRunning() const;
 	/// Advances the timer.
 	void think(State* state, Surface* surface);
+	/// Optional limits for one catch-up pass. Zero leaves that limit disabled.
+	void think(State* state, Surface* surface, Uint32 budgetMs, int maxTicks);
+	/// Current tick period in milliseconds.
+	int getInterval() const { return _interval; }
 	/// Sets the timer's interval.
 	void setInterval(Uint32 interval);
 	/// Hooks a state action handler to the timer interval.

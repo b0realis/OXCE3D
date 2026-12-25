@@ -42,6 +42,7 @@
 #include "OptionsDefaultsState.h"
 #include "OptionsConfirmState.h"
 #include "StartState.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -63,12 +64,26 @@ OptionsBaseState::OptionsBaseState(OptionsOrigin origin) : _origin(origin), _gro
 	_btnBattlescape = new TextButton(80, 16, 8, 88);
 	_btnAdvanced = new TextButton(80, 16, 8, 108);
 	_btnFolders = new TextButton(80, 16, 8, 128);
+	_btnFirstPerson = new TextButton(80, 16, 8, 148);
 
 	_btnOk = new TextButton(100, 16, 8, 176);
 	_btnCancel = new TextButton(100, 16, 110, 176);
 	_btnDefault = new TextButton(100, 16, 212, 176);
 
 	_txtTooltip = new Text(305, 25, 8, 148);
+
+	// OpenXcom3D adds a tab: squeeze the tab column and the tooltip a little to make room
+	const bool firstPerson = FirstPerson::hasOptionsTab(_game->getMod());
+	if (firstPerson)
+	{
+		TextButton *tabs[] = { _btnVideo, _btnAudio, _btnControls, _btnGeoscape, _btnBattlescape, _btnAdvanced, _btnFolders, _btnFirstPerson };
+		for (int i = 0; i < 8; ++i)
+		{
+			tabs[i]->setY(8 + i * 18);
+		}
+		_txtTooltip->setY(153);
+		_txtTooltip->setHeight(22);
+	}
 
 	// Set palette
 	setInterface("optionsMenu", false, _game->getSavedGame() ? _game->getSavedGame()->getSavedBattle() : 0);
@@ -82,6 +97,14 @@ OptionsBaseState::OptionsBaseState(OptionsOrigin origin) : _origin(origin), _gro
 	add(_btnBattlescape, "button", "optionsMenu");
 	add(_btnAdvanced, "button", "optionsMenu");
 	add(_btnFolders, "button", "optionsMenu");
+	if (firstPerson)
+	{
+		add(_btnFirstPerson, "button", "optionsMenu");
+	}
+	else
+	{
+		preAdd(_btnFirstPerson);
+	}
 
 	add(_btnOk, "button", "optionsMenu");
 	add(_btnCancel, "button", "optionsMenu");
@@ -112,6 +135,9 @@ OptionsBaseState::OptionsBaseState(OptionsOrigin origin) : _origin(origin), _gro
 
 	_btnFolders->setText(tr("STR_FOLDERS"));
 	_btnFolders->onMousePress((ActionHandler)&OptionsBaseState::btnGroupPress, SDL_BUTTON_LEFT);
+
+	_btnFirstPerson->setText(tr("STR_FIRST_PERSON_TAB"));
+	_btnFirstPerson->onMousePress((ActionHandler)&OptionsBaseState::btnGroupPress, SDL_BUTTON_LEFT);
 
 	_btnOk->setText(tr("STR_OK"));
 	_btnOk->onMouseClick((ActionHandler)&OptionsBaseState::btnOkClick);
@@ -196,6 +222,7 @@ void OptionsBaseState::setCategory(TextButton *button)
 	_btnBattlescape->setGroup(&_group);
 	_btnAdvanced->setGroup(&_group);
 	_btnFolders->setGroup(&_group);
+	_btnFirstPerson->setGroup(&_group);
 }
 
 /**
@@ -304,6 +331,10 @@ void OptionsBaseState::btnGroupPress(Action *action)
 		else if (sender == _btnFolders)
 		{
 			_game->pushState(new OptionsFoldersState(_origin));
+		}
+		else if (sender == _btnFirstPerson)
+		{
+			_game->pushState(FirstPerson::createOptionsTab(_origin));
 		}
 	}
 }

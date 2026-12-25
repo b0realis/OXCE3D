@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Screen.h"
+#include "../FirstPerson/FirstPersonApi.h" // OpenXcom3D: the 3D view at the display's size (see flip)
 #include "../resource.h"
 #include <algorithm>
 #include <sstream>
@@ -35,6 +36,7 @@
 #include "Zoom.h"
 #include "Timer.h"
 #include <SDL.h>
+#include <chrono> // OpenXcom3D: the flip's time (see flip)
 
 namespace OpenXcom
 {
@@ -42,6 +44,9 @@ namespace OpenXcom
 const int Screen::ORIGINAL_WIDTH = 320;
 const int Screen::ORIGINAL_HEIGHT = 200;
 
+// OpenXcom3D #400. Keep this fixed for the lifetime of the video mode,
+// even when the player changes the 3D renderer during a battle.
+static bool unfilteredGL = false;
 static const int VIDEO_WINDOW_POS_LEN = 40;
 static char VIDEO_WINDOW_POS[VIDEO_WINDOW_POS_LEN];
 
@@ -102,7 +107,8 @@ void Screen::makeVideoFlags()
 		_flags |= SDL_NOFRAME;
 	}
 
-	_bpp = (use32bitScaler() || useOpenGL()) ? 32 : 8;
+	// (OpenXcom3D: the 3D view's full colours need a display in full colour, see FirstPerson::wantsFullColorDisplay.)
+	_bpp = (use32bitScaler() || useOpenGL() || FirstPerson::wantsFullColorDisplay()) ? 32 : 8;
 	_baseWidth = Options::baseXResolution;
 	_baseHeight = Options::baseYResolution;
 }
@@ -190,6 +196,12 @@ void Screen::handle(Action *action)
  */
 void Screen::flip()
 {
+	// OpenXcom3D: the flip's own time, for the frame's timing log (see FirstPerson::noteFlipTime).
+	struct FlipTimer
+	{
+		std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+		~FlipTimer() { FirstPerson::noteFlipTime(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()); }
+	} flipTimer;
 	// perform any requested palette update
 	if (_flickerFix && _pushPalette && _numColors && _screen->format->BitsPerPixel == 8)
 	{
@@ -201,7 +213,15 @@ void Screen::flip()
 		_pushPalette = false;
 	}
 
-	if (getWidth() != _baseWidth || getHeight() != _baseHeight || useOpenGL())
+	if (!useOpenGL() && !use32bitScaler() && _screen->format->BytesPerPixel == 4 && _surface->format->BytesPerPixel == 4)
+	{
+		// OpenXcom3D: a full-colour display with the game's plain output (opened for the 3D view's
+		// full colours): the engine's own magnifying is for an 8-bit screen or a 32-bit scaler.
+		int pictureX, pictureY, pictureWidth, pictureHeight;
+		getPictureArea(pictureX, pictureY, pictureWidth, pictureHeight);
+		FirstPerson::flipFullColor(_surface.get(), _screen, pictureX, pictureY, pictureWidth, pictureHeight);
+	}
+	else if (getWidth() != _baseWidth || getHeight() != _baseHeight || useOpenGL())
 	{
 		Zoom::flipWithZoom(_surface.get(), _screen, _topBlackBand, _bottomBlackBand, _leftBlackBand, _rightBlackBand, &glOutput);
 	}
@@ -223,10 +243,29 @@ void Screen::flip()
 
 
 
+	// OpenXcom3D: a 3D view drawn at the display's own size is laid in now, under the HUD (not with OpenGL output).
+	if (!useOpenGL())
+	{
+		int pictureX, pictureY, pictureWidth, pictureHeight;
+		getPictureArea(pictureX, pictureY, pictureWidth, pictureHeight);
+		FirstPerson::presentAtFlip(_screen, pictureX, pictureY, pictureWidth, pictureHeight);
+	}
+
 	if (SDL_Flip(_screen) == -1)
 	{
 		throw Exception(SDL_GetError());
 	}
+}
+
+/**
+ * OpenXcom3D: where on the display the game's picture is shown: the display without its black bands.
+ */
+void Screen::getPictureArea(int &x, int &y, int &width, int &height) const
+{
+	x = std::max(0, _leftBlackBand);
+	y = std::max(0, _topBlackBand);
+	width = _screen->w - x - std::max(0, _rightBlackBand);
+	height = _screen->h - y - std::max(0, _bottomBlackBand);
 }
 
 /**
@@ -328,6 +367,9 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 
 	int width = Options::displayWidth;
 	int height = Options::displayHeight;
+	const Uint32 flagsBefore = _flags; // OpenXcom3D add-on (see keepsVideoMode below)
+	static bool glUnavailable = false;
+	unfilteredGL = !glUnavailable && FirstPerson::beforeDisplay();
 	makeVideoFlags();
 
 	if (!_surface || (_surface->format->BitsPerPixel != _bpp ||
@@ -350,10 +392,26 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 	}
 	SDL_SetColorKey(_surface.get(), 0, 0); // turn off color key!
 
-	if (resetVideo || _screen->format->BitsPerPixel != _bpp)
+	// OpenXcom3D add-on: no new video mode when it would be the one there is (the window stays: see FirstPerson::keepsVideoMode).
+	// (The flags first: on the first call, from the constructor, they were 0 and _screen isn't set yet.)
+	if (resetVideo && _flags == flagsBefore && FirstPerson::keepsVideoMode() && _screen && _screen->w == width && _screen->h == height && _screen->format->BitsPerPixel == _bpp)
+	{
+		resetVideo = false;
+	}
+	// A 32-bit software window and a GL window can have identical dimensions
+	// and depth. Switching between them still requires a new video mode.
+	if (resetVideo || ((_flags ^ flagsBefore) & SDL_OPENGL) || _screen->format->BitsPerPixel != _bpp)
 	{
 		Log(LOG_INFO) << "Attempting to set display to " << width << "x" << height << "x" << _bpp << "...";
 
+#ifndef __NO_OPENGL
+		// Release the screen and post-filter textures while their context is current.
+		if (flagsBefore & SDL_OPENGL)
+		{
+			FirstPerson::releaseDisplay();
+			glOutput.term();
+		}
+#endif
 #if defined __linux__ || defined _WIN32 || defined  __CYGWIN__
 		// Workaround for segfault when switching to opengl
 		if ((oldFlags & SDL_OPENGL) != (_flags & SDL_OPENGL))
@@ -374,7 +432,12 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 			SDL_SetCursor(SDL_CreateCursor(&cursor, &cursor, 1,1,0,0));
 		}
 #endif
+		FirstPerson::beforeWindowOpens((_flags & SDL_OPENGL) != 0); // OpenXcom3D: on X11 through EGL with the GPU renderer
 		_screen = SDL_SetVideoMode(width, height, _bpp, _flags);
+		if (_screen == 0 && FirstPerson::windowWouldNotOpen())
+		{
+			_screen = SDL_SetVideoMode(width, height, _bpp, _flags);
+		}
 		if (_screen == 0)
 		{
 			Log(LOG_ERROR) << SDL_GetError();
@@ -384,10 +447,19 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 			{
 				if (_flags & SDL_OPENGL)
 				{
+					glUnavailable = true; // Don't retry unfiltered GL in the fallback below.
 					Options::useOpenGL = false;
+					// OpenXcom3D add-on: no window through OpenGL: the plain output, rather than none
+					Log(LOG_ERROR) << "No window through OpenGL: the plain output instead";
+					resetDisplay(resetVideo, noShaders);
+					return;
 				}
 				throw Exception(SDL_GetError());
 			}
+		}
+		if (unfilteredGL)
+		{
+			Log(LOG_INFO) << "OpenXcom3D: unfiltered GPU output through OpenGL";
 		}
 		Log(LOG_INFO) << "Display set to " << getWidth() << "x" << getHeight() << "x" << (int)_screen->format->BitsPerPixel << ".";
 	}
@@ -482,15 +554,14 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 #ifndef __NO_OPENGL
 		OpenGL::checkErrors = Options::checkOpenGLErrors;
 		glOutput.init(_baseWidth, _baseHeight);
-		glOutput.linear = Options::useOpenGLSmoothing; // setting from shader file will override this, though
-		if (!noShaders && FileMap::fileExists(Options::useOpenGLShader))
-		{
-			if (!glOutput.set_shader(Options::useOpenGLShader.c_str()))
-			{
-				Options::useOpenGLShader = "";
-			}
-		}
-		glOutput.setVSync(Options::vSyncForOpenGL);
+		glOutput.linear = !unfilteredGL && Options::useOpenGLSmoothing; // setting from shader file will override this, though
+		// init() creates an empty program. Drop it even when the saved
+		// shader is missing, otherwise the first flip uses an unlinked program.
+		if (unfilteredGL || noShaders || !FileMap::fileExists(Options::useOpenGLShader))
+			glOutput.set_shader(nullptr);
+		else if (!glOutput.set_shader(Options::useOpenGLShader.c_str()))
+			Options::useOpenGLShader.clear();
+		glOutput.setVSync(!unfilteredGL && Options::vSyncForOpenGL);
 #endif
 	}
 
@@ -637,7 +708,7 @@ bool Screen::useOpenGL()
 #ifdef __NO_OPENGL
 	return false;
 #else
-	return Options::useOpenGL;
+	return Options::useOpenGL || unfilteredGL;
 #endif
 }
 

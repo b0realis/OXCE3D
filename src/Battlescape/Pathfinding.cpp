@@ -28,6 +28,7 @@
 #include "../Engine/Options.h"
 #include "../fmath.h"
 #include "BattlescapeGame.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -157,20 +158,36 @@ void Pathfinding::calculate(BattleUnit *unit, Position endPosition, BattleAction
 		}
 	}
 
-	// look for a possible fast and accurate bresenham path and skip A*
-	if (bresenhamPath(startPosition, endPosition, bam, missileTarget, sneak))
+	// OpenXcom3D: a move of the player's own made the safe way ("Safe path" held as it was clicked, see setSafePath) walks round
+	// a fall where it can: first the way with no step off a ledge into the air (by stairs, a ramp, a lift, a ladder), then, if
+	// there is none, the way with one. The game plans a step off a roof's edge and the fall after it for nothing, so a soldier
+	// on a roof sent to the ground below jumps off the nearest edge: the game's own way, kept for a plain click (a player,
+	// GitHub issue #312: "general oxce cohesion is very important"). A flight, a missile's way and the aliens' moves as ever.
+	struct NoFalls { bool &on; ~NoFalls() { on = false; } } noFalls{ _noFalls };
+	_noFalls = _safePath && bam != BAM_MISSILE && movementType != MT_FLY && unit->getFaction() == FACTION_PLAYER;
+	for (;;)
 	{
-		std::reverse(_path.begin(), _path.end()); //paths are stored in reverse order
-		return;
-	}
-	else
-	{
-		abortPath(); // if bresenham failed, we shouldn't keep the path it was attempting, in case A* fails too.
-	}
-	// Now try through A*.
-	if (!aStarPath(startPosition, endPosition, bam, missileTarget, sneak, maxTUCost))
-	{
+		// look for a possible fast and accurate bresenham path and skip A*
+		if (bresenhamPath(startPosition, endPosition, bam, missileTarget, sneak))
+		{
+			std::reverse(_path.begin(), _path.end()); //paths are stored in reverse order
+			return;
+		}
+		else
+		{
+			abortPath(); // if bresenham failed, we shouldn't keep the path it was attempting, in case A* fails too.
+		}
+		// Now try through A*.
+		if (aStarPath(startPosition, endPosition, bam, missileTarget, sneak, maxTUCost))
+		{
+			return;
+		}
 		abortPath();
+		if (!_noFalls)
+		{
+			return;
+		}
+		_noFalls = false; // (no way round a fall: the way with one)
 	}
 }
 
@@ -378,6 +395,13 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 			return {{INVALID_MOVE_COST, 0}}; //cannot walk on air
 		}
 	}
+	// OpenXcom3D: no step off a ledge into the air in a search that walks round a fall (see calculate); a step down stairs or
+	// a ramp, or onto a ladder, is none
+	if (_noFalls && movementType != MT_FLY && direction < DIR_UP && maskOfPartsGround == 0 && !triedStairsDown
+		&& !(numberOfParts == 1 && destinationTile[0]->hasLadder()))
+	{
+		return {{INVALID_MOVE_COST, 0}};
+	}
 
 	for (int i = 0; i < numberOfParts; ++i)
 	{
@@ -497,7 +521,7 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 						// as there is no wall blocking us.
 		if ((direction == 0 || direction == 7 || direction == 1) && !startTile[i]->hasLadderOnNorthWall())
 		{
-			wallTmp = startTile[i]->getTUCost(O_NORTHWALL, movementType);
+			wallTmp = partTUCost(unit, startTile[i], O_NORTHWALL, movementType);
 			if (wallTmp > 0)
 			{
 				wallcost += wallTmp;
@@ -506,7 +530,7 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 		}
 		if (!triedStairsDown && (direction == 2 || direction == 1 || direction == 3) && !destinationTile[i]->hasLadderOnWestWall())
 		{
-			wallTmp = destinationTile[i]->getTUCost(O_WESTWALL, movementType);
+			wallTmp = partTUCost(unit, destinationTile[i], O_WESTWALL, movementType);
 			if (wallTmp > 0)
 			{
 				wallcost += wallTmp;
@@ -515,7 +539,7 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 		}
 		if (!triedStairsDown && (direction == 4 || direction == 3 || direction == 5) && !destinationTile[i]->hasLadderOnNorthWall())
 		{
-			wallTmp = destinationTile[i]->getTUCost(O_NORTHWALL, movementType);
+			wallTmp = partTUCost(unit, destinationTile[i], O_NORTHWALL, movementType);
 			if (wallTmp > 0)
 			{
 				wallcost += wallTmp;
@@ -524,7 +548,7 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 		}
 		if ((direction == 6 || direction == 5 || direction == 7) && !startTile[i]->hasLadderOnWestWall())
 		{
-			wallTmp = startTile[i]->getTUCost(O_WESTWALL, movementType);
+			wallTmp = partTUCost(unit, startTile[i], O_WESTWALL, movementType);
 			if (wallTmp > 0)
 			{
 				wallcost += wallTmp;
@@ -556,7 +580,7 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 			cost += destinationTile[i]->getTUCost(O_FLOOR, movementType);
 			if (!triedStairsDown && !triedStairs && destinationTile[i]->getMapData(O_OBJECT) && !destinationTile[i]->hasLadderOnObject())
 			{
-				cost += destinationTile[i]->getTUCost(O_OBJECT, movementType);
+				cost += partTUCost(unit, destinationTile[i], O_OBJECT, movementType);
 			}
 			if (cost == 0)
 			{
@@ -756,7 +780,12 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 		                   Mod::EXTENDED_MOVEMENT_COST_ROUNDING == 1 ? (cost.EnergyPercent + (costDiv / 2)) / costDiv :
 		                                                               (cost.EnergyPercent - 1 + (costDiv / 2)) / costDiv;
 
-	return { { Clamp(timeCost, 1, INVALID_MOVE_COST - 1), Clamp(energyCost, 0, INVALID_MOVE_COST) }, { firePenaltyCost, 0 }, pos };
+	int time = Clamp(timeCost, 1, INVALID_MOVE_COST - 1);
+	if (flying && direction >= DIR_UP && unit == _flightCostUnit && _flightCost >= 0)
+	{
+		time = _flightCost; // the first-person view's flight cost setting
+	}
+	return { { time, Clamp(energyCost, 0, INVALID_MOVE_COST) }, { firePenaltyCost, 0 }, pos };
 }
 
 /**
@@ -830,6 +859,8 @@ bool Pathfinding::isBlocked(const BattleUnit *unit, const Tile *tile, const int 
 
 	if (part == O_BIGWALL)
 	{
+		if (isVaulted(unit, tile, O_OBJECT))
+			return false;
 		if (tile->getMapData(O_OBJECT) &&
 			tile->getMapData(O_OBJECT)->getBigWall() != 0 &&
 			tile->getMapData(O_OBJECT)->getBigWall() <= BIGWALLNWSE &&
@@ -924,8 +955,22 @@ bool Pathfinding::isBlocked(const BattleUnit *unit, const Tile *tile, const int 
 			return true;
 		}
 	}
-	if (tile->getTUCost(part, movementType) == Pathfinding::INVALID_MOVE_COST) return true; // blocking part
+	if (tile->getTUCost(part, movementType) == Pathfinding::INVALID_MOVE_COST && !isVaulted(unit, tile, part)) return true; // blocking part
 	return false;
+}
+
+bool Pathfinding::isVaulted(const BattleUnit *unit, const Tile *tile, int part) const
+{
+	if (!unit || unit != _vaultUnit)
+	{
+		return false;
+	}
+	return std::find(_vaultParts.begin(), _vaultParts.end(), std::make_pair(tile, part)) != _vaultParts.end();
+}
+
+int Pathfinding::partTUCost(const BattleUnit *unit, const Tile *tile, TilePart part, MovementType movementType) const
+{
+	return isVaulted(unit, tile, part) ? 0 : tile->getTUCost(part, movementType);
 }
 
 /**
@@ -1179,38 +1224,42 @@ bool Pathfinding::validateUpDown(const BattleUnit *bu, const Position& startPosi
  */
 bool Pathfinding::previewPath(bool bRemove)
 {
+	if (bRemove) return removePreview();
 	if (_path.empty())
-		return false;
-
-	if (!bRemove && _pathPreviewed)
-		return false;
-
-	_pathPreviewed = !bRemove;
-
-	if (bRemove)
 	{
-		// use old values, player could unpress buttons.
+		removePreview();
+		return false;
 	}
-	else
-	{
-		_ctrlUsed = Options::strafe && _save->isCtrlPressed(true);
-		_altUsed = Options::strafe && _save->isAltPressed(true);
-	}
+	// A second click on a valid route still confirms the walk.
+	if (_pathPreviewed) return false;
 
+	_ctrlUsed = Options::strafe && _save->isCtrlPressed(true);
+	_altUsed = Options::strafe && _save->isAltPressed(true);
+	_safeUsed = _safePath;
+	_pathPreviewed = true;
 	refreshPath();
-
 	return true;
 }
 
-/**
- * Unmarks the tiles used for the path preview.
- * @return True, if the previewed path was removed.
- */
+/// Clear the actual marks. Replaying a recalculated path can leave old tiles behind.
+void Pathfinding::clearPreviewTiles()
+{
+	for (int index : _previewTiles)
+	{
+		Tile *tile = _save->getTile(index);
+		tile->setPreview(-1);
+		tile->setTUMarker(-1);
+		tile->setEnergyMarker(-1);
+		tile->setMarkerColor(0);
+	}
+	_previewTiles.clear();
+}
+
 bool Pathfinding::removePreview()
 {
-	if (!_pathPreviewed)
-		return false;
-	previewPath(true);
+	if (!_pathPreviewed) return false;
+	clearPreviewTiles();
+	_pathPreviewed = false;
 	return true;
 }
 
@@ -1219,6 +1268,13 @@ bool Pathfinding::removePreview()
  */
 void Pathfinding::refreshPath()
 {
+	if (!_pathPreviewed) return;
+	if (!_unit || _path.empty())
+	{
+		removePreview();
+		return;
+	}
+	clearPreviewTiles();
 	Position pos = _unit->getPosition();
 
 	int tus = _unit->getTimeUnits();
@@ -1261,7 +1317,19 @@ void Pathfinding::refreshPath()
 	for (std::vector<int>::reverse_iterator i = _path.rbegin(); i != _path.rend(); ++i)
 	{
 		int dir = *i;
+		// A refresh can encounter a newly blocked step. An invalid cost has
+		// no destination, so never use its default position as a map tile.
+		if (dir < 0 || dir >= dir_max)
+		{
+			removePreview();
+			break;
+		}
 		PathfindingStep r = getTUCost(pos, dir, _unit, 0, bam);
+		if (r.cost.time == INVALID_MOVE_COST)
+		{
+			removePreview();
+			break;
+		}
 		pos = r.pos;
 		energy -= r.cost.energy;
 		tus -= r.cost.time;
@@ -1271,36 +1339,21 @@ void Pathfinding::refreshPath()
 		{
 			for (int y = size; y >= 0; y--)
 			{
-				Tile *tile = _save->getTile(pos + Position(x,y,0));
-				Tile *tileAbove = _save->getTile(pos + Position(x,y,1));
-				if (_pathPreviewed)
+				const Position at = pos + Position(x, y, 0);
+				Tile *tile = _save->getTile(at);
+				_previewTiles.push_back(_save->getTileIndex(at));
+				tile->setPreview(i == _path.rend() - 1 ? 10 : *(i + 1));
+				if ((x && y) || size == 0)
 				{
-					if (i == _path.rend() - 1)
-					{
-						tile->setPreview(10);
-					}
-					else
-					{
-						int nextDir = *(i + 1);
-						tile->setPreview(nextDir);
-					}
-					if ((x && y) || size == 0)
-					{
-						tile->setTUMarker(std::max(0,tus));
-						tile->setEnergyMarker(std::max(0,energy));
-					}
-					if (tileAbove && tileAbove->getPreview() == 0 && r.cost.time == 0 && movementType != MT_FLY) //unit fell down, retroactively make the tile above's direction marker to DOWN
-					{
-						tileAbove->setPreview(DIR_DOWN);
-					}
+					tile->setTUMarker(std::max(0,tus));
+					tile->setEnergyMarker(std::max(0,energy));
 				}
-				else
+				Tile *tileAbove = _save->getAboveTile(tile);
+				if (tileAbove && tileAbove->getPreview() == 0 && r.cost.time == 0 && movementType != MT_FLY)
 				{
-					tile->setPreview(-1);
-					tile->setTUMarker(-1);
-					tile->setEnergyMarker(-1);
+					tileAbove->setPreview(DIR_DOWN); // mark the fall from the previous step
 				}
-				tile->setMarkerColor(!_pathPreviewed ? 0 : ((tus>=0 && energy>=0)?(reserve?Pathfinding::green : Pathfinding::yellow) : Pathfinding::red));
+				tile->setMarkerColor((tus >= 0 && energy >= 0) ? (reserve ? green : yellow) : red);
 			}
 		}
 	}
@@ -1308,6 +1361,10 @@ void Pathfinding::refreshPath()
 	{
 		_save->getBattleGame()->setTUReserved(BA_NONE);
 	}
+	// Sort once per preview, not per frame. A 2x2 unit can visit the
+	// same tile with multiple parts, but it has just one final marker.
+	std::sort(_previewTiles.begin(), _previewTiles.end());
+	_previewTiles.erase(std::unique(_previewTiles.begin(), _previewTiles.end()), _previewTiles.end());
 }
 
 /**
@@ -1461,8 +1518,12 @@ bool Pathfinding::bresenhamPath(Position origin, Position target, BattleActionMo
  * @param tuMax The maximum cost of the path to each tile.
  * @return An array of reachable tiles, sorted in ascending order of cost. The first tile is the start location.
  */
-std::vector<int> Pathfinding::findReachable(const BattleUnit *unit, const BattleActionCost &cost)
+std::vector<int> Pathfinding::findReachable(const BattleUnit *unit, const BattleActionCost &cost,
+	std::vector<int> *walkTU, bool avoidFalls)
 {
+	// An optional Safe path preview must not change subsequent movement or AI searches.
+	struct Restore { bool &flag; bool previous; ~Restore() { flag = previous; } } restore{_noFalls, _noFalls};
+	_noFalls = avoidFalls;
 	const Position start = unit->getPosition();
 	int tuMax = unit->getTimeUnits() - cost.Time;
 	int energyMax = unit->getEnergy() - cost.Energy;
@@ -1508,9 +1569,16 @@ std::vector<int> Pathfinding::findReachable(const BattleUnit *unit, const Battle
 	std::sort(reachable.begin(), reachable.end(), MinNodeCosts());
 	std::vector<int> tiles;
 	tiles.reserve(reachable.size());
+	// Optionally return the matching costs without another search or retaining node pointers.
+	if (walkTU)
+	{
+		walkTU->clear();
+		walkTU->reserve(reachable.size());
+	}
 	for (auto* pn : reachable)
 	{
 		tiles.push_back(_save->getTileIndex(pn->getPosition()));
+		if (walkTU) walkTU->push_back(pn->getTUCost(false).time);
 	}
 	return tiles;
 }

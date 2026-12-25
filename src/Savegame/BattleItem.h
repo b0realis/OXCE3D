@@ -67,6 +67,8 @@ private:
 	ScriptValues<BattleItem> _scriptValues;
 
 public:
+	/// The values the mod's scripts keep on the item (OpenXcom3D: read for a script-made shield's points).
+	const ScriptValues<BattleItem> &getScriptValues() const { return _scriptValues; }
 
 	/// Name of class used in script.
 	static constexpr const char *ScriptName = "BattleItem";

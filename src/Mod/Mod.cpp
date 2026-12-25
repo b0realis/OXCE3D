@@ -2218,6 +2218,7 @@ void Mod::loadAll()
 		offset += size;
 	}
 
+	if (!mods.empty()) _firstPerson.setActiveMods(mods.front().first, usedModNames);
 	Log(LOG_INFO) << "Pre-loading rulesets...";
 	// load rulesets that can affect loading vanilla resources
 	for (size_t i = 0; _modData.size() > i; ++i)
@@ -2879,8 +2880,17 @@ void Mod::loadFile(const FileMap::FileRecord &filerec, ModScript &parsers)
 			rule->load(ruleReader, this);
 		}
 	}
+	// Infinite Gauss deletes the stock clips. TWoTS patches their metadata,
+	// which would recreate incomplete records if it loads second. Leave its
+	// own sniper and automatic clips, and all other mod records, alone.
+	const bool infiniteGauss = isTwotsGaussRule();
+	auto removedClip = [](const std::string &id)
+	{
+		return id == "STR_GAUSS_PISTOL_CLIP" || id == "STR_GAUSS_RIFLE_CLIP" || id == "STR_HEAVY_GAUSS_CLIP";
+	};
 	for (const auto& ruleReader : iterateRules("items", "type"))
 	{
+		if (infiniteGauss && ruleReader["type"] && removedClip(ruleReader["type"].readVal<std::string>())) continue;
 		RuleItem *rule = loadRule(ruleReader, &_items, &_itemsIndex, "type", RuleListOrderedFactory<RuleItem>{ _itemListOrder, 100 });
 		if (rule != 0)
 		{
@@ -3002,6 +3012,7 @@ void Mod::loadFile(const FileMap::FileRecord &filerec, ModScript &parsers)
 	}
 	for (const auto& ruleReader : iterateRules("manufacture", "name"))
 	{
+		if (infiniteGauss && ruleReader["name"] && removedClip(ruleReader["name"].readVal<std::string>())) continue;
 		RuleManufacture *rule = loadRule(ruleReader, &_manufacture, &_manufactureIndex, "name", RuleListOrderedFactory<RuleManufacture>{ _manufactureListOrder, 100 });
 		if (rule != 0)
 		{
@@ -3128,6 +3139,7 @@ void Mod::loadFile(const FileMap::FileRecord &filerec, ModScript &parsers)
 		if (ruleReader["id"])
 		{
 			std::string id = ruleReader["id"].readVal<std::string>();
+			if (infiniteGauss && removedClip(id)) continue;
 			ArticleDefinition *rule;
 			if (_ufopaediaArticles.find(id) != _ufopaediaArticles.end())
 			{
@@ -3607,6 +3619,11 @@ void Mod::loadFile(const FileMap::FileRecord &filerec, ModScript &parsers)
 		lighting.tryRead("maxStatic", _maxStaticLightDistance);
 		lighting.tryRead("maxDynamic", _maxDynamicLightDistance);
 		lighting.tryRead("enhanced", _enhancedLighting);
+	}
+	// OpenXcom3D first-person mode, see src/FirstPerson
+	if (const auto& nodeFirstPerson = loadDocInfoHelper("firstPerson"))
+	{
+		_firstPerson.load(nodeFirstPerson);
 	}
 }
 

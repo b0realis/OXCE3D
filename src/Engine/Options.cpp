@@ -18,6 +18,7 @@
  */
 
 #include "Options.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include "../version.h"
 #include "../md5.h"
 #include <SDL.h>
@@ -27,6 +28,9 @@
 #include <sstream>
 #include <iostream>
 #include <algorithm>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <sys/stat.h> // (OpenXcom3D: the log's XDG state folder, made private)
+#endif
 #include "../Engine/Yaml.h"
 #include "Exception.h"
 #include "Logger.h"
@@ -40,6 +44,10 @@ namespace OpenXcom
 
 namespace Options
 {
+
+/// OpenXcom3D: the user folder was found by the game itself, not given (-user): its log then goes to the XDG state folder.
+static bool userFolderByDefault = false;
+
 #define OPT
 #include "Options.inc.h"
 #undef OPT
@@ -53,6 +61,7 @@ std::map<std::string, std::string> _commandLine;
 std::vector<OptionInfo> _info;
 std::map<std::string, ModInfo> _modInfos;
 std::string _masterMod;
+static bool _twotsProfile = false;
 int _passwordCheck = -1;
 bool _loadLastSave = false;
 std::string _loadThisSave = "";
@@ -150,11 +159,8 @@ void createOptionsOXC()
 	battleXcomSpeedOrig = -1;
 	battleAlienSpeedOrig = -1;
 	_info.push_back(OptionInfo(OPTION_OXC, "battleAlienSpeed", &battleAlienSpeed, 30));
-#ifdef __MOBILE__
-	_info.push_back(OptionInfo(OPTION_OXC, "battleNewPreviewPath", (int*)&battleNewPreviewPath, PATH_FULL)); // for android, set full preview by default
-#else
-	_info.push_back(OptionInfo(OPTION_OXC, "battleNewPreviewPath", (int*)&battleNewPreviewPath, PATH_NONE)); // requires double-click to confirm moves
-#endif
+	// Preview remaining TU and energy on the first click. Any preview mode requires a second click to walk.
+	_info.push_back(OptionInfo(OPTION_OXC, "battleNewPreviewPath", (int*)&battleNewPreviewPath, PATH_TU_ENERGY));
 	_info.push_back(OptionInfo(OPTION_OXC, "fpsCounter", &fpsCounter, false));
 	_info.push_back(OptionInfo(OPTION_OXC, "globeDetail", &globeDetail, true));
 	_info.push_back(OptionInfo(OPTION_OXC, "globeRadarLines", &globeRadarLines, true));
@@ -322,7 +328,7 @@ void createControlsOXC()
 	_info.push_back(OptionInfo(OPTION_OXC, "keyBattleLevelUp", &keyBattleLevelUp, SDLK_PAGEUP, "STR_VIEW_LEVEL_ABOVE", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OXC, "keyBattleLevelDown", &keyBattleLevelDown, SDLK_PAGEDOWN, "STR_VIEW_LEVEL_BELOW", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OXC, "keyBattleCenterUnit", &keyBattleCenterUnit, SDLK_HOME, "STR_CENTER_SELECTED_UNIT", "STR_BATTLESCAPE"));
-	_info.push_back(OptionInfo(OPTION_OXC, "keyBattlePrevUnit", &keyBattlePrevUnit, SDLK_UNKNOWN, "STR_PREVIOUS_UNIT", "STR_BATTLESCAPE")); // different default in OXCE
+	_info.push_back(OptionInfo(OPTION_OXC, "keyBattlePrevUnit", &keyBattlePrevUnit, SDLK_BACKQUOTE, "STR_PREVIOUS_UNIT", "STR_BATTLESCAPE")); // different default in OXCE (OpenXcom3D: ~, next to Tab, a player's ask, GitHub issue #299)
 	_info.push_back(OptionInfo(OPTION_OXC, "keyBattleNextUnit", &keyBattleNextUnit, SDLK_TAB, "STR_NEXT_UNIT", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OXC, "keyBattleDeselectUnit", &keyBattleDeselectUnit, SDLK_BACKSLASH, "STR_DESELECT_UNIT", "STR_BATTLESCAPE"));
 	_info.push_back(OptionInfo(OPTION_OXC, "keyBattleUseLeftHand", &keyBattleUseLeftHand, SDLK_q, "STR_USE_LEFT_HAND", "STR_BATTLESCAPE"));
@@ -365,6 +371,7 @@ void createOptionsOXCE()
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceModValidationLevel", &oxceModValidationLevel, (int)LOG_WARNING));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceRawScreenShots", &oxceRawScreenShots, false));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceFirstPersonViewFisheyeProjection", &oxceFirstPersonViewFisheyeProjection, false));
+
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceThumbButtons", &oxceThumbButtons, true));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceThrottleMouseMoveEvent", &oxceThrottleMouseMoveEvent, 0));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceDisableThinkingProgressBar", &oxceDisableThinkingProgressBar, false));
@@ -572,6 +579,7 @@ void createControlsOXCE()
 void createOptionsOTHER()
 {
 	// your fork's hidden options here
+	FirstPerson::createOptions(_info); // OpenXcom3D add-on
 }
 
 void createAdvancedOptionsOTHER()
@@ -779,6 +787,9 @@ static bool showHelp()
 			if (argname == "version")
 			{
 				std::cout << OPENXCOM_VERSION_SHORT << OPENXCOM_VERSION_GIT << std::endl;
+#ifdef OX3D_REVISION
+				std::cout << "OpenXcom3D build " OX3D_REVISION << std::endl;
+#endif
 				return true;
 			}
 			if (argname == "cont" || argname == "continue")
@@ -834,6 +845,18 @@ bool init()
 	loadArgs();
 	setFolders();
 	_setDefaultMods();
+	// Oxce3D's TWoTS launcher. This is a TFTD add-on, not a master.
+	// Seed separate settings once from the desktop or Deck configuration.
+	// Keep saves and battle.cfg apart too: stock TFTD cannot load TWoTS items.
+	const auto twots = _commandLine.find("twots");
+	if (twots != _commandLine.end() && twots->second == "true")
+	{
+		if (!CrossPlatform::fileExists(_configFolder + "twots/options.cfg") &&
+			CrossPlatform::fileExists(_configFolder + "options.cfg")) load();
+		_configFolder += "twots/";
+		_twotsProfile = true;
+		_masterMod = "xcom2";
+	}
 	updateOptions();
 
 	// set up the logging reportingLevel
@@ -847,9 +870,33 @@ bool init()
 		Logger::reportingLevel() = LOG_VERBOSE;
 
 	// this enables writes to the log file and filters already emitted messages
-	CrossPlatform::setLogFileName(getUserFolder() + "openxcom.log");
+	{
+		// (OpenXcom3D: play.sh's log folder, its XDG state folder $XDG_STATE_HOME/openxcom3d/, when it gives one: an absolute path)
+		// (else, the user folder found by the game itself, not given: the XDG state folder on Linux, $XDG_STATE_HOME/openxcom3d/,
+		// made private if it is new, as the specification asks; the user folder otherwise, as ever)
+		const char *logFolder = getenv("OPENXCOM3D_LOG_FOLDER");
+		std::string folder = logFolder && logFolder[0] == '/' ? std::string(logFolder) : getUserFolder();
+		if (!(logFolder && logFolder[0] == '/') && userFolderByDefault)
+		{
+			const std::string state = CrossPlatform::findStateFolder();
+			bool made = !state.empty();
+#if defined(__linux__) && !defined(__ANDROID__)
+			for (size_t at = state.find('/', 1); made && at != std::string::npos; at = state.find('/', at + 1))
+			{
+				const std::string part = state.substr(0, at);
+				made = CrossPlatform::folderExists(part) || mkdir(part.c_str(), 0700) == 0;
+			}
+#endif
+			if (made && CrossPlatform::folderExists(state)) folder = state;
+		}
+		if (!folder.empty() && folder.back() != '/') folder.push_back('/');
+		CrossPlatform::setLogFileName(folder + "openxcom.log");
+	}
 
 	Log(LOG_INFO) << "OpenXcom Version: " << OPENXCOM_VERSION_SHORT << OPENXCOM_VERSION_GIT;
+#ifdef OX3D_REVISION
+	Log(LOG_INFO) << "OpenXcom3D build " OX3D_REVISION;
+#endif
 #ifdef _WIN64
 	Log(LOG_INFO) << "Platform: Windows 64 bit";
 #elif _WIN32
@@ -919,6 +966,32 @@ void refreshMods()
 	// Now we can get the list of ModInfos from the FileMap -
 	// those are the mods that can possibly be loaded.
 	_modInfos = FileMap::getModInfos();
+
+	// Select only on launch. Later changes on the Mods screen still work.
+	// Validate the installed ID and parent before changing the enabled set.
+	if (_twotsProfile && !Options::reload)
+	{
+		const auto expansion = _modInfos.find("TWoTS");
+		if (!_modInfos.count("xcom2") || !_modInfos.count("OpenXcom3D") || expansion == _modInfos.end() ||
+			expansion->second.isMaster() || expansion->second.getMaster() != "xcom2")
+			throw Exception("The World of (Terrifying) Silence requires TFTD game data and OpenXcom3D. "
+				"Install the extracted TWoTS folder containing metadata.yml in " + getUserFolder() + "mods/.");
+
+		// A fresh options file may not list the newly installed master yet.
+		// Leave submods, including optional Infinite Gauss, in their saved order.
+		auto enable = [](const std::string &id) {
+			auto entry = std::find_if(mods.begin(), mods.end(), [&](const auto &m) { return m.first == id; });
+			if (entry != mods.end()) entry->second = true;
+			else if (id == "xcom2") mods.insert(mods.begin(), {id, true});
+			else mods.push_back({id, true});
+		};
+		enable("xcom2");
+		enable("TWoTS");
+		enable("OpenXcom3D");
+		const std::string folder = _userFolder + "xcom2-twots";
+		if (!CrossPlatform::folderExists(folder) && !CrossPlatform::createFolder(folder))
+			throw Exception("Could not create the TWoTS save folder " + folder);
+	}
 
 	// remove mods from list that no longer exist
 	bool nonMasterModFound = false;
@@ -1007,8 +1080,8 @@ void refreshMods()
 			continue;
 		}
 
-		// not active by default
-		std::pair<std::string, bool> newMod(i->first, false);
+		// not active by default (OpenXcom3D's own mod is: see FirstPerson::activeWhenNew)
+		std::pair<std::string, bool> newMod(i->first, FirstPerson::activeWhenNew(i->first));
 		if (i->second.isMaster())
 		{
 			// it doesn't matter what order the masters are in since
@@ -1168,6 +1241,7 @@ void expendLoadLastSave()
  */
 void setFolders()
 {
+	const bool configGiven = !_configFolder.empty(); // (OpenXcom3D: -cfg on the command line, kept as given)
 	_dataList = CrossPlatform::findDataFolders();
 	if (!_dataFolder.empty())
 	{
@@ -1176,6 +1250,7 @@ void setFolders()
 	}
 	if (_userFolder.empty())
 	{
+		userFolderByDefault = true; // (OpenXcom3D: see the log's folder)
 		std::vector<std::string> user = CrossPlatform::findUserFolders();
 
 		if (_configFolder.empty())
@@ -1205,6 +1280,13 @@ void setFolders()
 				}
 			}
 		}
+	}
+	// (OpenXcom3D: a portable game's own profile, found by itself, keeps everything there: its options, unless -cfg says
+	// where they are, and its log too)
+	if (userFolderByDefault && !_userFolder.empty() && _userFolder == CrossPlatform::findPortableUserFolder())
+	{
+		if (!configGiven) _configFolder = _userFolder;
+		userFolderByDefault = false;
 	}
 	if (!_userFolder.empty())
 	{
@@ -1408,7 +1490,7 @@ std::string getConfigFolder()
  */
 std::string getMasterUserFolder()
 {
-	return _userFolder + _masterMod + "/";
+	return _userFolder + (_twotsProfile && _masterMod == "xcom2" ? "xcom2-twots" : _masterMod) + "/";
 }
 
 /**

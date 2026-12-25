@@ -59,6 +59,18 @@ private:
 	bool _helmet;
 	int _red, _blue;
 	int _x, _y, _shade, _burn;
+	int _viewRotation;
+	bool _cameraView = false;
+	Surface **_partCapture = nullptr; // OpenXcom3D: each part on a surface of its own (see setPartCapture)
+	int _fallOverride = -1; // OpenXcom3D: the fall's frame drawn (see setFallOverride)
+	bool _drawOut = false; // OpenXcom3D: a unit that is down is drawn as it stood (see setDrawOut)
+	int _bodyColorFrame = -1; // Voxel capture can sample a pose with its resting body colours.
+	int _walkOverride = -1; // OpenXcom3D: the walk's phase drawn (see setWalkOverride)
+	/// OpenXcom3D: the unit is drawn falling (its own fall, or the override's frame), and in which frame; walking likewise.
+	bool collapsing() const;
+	int fallingPhase() const;
+	bool walking() const;
+	int walkingPhase() const;
 	GraphSubset _mask;
 
 	/// Drawing routine for XCom soldiers in overalls, sectoids (routine 0),
@@ -99,6 +111,10 @@ private:
 	void drawRoutine21();
 	/// Sort two handed sprites out.
 	void sortRifles();
+	/// Unit direction as drawn, after view rotation.
+	int viewDir() const;
+	/// Turret direction as drawn, after view rotation.
+	int viewTurretDir() const;
 	/// Get graphic for unit part.
 	void selectUnit(Part& p, int index, int offset);
 	/// Get graphic for item part.
@@ -114,6 +130,30 @@ public:
 	~UnitSprite();
 	/// Draws the unit.
 	void draw(const BattleUnit* unit, int part, int x, int y, int shade, GraphSubset mask, bool drawFacingIndicator);
+	/// Compose a complete unit for a 3D camera, including the unrotated camera angle.
+	void setViewRotation(int octants)
+	{
+		_cameraView = true;
+		_viewRotation = ((octants % 8) + 8) % 8;
+	}
+	/// OpenXcom3D: draws each body part and item on a surface of its own (indexed by its body part; null: on the
+	/// sprite's surface as usual), for the 3D view's voxel units (see VoxelUnits); null: all on the sprite's surface.
+	void setPartCapture(Surface **parts) { _partCapture = parts; }
+	/// OpenXcom3D: draws a unit one tile big in this frame of its fall (its death frames, facing the screen), whatever it's
+	/// doing, the unit left as it is (-1: as it is: the 3D view's voxel units follow the fall frames, see VoxelUnits).
+	void setFallOverride(int phase) { _fallOverride = phase; }
+	/// OpenXcom3D: draws a unit that is down (dead, unconscious) as it stood, not nothing (its voxel body is made from that).
+	void setDrawOut(bool drawOut) { _drawOut = drawOut; }
+	/// OpenXcom3D: draws the unit in this phase of its walk (0-7), whatever it's doing, the unit left as it is (-1: as it
+	/// is: the 3D view's voxel units follow the walk frames, see VoxelUnits).
+	void setWalkOverride(int phase) { _walkOverride = phase; }
+	/// OpenXcom3D: draws the unit as at this frame of the battle's animation (a mod's script may pick its sprite by it:
+	/// X-Com Files' shadowbat flaps as it hovers; the 3D view's voxel units are made for each such frame, see VoxelUnits).
+	void setAnimationFrame(int frame, int bodyColorFrame = -1)
+	{
+		_animationFrame = frame;
+		_bodyColorFrame = bodyColorFrame;
+	}
 };
 
 } //namespace OpenXcom

@@ -117,6 +117,9 @@ private:
 	bool _visible;
 	UnitStats _exp, _expTmp;
 	int _motionPoints;
+	int _mapAkimbo = 0; // (OpenXcom3D) the soldier's two guns fire together on the map: 0 no, 1 both at once, 2 in turn
+	int _flightSwitch = 0; // (OpenXcom3D) the 3D view's flight switch: 0 never switched (flies while in the air), 1 on, -1 off
+	bool _turretOnly = false; // (OpenXcom3D) the 3D view's turret switch: the view turns only a tank's turret
 	int _scannedTurn;
 	int _customMarker;
 	int _kills;
@@ -193,6 +196,11 @@ private:
 	bool _bannedInNextStage;
 	bool _skillMenuCheck;
 	ScriptValues<BattleUnit> _scriptValues;
+
+public:
+	/// The values the mod's scripts keep on the unit (OpenXcom3D: read for a script-made shield's points).
+	const ScriptValues<BattleUnit> &getScriptValues() const { return _scriptValues; }
+private:
 
 	/// Calculate stat improvement.
 	int improveStat(int exp) const;
@@ -563,6 +571,15 @@ public:
 	void stimulant (int energy, int stun, int mana);
 	/// Get motion points for the motion scanner.
 	int getMotionPoints() const;
+	/// (OpenXcom3D) Akimbo on the map: whether the guns in both hands fire together there (0 no, 1 both at once, 2 in turn).
+	int getMapAkimbo() const { return _mapAkimbo; }
+	void setMapAkimbo(int mapAkimbo) { _mapAkimbo = mapAkimbo; }
+	/// (OpenXcom3D) The 3D view's flight switch (the flight key, the FLY button): 0 never switched, 1 on, -1 off.
+	int getFlightSwitch() const { return _flightSwitch; }
+	void setFlightSwitch(int flightSwitch) { _flightSwitch = flightSwitch; }
+	/// (OpenXcom3D) The 3D view's turret switch (the TURRET button): turning the view turns only the turret.
+	bool getTurretOnly() const { return _turretOnly; }
+	void setTurretOnly(bool turretOnly) { _turretOnly = turretOnly; }
 	/// Get turn when unit was scanned by the motion scanner.
 	int getScannedTurn() const { return _scannedTurn; }
 	/// Set turn when unit was scanned by the motion scanner.

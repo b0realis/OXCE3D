@@ -118,6 +118,11 @@ private:
 	Tile *_cacheTile;
 	Tile *_cacheTileBelow;
 	Position _cacheTilePos;
+	Position _lineOrigin = invalid;    // OpenXcom3D: where the line being walked starts (a unit's picture faces it: setting "Realistic hitboxes")
+	Position _lineTarget = invalid;    // OpenXcom3D: and where it goes (a unit's picture is hit where the line crosses it)
+	unsigned _lineSerial = 0, _linesWalked = 0; // OpenXcom3D: the line being walked, by number (its pictures are worked out once for it)
+	BattleUnit *_spriteHitUnit = nullptr; // OpenXcom3D: the unit whose picture the last voxel checked hit (setting "Realistic hitboxes")
+	bool _gameShapesOnly = false;      // OpenXcom3D: lines meet units by the game's own shapes even with "Realistic hitboxes" (melee reach)
 	const int _maxViewDistance;        // 20 tiles by default
 	const int _maxViewDistanceSq;      // 20 * 20
 	const int _maxVoxelViewDistance;   // maxViewDistance * 16
@@ -130,7 +135,7 @@ private:
 	BattleUnit* _movingUnit = nullptr;
 
 	/// Add light source.
-	void addLight(MapSubset gs, Position center, int power, LightLayers layer);
+	void addLight(MapSubset gs, Position center, int power, LightLayers layer, Uint8 *levels = nullptr);
 	/// Calculate blockage amount.
 	int blockage(Tile *tile, const TilePart part, ItemDamageType type, int direction = -1, bool checkingFromOrigin = false);
 
@@ -258,6 +263,8 @@ public:
 
 	/// Returns melee validity between two units.
 	bool validMeleeRange(BattleUnit *attacker, BattleUnit *target, int dir);
+	/// OpenXcom3D: lines meet units by the game's own shapes, even with "Realistic hitboxes" (melee reach, see validMeleeRange); returns how it was.
+	bool setGameShapesOnly(bool on) { const bool was = _gameShapesOnly; _gameShapesOnly = on; return was; }
 	/// Returns validity of a melee attack from a given position.
 	bool validMeleeRange(Position pos, int direction, BattleUnit *attacker, BattleUnit *target, Position *dest, bool preferEnemy = true);
 	bool validTerrainMeleeRange(BattleAction* action);
@@ -274,7 +281,7 @@ public:
 	/// Checks the visibility of a given voxel.
 	bool isVoxelVisible(Position voxel);
 	/// Checks what type of voxel occupies this space.
-	VoxelType voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits = false, bool onlyVisible = false, BattleUnit *excludeAllBut = 0);
+	VoxelType voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits = false, bool onlyVisible = false, BattleUnit *excludeAllBut = 0, bool impact = false);
 	/// Flushes cache of voxel check
 	void voxelCheckFlush();
 	/// Blows this tile up.

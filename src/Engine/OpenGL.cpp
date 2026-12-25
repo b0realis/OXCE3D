@@ -17,6 +17,7 @@
 #include "Logger.h"
 #include "Surface.h"
 #include "FileMap.h"
+#include "../FirstPerson/FirstPersonApi.h" // OpenXcom3D: vsync through EGL (see setVSync)
 
 namespace OpenXcom
 {
@@ -149,11 +150,33 @@ void OpenGL::clear() {
 	glErrorCheck();
 }
 
-void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned outwidth, unsigned outheight, int topBlackBand, int bottomBlackBand, int leftBlackBand, int rightBlackBand)
+void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned outwidth, unsigned outheight, int topBlackBand, int bottomBlackBand, int leftBlackBand, int rightBlackBand, Pass pass)
 {
 	while (glGetError() != GL_NO_ERROR); // clear possible error from who knows where
+	// #399. A curved shader must warp the HUD and the 3D view together.
+	// Keep the composed frame on the GPU. Allocation is per size, never per frame.
+	const bool composed = pass == Pass::Composed;
+	if (composed)
+	{
+		if (!composedTexture) glGenTextures(1, &composedTexture);
+		glBindTexture(GL_TEXTURE_2D, composedTexture);
+		if (composedWidth != inwidth || composedHeight != inheight)
+		{
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, inwidth, inheight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+			composedWidth = inwidth;
+			composedHeight = inheight;
+		}
+		glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, leftBlackBand, bottomBlackBand, inwidth, inheight);
+		if (glGetError() != GL_NO_ERROR)
+		{
+			// Leave the complete, unfiltered frame visible on limited hardware.
+			glBindTexture(GL_TEXTURE_2D, gltexture);
+			return;
+		}
+	}
+	const unsigned texWidth = composed ? inwidth : iwidth, texHeight = composed ? inheight : iheight;
 	clear();
-	if (shader_support && glprogram)
+	if (shader_support && glprogram && pass != Pass::Unfiltered)
 	{
 		glUseProgram(glprogram);
 		glErrorCheck();
@@ -167,7 +190,7 @@ void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned 
 		location = glGetUniformLocation(glprogram, "rubyOutputSize");
 		glUniform2fv(location, 1, outputSize);
 
-		float textureSize[2] = { (float)iwidth, (float)iheight };
+		float textureSize[2] = { (float)texWidth, (float)texHeight };
 		location = glGetUniformLocation(glprogram, "rubyTextureSize");
 		glUniform2fv(location, 1, textureSize);
 		glErrorCheck();
@@ -190,14 +213,13 @@ void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned 
 
 	glErrorCheck();
 
-	glPixelStorei(GL_UNPACK_ROW_LENGTH, surface->pitch / surface->format->BytesPerPixel);
-
-	glErrorCheck();
-
-	glTexSubImage2D(GL_TEXTURE_2D,
-		/* mip-map level = */ 0, /* x = */ 0, /* y = */ 0,
-		iwidth, iheight, GL_BGRA, iformat, buffer);
-
+	if (!composed)
+	{
+		glPixelStorei(GL_UNPACK_ROW_LENGTH, surface->pitch / surface->format->BytesPerPixel);
+		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, iwidth, iheight, GL_BGRA, iformat, buffer);
+	}
+	// The framebuffer copy starts at the bottom, SDL's buffer at the top.
+	const float top = composed ? 1.0f : 0.0f, direction = composed ? -1.0f : 1.0f;
 
 	//OpenGL projection sets 0,0 as *bottom-left* of screen.
 	//therefore, below vertices flip image to support top-left source.
@@ -205,37 +227,38 @@ void OpenGL::refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned 
 	//vertex range = x1:0, y1:0, x2:width, y2:height
 	if (leftBlackBand + rightBlackBand + topBlackBand + bottomBlackBand == 0)
 	{
-		double w = double(inwidth)  / double(iwidth)  * 2;
-		double h = double(inheight) / double(iheight) * 2;
+		double w = double(inwidth)  / double(texWidth)  * 2;
+		double h = double(inheight) / double(texHeight) * 2;
 		int u1 = 0;
 		int u2 = outwidth * 2;
 		int v1 = outheight;
 		int v2 = - outheight;
 
 		glBegin(GL_TRIANGLES);
-		glTexCoord2f(0, 0); glVertex3i(u1, v1, 0);
-		glTexCoord2f(w, 0); glVertex3i(u2, v1, 0);
-		glTexCoord2f(0, h); glVertex3i(u1, v2, 0);
+		glTexCoord2f(0, top); glVertex3i(u1, v1, 0);
+		glTexCoord2f(w, top); glVertex3i(u2, v1, 0);
+		glTexCoord2f(0, top + direction * h); glVertex3i(u1, v2, 0);
 		glEnd();
 	}
 	else
 	{
-		double w = double(inwidth)  / double(iwidth);
-		double h = double(inheight) / double(iheight);
+		double w = double(inwidth)  / double(texWidth);
+		double h = double(inheight) / double(texHeight);
 		int u1 = leftBlackBand;
 		int u2 = outwidth - rightBlackBand;
 		int v1 = outheight - topBlackBand;
 		int v2 = bottomBlackBand;
 
 		glBegin(GL_TRIANGLE_STRIP);
-		glTexCoord2f(0, 0); glVertex3i(u1, v1, 0);
-		glTexCoord2f(w, 0); glVertex3i(u2, v1, 0);
-		glTexCoord2f(0, h); glVertex3i(u1, v2, 0);
-		glTexCoord2f(w, h); glVertex3i(u2, v2, 0);
+		glTexCoord2f(0, top); glVertex3i(u1, v1, 0);
+		glTexCoord2f(w, top); glVertex3i(u2, v1, 0);
+		glTexCoord2f(0, top + direction * h); glVertex3i(u1, v2, 0);
+		glTexCoord2f(w, top + direction * h); glVertex3i(u2, v2, 0);
 		glEnd();
 	}
 	glErrorCheck();
 
+	if (composed) glBindTexture(GL_TEXTURE_2D, gltexture);
     if (shader_support)
 	{
 		glUseProgram(0);
@@ -449,6 +472,7 @@ void OpenGL::init(int w, int h)
 void OpenGL::setVSync(bool sync)
 {
 	const int interval = sync ? 1 : 0;
+	if (FirstPerson::setEglSwapInterval(interval)) return; // OpenXcom3D: a window drawn through EGL (Wayland, X11 with EGL)
 	if (glXGetCurrentDisplay && glXGetCurrentDrawable && glXSwapIntervalEXT)
 	{
 		void *dpy = glXGetCurrentDisplay();
@@ -471,6 +495,11 @@ void OpenGL::setVSync(bool sync)
 
 void OpenGL::term()
 {
+	if (composedTexture)
+	{
+		glDeleteTextures(1, &composedTexture);
+		composedTexture = composedWidth = composedHeight = 0;
+	}
 	if (gltexture) {
 		glDeleteTextures(1, &gltexture);
 		glErrorCheck();

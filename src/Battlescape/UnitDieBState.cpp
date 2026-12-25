@@ -28,11 +28,14 @@
 #include "../Savegame/Tile.h"
 #include "../Mod/Mod.h"
 #include "../Engine/Sound.h"
+#include "../Engine/Logger.h"
+#include <cstdlib>
 #include "../Engine/RNG.h"
 #include "../Engine/Options.h"
 #include "../Engine/Language.h"
 #include "../Mod/Armor.h"
 #include "InfoboxOKState.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include "InfoboxState.h"
 #include "../Savegame/Node.h"
 
@@ -46,11 +49,35 @@ namespace OpenXcom
  * @param damageType Type of damage that caused the death.
  * @param noSound Whether to disable the death sound.
  */
-UnitDieBState::UnitDieBState(BattlescapeGame *parent, BattleUnit *unit, const RuleDamageType* damageType, bool noSound) : BattleState(parent),
-	_unit(unit), _damageType(damageType), _noSound(noSound), _extraFrame(0), _overKill(unit->getOverKillDamage())
+UnitDieBState::UnitDieBState(BattlescapeGame *parent, BattleUnit *unit, const RuleDamageType* damageType, bool noSound, bool skipDeathTurn) : BattleState(parent),
+	_unit(unit), _damageType(damageType), _noSound(noSound), _extraFrame(0), _overKill(unit->getOverKillDamage()), _quick(false)
 {
+	// (OpenXcom3D: setting "Quick deaths": a unit killed or knocked out by a direct hit goes down
+	// at once too, like one blasted with explosives, so a burst fires on and several fall at once;
+	// its fall plays on its own, in 3D and on the map, see FirstPerson::noteQuickFall. Not a unit
+	// that turns into another as it dies (a Zombie: its death is the Chryssalid hatching, and the
+	// Chryssalid comes once it has played; a player, GitHub issue #80: down at once, it hatched at
+	// once, unseen).)
+	// (And with "Obliteration" one that burst before the squad's eyes, see FirstPerson::burstDownAtOnce.)
+	_quick = _damageType->isDirect() && _unit->getStatus() != STATUS_UNCONSCIOUS && !_parent->getSave()->isBeforeGame()
+		&& !_unit->getSpawnUnit() && (FirstPerson::quickDeaths(_parent->getSave()->getBattleState())
+		|| FirstPerson::burstDownAtOnce(_parent->getSave()->getBattleState(), _unit));
+	// (OpenXcom3D: a unit going down as it hovers over no floor comes down to the ground in 3D,
+	// falling, see FirstPerson::noteAirFall; the game has it there at once, as ever.)
+	if (!_parent->getSave()->isBeforeGame())
+	{
+		FirstPerson::noteAirFall(_parent->getSave(), _unit);
+	}
+	if (_quick)
+	{
+		FirstPerson::noteQuickFall(_parent->getSave(), _unit);
+		if (_unit->getFaction() == FACTION_PLAYER)
+		{
+			_parent->getMap()->setUnitDying(true); // (the map stays drawn for one of ours going down, as below)
+		}
+	}
 	// don't show the "fall to death" animation when a unit is blasted with explosives or he is already unconscious
-	if (!_damageType->isDirect() || _unit->getStatus() == STATUS_UNCONSCIOUS)
+	if (!_damageType->isDirect() || _unit->getStatus() == STATUS_UNCONSCIOUS || _quick)
 	{
 
 		/********************************************************
@@ -67,6 +94,7 @@ UnitDieBState::UnitDieBState(BattlescapeGame *parent, BattleUnit *unit, const Ru
 
 
 		_unit->instaFalling();
+		FirstPerson::startAirFall(_unit); // (OpenXcom3D: its fall from the air is timed from here, see FirstPerson::noteAirFall)
 		if (_parent->getSave()->isBeforeGame())
 		{
 			convertUnitToCorpse();
@@ -79,7 +107,8 @@ UnitDieBState::UnitDieBState(BattlescapeGame *parent, BattleUnit *unit, const Ru
 		{
 			_parent->getMap()->setUnitDying(true);
 		}
-		_parent->setStateInterval(BattlescapeState::DEFAULT_ANIM_SPEED);
+		if (skipDeathTurn) _unit->setDirection(3);
+		_parent->setStateInterval(skipDeathTurn ? 1 : BattlescapeState::DEFAULT_ANIM_SPEED);
 		if (_unit->getDirection() != 3)
 		{
 			_parent->setStateInterval(BattlescapeState::DEFAULT_ANIM_SPEED / 3);
@@ -115,6 +144,12 @@ UnitDieBState::~UnitDieBState()
 
 void UnitDieBState::init()
 {
+	if (std::getenv("OXC3D_COMBAT_TRACE"))
+	{
+		Log(LOG_INFO) << "OpenXcom3D combat: death state unit=" << _unit->getId()
+			<< " status=" << _unit->getStatus() << " health=" << _unit->getHealth()
+			<< " tile=" << (_unit->getTile() != nullptr) << " quick=" << _quick << " silent=" << _noSound;
+	}
 	// check for presence of battlestate to ensure that we're not pre-battle
 	// check for the unit's tile to make sure we're not trying to kill a dead guy
 	if (_parent->getSave()->getBattleState() && !_unit->getTile())
@@ -150,7 +185,7 @@ void UnitDieBState::think()
 		_parent->popState();
 		return;
 	}
-	if (_unit->getDirection() != 3 && _damageType->isDirect())
+	if (_unit->getDirection() != 3 && _damageType->isDirect() && !_quick)
 	{
 		int dir = _unit->getDirection() + 1;
 		if (dir == 8)
@@ -170,7 +205,9 @@ void UnitDieBState::think()
 	}
 	else if (!_unit->isOut())
 	{
+		_parent->setStateInterval(BattlescapeState::DEFAULT_ANIM_SPEED);
 		_unit->startFalling();
+		FirstPerson::startAirFall(_unit); // (OpenXcom3D: its fall from the air is timed from here, see FirstPerson::noteAirFall)
 
 		if (!_noSound)
 		{
@@ -235,8 +272,8 @@ void UnitDieBState::think()
 	}
 	else if (_unit->isOut())
 	{
-		_extraFrame = 1;
-		if (!_noSound && !_damageType->isDirect() && _unit->getStatus() != STATUS_UNCONSCIOUS)
+		_extraFrame = _quick ? 2 : 1; // (OpenXcom3D: a quick death skips the extra frame: its fall plays on its own)
+		if (!_noSound && ((!_damageType->isDirect() && _unit->getStatus() != STATUS_UNCONSCIOUS) || _quick)) // (OpenXcom3D: a quick death's cry, as its fall starts)
 		{
 			playDeathSound();
 		}
@@ -256,6 +293,7 @@ void UnitDieBState::think()
 		else
 		{
 			convertUnitToCorpse();
+			FirstPerson::bleedDeath(_parent->getSave(), _unit, _damageType); // (OpenXcom3D: setting "Blood trails", a pool under a body killed by a hit)
 		}
 
 		_parent->getSave()->clearUnitSelection(_unit);
@@ -347,13 +385,24 @@ void UnitDieBState::convertUnitToCorpse()
  */
 void UnitDieBState::playDeathSound()
 {
+	if (FirstPerson::deathCrySilenced(_parent->getSave()->getBattleState(), _unit)) return; // (OpenXcom3D: burst before the squad's eyes, nothing left to cry)
 	const std::vector<int> &sounds = _unit->getDeathSounds();
+	if (std::getenv("OXC3D_COMBAT_TRACE"))
+	{
+		Log(LOG_INFO) << "OpenXcom3D combat: death cry unit=" << _unit->getId() << " choices=" << sounds.size();
+	}
 	if (!sounds.empty())
 	{
 		int i = sounds[RNG::generate(0, sounds.size() - 1)];
+		if (std::getenv("OXC3D_COMBAT_TRACE"))
+		{
+			Log(LOG_INFO) << "OpenXcom3D combat: death sound=" << i << " depth=" << _parent->getDepth()
+				<< " angle=" << _parent->getMap()->getSoundAngle(_unit->getPosition());
+		}
 		if (i >= 0)
 		{
-			_parent->getMod()->getSoundByDepth(_parent->getDepth(), i)->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition()));
+			const int channel = _parent->getMod()->getSoundByDepth(_parent->getDepth(), i)->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition()));
+			FirstPerson::deathCryPlayed(_parent->getSave()->getBattleState(), _unit, channel); // (OpenXcom3D: cut short as one blown apart fades in 3DIso)
 		}
 	}
 }

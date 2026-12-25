@@ -28,6 +28,7 @@ namespace OpenXcom
 
 class Surface;
 class Map;
+class FirstPersonMode;
 class ImageButton;
 class BattlescapeButton;
 class InteractiveSurface;
@@ -50,6 +51,8 @@ private:
 	Surface *_rank, *_rankTiny;
 	InteractiveSurface *_icons;
 	Map *_map;
+	FirstPersonMode *_firstPerson; // OpenXcom3D, only when the mod is active
+	friend class FirstPersonMode;
 	BattlescapeButton *_btnUnitUp, *_btnUnitDown, *_btnMapUp, *_btnMapDown, *_btnShowMap, *_btnKneel;
 	BattlescapeButton *_btnInventory, *_btnCenter, *_btnNextSoldier, *_btnNextStop, *_btnShowLayers, *_btnHelp;
 	BattlescapeButton *_btnEndTurn, *_btnAbort, *_btnLaunch, *_btnPsi, *_btnSpecial, *_btnSkills, *_reserve;
@@ -86,6 +89,7 @@ private:
 	BattlescapeGame *_battleGame;
 	bool _firstInit, _paletteResetNeeded, _paletteResetRequested;
 	bool _isMouseScrolling, _isMouseScrolled;
+	bool _resumeHiddenCursor = false;
 	int _xBeforeMouseScrolling, _yBeforeMouseScrolling;
 	Position _mapOffsetBeforeMouseScrolling;
 	Uint32 _mouseScrollingStartTime;
@@ -125,6 +129,10 @@ public:
 	void init() override;
 	/// Runs the timers and handles popups.
 	void think() override;
+	/// Blits the screen (the first-person mode may leave out the classic HUD).
+	void blit() override;
+	/// Does the first-person mode want mouse look?
+	bool wantsMouseCapture() const override;
 	/// Handler for moving mouse over the map.
 	void mapOver(Action *action);
 	/// Handler for pressing the map.

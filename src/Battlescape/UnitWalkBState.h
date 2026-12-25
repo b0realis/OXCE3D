@@ -45,6 +45,7 @@ private:
 	bool _fallingWhenStopped = false;
 
 	bool _beforeFirstStep;
+	bool _stopRequested = false; // Direct control cancels the route, never an in-flight shot.
 	/// Handles some calculations when the path is finished.
 	void postPathProcedures();
 	/// Handles some calculations when the walking is finished.
@@ -64,6 +65,8 @@ public:
 	void deinit() override;
 	/// Handles a cancels request.
 	void cancel() override;
+	/// Finish a paid step, then stop; safe even before this walk initializes.
+	void requestStop() { _stopRequested = true; }
 	/// Runs state functionality every cycle.
 	void think() override;
 };

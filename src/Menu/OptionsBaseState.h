@@ -44,6 +44,7 @@ protected:
 	OptionsOrigin _origin;
 	Window *_window;
 	TextButton *_btnVideo, *_btnAudio, *_btnControls, *_btnGeoscape, *_btnBattlescape, *_btnAdvanced, *_btnFolders;
+	TextButton *_btnFirstPerson; // OpenXcom3D "3D View" tab, only shown when the mod is active
 	TextButton *_btnOk, *_btnCancel, *_btnDefault;
 	Text *_txtTooltip;
 	std::string _currentTooltip;

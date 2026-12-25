@@ -59,8 +59,13 @@ public:
 	void load(const std::string &filename);
 	/// Loads sound from SDL_RWops
 	void load(SDL_RWops *rw);
-	/// Plays the sound.
-	void play(int channel = -1, int angle = 0, int distance = 0) const;
+	/// Plays the sound; returns the channel it plays on (-1: none).
+	int play(int channel = -1, int angle = 0, int distance = 0) const;
+	/// Packs a distance (0 near .. 255 far) into a stereo angle, for callers that pass only an
+	/// angle (Map::getSoundAngle with the first-person view as the listener); play() unpacks it.
+	static int packDistance(int angle, int distance);
+	/// Packed angles carry the distance in multiples of this (plain angles stay below it).
+	static constexpr int DistanceStep = 1000;
 	/// Stops all sounds.
 	static void stop();
 	/// Plays the sound repeatedly.

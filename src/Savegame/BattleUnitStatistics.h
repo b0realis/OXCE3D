@@ -292,7 +292,7 @@ struct BattleUnitKills
 		}
 	}
 
-	BattleUnitKills(const YAML::YamlNodeReader& reader) { load(reader); }
+	BattleUnitKills(const YAML::YamlNodeReader& reader) : BattleUnitKills() { load(reader); }
 	BattleUnitKills(): faction(FACTION_HOSTILE), status(STATUS_IGNORE_ME), mission(0), turn(0), id(0), side(SIDE_FRONT), bodypart(BODYPART_HEAD) { }
 	~BattleUnitKills() { }
 };

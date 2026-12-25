@@ -31,6 +31,7 @@
 #include "../Mod/RuleItem.h"
 #include "../Mod/Armor.h"
 #include "../Engine/RNG.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -207,6 +208,11 @@ void ExplosionBState::init()
 		if (_power > 0)
 		{
 			_parent->getSave()->getTileEngine()->explode(_attack, _center, _power, _damageType, _radius, range);
+			FirstPerson::charBodiesInFire(_parent->getSave()); // (OpenXcom3D: setting "Gore", bodies lying where the blast set fire, GitHub issue #322)
+			if (_settledInPlace)
+			{
+				return; // (OpenXcom3D: a link of a chain settled at once under the blast that set it off: its damage only, see settleChain)
+			}
 
 			int powerForAnimation = _power;
 			if (itemRule && itemRule->getPowerForAnimation() > 0)
@@ -241,6 +247,7 @@ void ExplosionBState::init()
 				Explosion *explosion = new Explosion(p, frame, frameDelay, true, false, frameCount);
 				// add the explosion on the map
 				_parent->getMap()->getExplosions()->push_back(explosion);
+				FirstPerson::blastPlaced(_parent->getSave()->getBattleState(), explosion, _attack.type == BA_SELF_DESTRUCT ? _attack.attacker : nullptr, _center); // (OpenXcom3D: setting "Obliteration", a burst unit's own blast shown where it burst)
 				if (i > 0 && i % counter == 0)
 				{
 					frameDelay++;
@@ -256,9 +263,16 @@ void ExplosionBState::init()
 				explosionSpeed = 1; // maximum animation speed for long chain terrain explosions
 			}
 			_parent->setStateInterval(std::max(1, explosionSpeed));
+			// (OpenXcom3D: setting "Instant chain explosions": the explosives this blast set off go up at
+			// once, the whole chain as one event under it, the 3D view showing them ripple out from it;
+			// it sounds as the chain's big boom, see settleChain)
+			if (FirstPerson::instantChains(_parent->getSave()->getBattleState()) && settleChain() && sound == Mod::SMALL_EXPLOSION)
+			{
+				sound = Mod::LARGE_EXPLOSION;
+			}
 			// explosion sound
 			_parent->playSound(sound);
-			if (_parent->getMap()->getFollowProjectile() || _explosionCounter > 0)
+			if (_parent->getMap()->getFollowProjectile() || (_explosionCounter > 0 && !_parent->getMap()->projectileCamera().steady()))
 			{
 				_parent->getMap()->getCamera()->centerOnPosition(_center.toTile(), false);
 			}
@@ -273,7 +287,12 @@ void ExplosionBState::init()
 	{
 		_parent->getSave()->getTileEngine()->hit(_attack, _center, _power, _damageType, range, _terrainMeleeTilePart);
 
-		_parent->setStateInterval(std::max(1, ((BattlescapeState::DEFAULT_ANIM_SPEED/2) - (10 * itemRule->getExplosionSpeed()))));
+		int interval = std::max(1, ((BattlescapeState::DEFAULT_ANIM_SPEED/2) - (10 * itemRule->getExplosionSpeed())));
+		if (FirstPerson::fastShots(_parent->getSave()->getBattleState(), _attack.attacker))
+		{
+			interval = std::max(1, interval / 4); // FPS-style shooting (first-person view): the next round doesn't wait
+		}
+		_parent->setStateInterval(interval);
 		int anim = -1;
 		int animFrames = -1;
 		int sound = -1;
@@ -349,6 +368,7 @@ void ExplosionBState::init()
 		if (anim != -1)
 		{
 			Explosion *explosion = new Explosion(_center, anim, 0, false, (_hit || _psi), animFrames); // Don't burn the tile
+			explosion->setMiss(miss && (_hit || _psi)); // (OpenXcom3D: a blow or psi attack that missed: no sparks in 3D)
 			_parent->getMap()->getExplosions()->push_back(explosion);
 		}
 		if (_parent->getMap()->getFollowProjectile())
@@ -469,6 +489,10 @@ void ExplosionBState::explode()
 		_parent->getSave()->removeItem(_attack.damage_item);
 	}
 
+	if (_settledInPlace)
+	{
+		return; // (OpenXcom3D: a link settled in place is on no state list; settleChain goes on with the chain)
+	}
 	_parent->popState();
 
 	// check for terrain explosions
@@ -491,6 +515,39 @@ void ExplosionBState::explode()
 	{
 		_parent->spawnNewItem(_attack, _before.toTile());
 	}
+}
+
+/**
+ * Sets off at once the chain of explosives this blast set off (OpenXcom3D add-on, setting "Instant
+ * chain explosions", in 3D; GitHub issues #61 and #105): one after the other in the order the game
+ * would set them off, each a terrain explosion as the game's own (its power, damage type and
+ * reach from the tile), dealing its blast's damage and counting its dead as its explode() would,
+ * but without its animation, sound or state: the whole chain is one event, under this blast. The
+ * dead go down after this blast (their deaths queued behind it), and the 3D view shows the
+ * explosives' fireballs rippling out from it (see FirstPerson::chainLink). A blast that set none
+ * off plays as ever.
+ * @return Whether any explosive went up.
+ */
+bool ExplosionBState::settleChain()
+{
+	SavedBattleGame *save = _parent->getSave();
+	int links = 0;
+	// (at most a thousand, as a guard)
+	for (Tile *t = save->getTileEngine()->checkForTerrainExplosions(); t && links < 1000; t = save->getTileEngine()->checkForTerrainExplosions(), ++links)
+	{
+		Position p = t->getPosition().toVoxel();
+		p += Position(8,8,0);
+		FirstPerson::chainLink(save, p, t->getExplosive(), links == 0); // (noted for the 3D view's ripple before its blast changes the map)
+		ExplosionBState link(_parent, p, BattleActionAttack{ BA_NONE, _attack.attacker, }, t, false, 0, _explosionCounter + 1);
+		link._settledInPlace = true;
+		link.init();
+		link.explode();
+	}
+	if (links > 0)
+	{
+		FirstPerson::chainSettled(save);
+	}
+	return links > 0;
 }
 
 }

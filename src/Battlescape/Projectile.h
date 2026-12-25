@@ -59,6 +59,7 @@ private:
 	int _bulletSprite;
 	bool _reversed;
 	int _vaporColor, _vaporDensity, _vaporProbability;
+	bool _pelletSpread = false; // (OpenXcom3D) a pellet of an FPS-style shot: spread as the game spreads pellets
 	void applyAccuracy(Position origin, Position *target, double accuracy, bool keepRange, bool extendLine);
 public:
 	/// Creates a new Projectile.
@@ -74,12 +75,21 @@ public:
 	bool move();
 	/// Gets the current position in voxel space.
 	Position getPosition(int offset = 0) const;
+	/// Gets a position counted from the end of its path, in voxel space (where getPosition would be at the end).
+	Position getEndPosition(int offset = 0) const { return getPositionFromEnd(_trajectory, offset); }
 	/// Gets the two last position in voxel space.
 	LastPositions getLastPositions(int offset = 0) const { return LastPositions(getPosition(offset), getPosition(offset + ItemDropVoxelOffset)); }
 	/// Gets a particle from the particle array.
 	int getParticle(int i) const;
 	/// Gets the item.
 	BattleItem *getItem() const;
+	/// Gets the ammo it was fired with (still known when the clip is empty now).
+	const BattleItem *getAmmo() const { return _ammo; }
+	/// Gets the weapon it was fired from (the first-person view sizes the shot by it).
+	const BattleItem *getWeapon() const { return _action.weapon; }
+	/// A shotgun's pellet of an FPS-style shot (first-person view): its line is spread as the game
+	/// spreads pellets, round the line the view gave the round (which isn't spread again).
+	void spreadAsPellet() { _pelletSpread = true; }
 	/// Skips the bullet flight.
 	void skipTrajectory();
 	/// Gets the Position of origin for the projectile.

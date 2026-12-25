@@ -32,6 +32,7 @@ private:
 	Position _position;
 	int _currentFrame, _startFrame, _frameDelay;
 	bool _big, _hit;
+	bool _miss = false; // (OpenXcom3D: a blow or psi attack that missed, see setMiss)
 	int _frames;
 public:
 	static const int HIT_FRAMES;
@@ -47,10 +48,16 @@ public:
 	Position getPosition() const;
 	/// Gets the current frame.
 	int getCurrentFrame() const;
+	/// Gets the last frame of the animation (OpenXcom3D add-on: its 3D view dissolves each frame into the next, never past the last).
+	int getLastFrame() const;
 	/// Checks if this is a real explosion.
 	bool isBig() const;
 	/// Checks if this is a melee or psi hit.
 	bool isHit() const;
+	/// Marks the animation of a blow or psi attack that missed (OpenXcom3D add-on: its 3D view throws no sparks for it).
+	void setMiss(bool miss) { _miss = miss; }
+	/// Checks if this is the animation of a blow or psi attack that missed (see setMiss).
+	bool isMiss() const { return _miss; }
 };
 
 }

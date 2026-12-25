@@ -23,10 +23,12 @@
 #include "Engine/Exception.h"
 #include "Engine/Logger.h"
 #include "Engine/CrossPlatform.h"
+#include "FirstPerson/SessionLog.h"
 #include "Engine/Game.h"
 #include "Engine/Options.h"
 #include "Engine/FileMap.h"
 #include "Menu/StartState.h"
+#include "FirstPerson/FirstPersonApi.h"
 
 /** @mainpage
  * @author OpenXcom Developers
@@ -121,6 +123,9 @@ int main(int argc, char *argv[])
 		return EXIT_SUCCESS;
 	std::ostringstream title;
 	title << "OpenXcom " << OPENXCOM_VERSION_SHORT << OPENXCOM_VERSION_GIT;
+#ifndef OXCE_NO_FIRSTPERSON
+	title << " - OpenXcom3D"; // the first-person add-on build
+#endif
 	Options::baseXResolution = Options::displayWidth;
 	Options::baseYResolution = Options::displayHeight;
 
@@ -140,6 +145,8 @@ int main(int argc, char *argv[])
 		CrossPlatform::startUpdateProcess();
 	}
 
+	FirstPerson::closeGpu(); // OpenXcom3D: the 3D view's renderer closed while the graphics card's driver is whole
+	SessionLog::finish(CrossPlatform::getLogFileName());
 	return EXIT_SUCCESS;
 }
 

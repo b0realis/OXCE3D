@@ -29,7 +29,7 @@
 #include "../Interface/Window.h"
 #include "../Interface/Text.h"
 #include "../Interface/TextEdit.h"
-#include "../Interface/TextList.h"
+#include "../FirstPerson/SoldierArmorList.h"
 #include "../Menu/ErrorMessageState.h"
 #include "../Mod/Armor.h"
 #include "../Mod/RuleInterface.h"
@@ -69,7 +69,10 @@ SoldierArmorState::SoldierArmorState(Base *base, size_t soldier, SoldierArmorOri
 	_txtTitle = new Text(182, 16, 69, 28);
 	_txtType = new Text(90, 9, 80, 52);
 	_txtQuantity = new Text(70, 9, 190, 52);
-	_lstArmor = new TextList(160, 80, 73, 68);
+	Soldier *s = _base->getSoldiers()->at(_soldier);
+	const Mod *mod = _game->getMod();
+	const bool badges = mod->getFirstPerson().isEnabled();
+	_lstArmor = new SoldierArmorList(badges ? 163 : 160, 80, badges ? 70 : 73, badges ? 64 : 68);
 	_sortName = new ArrowButton(ARROW_NONE, 11, 8, 80, 52);
 
 	// Set palette
@@ -90,6 +93,13 @@ SoldierArmorState::SoldierArmorState(Base *base, size_t soldier, SoldierArmorOri
 	add(_txtQuantity, "text", "soldierArmor");
 	add(_lstArmor, "list", "soldierArmor");
 	add(_sortName, "text", "soldierArmor");
+	if (badges)
+	{
+		Text *hint = new Text(178, 9, 71, 146);
+		add(hint, "text", "soldierArmor");
+		hint->setAlign(ALIGN_CENTER);
+		_lstArmor->enableBadges(hint, mod, _game->getLanguage(), s->getRules()->getType());
+	}
 
 	centerAllSurfaces();
 
@@ -100,7 +110,6 @@ SoldierArmorState::SoldierArmorState(Base *base, size_t soldier, SoldierArmorOri
 	_btnCancel->onMouseClick((ActionHandler)&SoldierArmorState::btnCancelClick);
 	_btnCancel->onKeyboardPress((ActionHandler)&SoldierArmorState::btnCancelClick, Options::keyCancel);
 
-	Soldier *s = _base->getSoldiers()->at(_soldier);
 	_txtTitle->setAlign(ALIGN_CENTER);
 	_txtTitle->setText(tr("STR_SELECT_ARMOR_FOR_SOLDIER").arg(s->getName()));
 
@@ -108,10 +117,10 @@ SoldierArmorState::SoldierArmorState(Base *base, size_t soldier, SoldierArmorOri
 
 	_txtQuantity->setText(tr("STR_QUANTITY_UC"));
 
-	_lstArmor->setColumns(2, 132, 21);
+	_lstArmor->setColumns(2, badges ? 125 : 132, 21);
 	_lstArmor->setSelectable(true);
 	_lstArmor->setBackground(_window);
-	_lstArmor->setMargin(8);
+	_lstArmor->setMargin(badges ? 18 : 8);
 
 	_sortName->setX(_sortName->getX() + _txtType->getTextWidth() + 4);
 	_sortName->onMouseClick((ActionHandler)&SoldierArmorState::sortNameClick);
@@ -224,7 +233,7 @@ void SoldierArmorState::updateList()
 	std::string searchString = _btnQuickSearch->getText();
 	Unicode::upperCase(searchString);
 
-	_lstArmor->clearList();
+	_lstArmor->clearArmors();
 	_indices.clear();
 
 	int index = -1;
@@ -243,7 +252,7 @@ void SoldierArmorState::updateList()
 			}
 		}
 
-		_lstArmor->addRow(2, armorItem.name.c_str(), armorItem.quantity.c_str());
+		_lstArmor->addArmor(armorItem.type, armorItem.name, armorItem.quantity);
 		_indices.push_back(index);
 	}
 }

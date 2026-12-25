@@ -1,0 +1,1044 @@
+# Switches on the engine's first-person mode (src/FirstPerson) and styles its interface.
+firstPerson:
+  # X-Piratez overrides.
+  piratez:
+    turretSprites:
+      - { sheet: RECONDRONE.PCK, size: 1, body: 122, hover: [122, 123, 124, 125] }
+      - { sheet: PILLBOX.PCK, size: 2, body: 156 }
+    # UAC Vaults. Both orientations of the extractor fan.
+    ventFans:
+      - { dataSet: UAC_DECOR_V, records: [65, 66] }
+    units:
+      # Academy Explorer (#393). The blue on the corpse is part of the uniform.
+      - { names: [SECTOID_ARMOR_P9], blood: { color: [208, 32, 24] } }
+      - names: [DOOM_ARMOR_1, DOOM_ARMOR_2, DOOM_ARMOR_3, DOOM_ARMOR_4, DOOM_ARMOR_6, DOOM_ARMOR_8, DOOM_ARMOR_9]
+        blood: { color: [208, 32, 24], bleeds: true }
+      - { names: [DOOM_ARMOR_5], blood: { color: [104, 188, 64], bleeds: true } }
+      - { names: [DOOM_ARMOR_7], blood: { color: [56, 112, 232], bleeds: true } }
+      # The Imp's feet overlap in profile. Fit each shin from its own knee.
+      - { names: [DOOM_ARMOR_4], sculpt: stride }
+  twots:
+    turretSprites:
+      # The World of (Terrifying) Silence. Four wheel phases, five independent mounts.
+      - { sheet: TURTLE.PCK, size: 2, body: 94, walk: [94, 95, 96, 97], mounts: [98, 99, 100, 101, 102] }
+      # DRONE.PCK is a different machine in The X-Com Files and Final Mod Pack.
+      - { sheet: DRONE.PCK, size: 1, body: 134, hover: [134, 135, 136, 137] }
+      - { sheet: S_DRONE.PCK, size: 1, body: 138, hover: [138, 139, 140, 141] }
+      - { sheet: A_DRONE.PCK, size: 1, body: 142, hover: [142, 143, 144, 145] }
+      - { sheet: DRONE2.PCK, size: 1, body: 146, hover: [146, 147, 148, 149, 150, 151, 152, 153] }
+    items:
+      # TWoTS uses custom damage slot 10 for these beams. STR_LASER is a melee tool.
+      - types: [STR_LASER_CARBINE, STR_LASER_PISTOL, STR_LASER_RIFLE, STR_LASER_SMG]
+        laserDamageType: 10
+  enabled: true
+  # Eye-level sprites only. Each row has eight 64x32 frames in OXCE direction
+  # order (3 faces the viewer). Index zero is transparent. The strip spans
+  # rows 16..47 of the 64x64 sprite buffer. Local anchors are (32,24) for
+  # 1x1 units and (32,32) for 2x2 units. Hull and mount use the same origin.
+  # The hover cycle follows battle time, walk follows the movement phase.
+  # Mounts are indexed by turret type. -1 or an unknown type keeps the mod art.
+  turretAtlas: Resources/OpenXcom3D/Turrets.png
+  turretSprites:
+    - { sheet: XTR_5.PCK, size: 2, body: 0 }
+    - { sheet: ATURRET_SMALL.PCK, size: 1, body: 1 }
+    - { sheet: ATURRET_BIG.PCK, size: 2, body: 2 }
+    - { sheet: SHUTTLE_ATURRET.PCK, size: 2, body: 3 }
+    - { sheet: XTURRET.PCK, size: 2, body: 4 }
+    - { sheet: TURRET_MINIGUN.PCK, size: 1, body: 5 }
+    - { sheet: TEC_TURRET.PCK, size: 2, body: 6 }
+    - { sheet: TRUCK_TURRET.PCK, size: 2, body: 7 }
+    - { sheet: TRUCK_TURRET_RED.PCK, size: 2, body: 8 }
+    - { sheet: TIGER_TURRET_PIR.PCK, size: 2, body: 9 }
+    - { sheet: TIGER_TURRET.PCK, size: 2, body: 10 }
+    - { sheet: TURRET_ALLOY.PCK, size: 1, body: 11 }
+    - { sheet: MAR_8.PCK, size: 1, body: 12 }
+    - { sheet: TANKS.PCK, size: 2, body: 13, hover: [14, 63, 64, 65], mounts: [15, 16, 17, 18, 19] }
+    - { sheet: TANK01.PCK, size: 2, body: 20, hover: [21, 66, 67, 68], walk: [20, 69, 70, 71], mounts: [22, 23, 24, 25, 26] }
+    - { sheet: XCARS_NAZ.PCK, size: 2, body: 27, mounts: [-1, -1, -1, -1, -1, 56] }
+    - { sheet: ACAR_BD.PCK, size: 2, body: 28, mounts: [57] }
+    - { sheet: XCARS11.PCK, size: 2, body: 29, mounts: [32, 33, 34, 35, 36, 37, 38, -1, 39, 40, 41, 42, 43] }
+    - { sheet: XCYBS.PCK, size: 2, body: 30, hover: [30, 72, 73, 74], mounts: [-1, 44, 45, -1, -1, -1, -1, -1, -1, -1, -1, -1, 46] }
+    - { sheet: XHOVERTANK.PCK, size: 2, body: 31, hover: [31, 75, 76, 77], mounts: [-1, -1, -1, -1, -1, -1, -1, -1, -1, 47, 48, 49, 50] }
+    - { sheet: XTANKS.PCK, size: 2, body: 51, hover: [53, 78, 79, 80], mounts: [54] }
+    - { sheet: XTANKS_BLACK.PCK, size: 2, body: 52, mounts: [55] }
+    - { sheet: MSDF_TANK.PCK, size: 2, body: 58 }
+    - { sheet: PIR_TANK.PCK, size: 2, body: 59 }
+    - { sheet: PIR_TANK_L.PCK, size: 2, body: 60 }
+    - { sheet: RSSTANKS.PCK, size: 2, body: 61, mounts: [62] }
+    # Fixed cupolas share the hull frame. Only the Stormcloud below turns separately.
+    - { sheet: XTR_6.PCK, size: 2, body: 81 }
+    - { sheet: ARMY_ARMORED_CAR.PCK, size: 2, body: 82 }
+    - { sheet: ARMORED_CAR.PCK, size: 2, body: 83 }
+    - { sheet: MAGMA_MINITANK.PCK, size: 2, body: 84 }
+    - { sheet: AQUAPLASTIC_TANKS.PCK, size: 2, body: 85, walk: [85, 86, 87, 88] }
+    - { sheet: BLACK_LOTUS_TANKS.PCK, size: 2, body: 89, walk: [89, 90, 91, 92], mounts: [93] }
+    # Discs. The sheet called ORANGE actually has a blue hull and orange sparks.
+    - { sheet: CYBER.PCK, size: 2, body: 103, hover: [103, 104, 105, 106] }
+    - { sheet: XCOM_CYBERDISC.PCK, size: 2, body: 107, hover: [107, 108, 109, 110] }
+    - { sheet: XCOM_CYBERDISC_ORANGE.PCK, size: 2, body: 111, hover: [111, 112, 113, 114] }
+    - { sheet: OBLITERATOR.PCK, size: 2, body: 115, hover: [115, 116, 117, 118] }
+    # The X-Com Files. The UAC gun shares all eight views with XTURRET.
+    - { sheet: UAC_TURRET.PCK, size: 2, body: 4 }
+    - { sheet: ALIEN_LASER_TURRET.PCK, size: 2, body: 119 }
+    - { sheet: ALIEN_CYBERWATCH_TURRET.PCK, size: 1, body: 120 }
+    - { sheet: REPTOID_DRAGONFIRE_TURRET.PCK, size: 2, body: 121 }
+    - { sheet: SEEKER_DRONE.PCK, size: 1, body: 122, hover: [122, 123, 124, 125] }
+    - { sheet: XCOM_LARGE_FLYING_DRONE.PCK, size: 2, body: 126, hover: [126, 127, 128, 129] }
+    - { sheet: LARGE_DRONE.PCK, size: 2, body: 130, hover: [130, 131, 132, 133] }
+    # The X-Com Files and Final Mod Pack. Slots 5–7 are propulsion frames.
+    # 8 minigun, 9/10 gauss, 11 rockets, 12/13 flamer, 14/15 mini-rockets, 16 carrier.
+    - { sheet: NEWTANKS.PCK, size: 2, body: 13, hover: [14, 63, 64, 65], mounts: [15, 16, 17, 18, 19, -1, -1, -1, 163, 164, 164, 16, 165, 165, 166, 166, 167] }
+    - { sheet: MIBTANKS.PCK, size: 2, body: 161, mounts: [-1, -1, 162] }
+    # Area 51.
+    - { sheet: ALLOYTANKS.PCK, size: 2, body: 157, mounts: [158, 159, 160] }
+    - { sheet: MINITNKS.PCK, size: 2, body: 13, mounts: [-1, -1, -1, -1, -1, -1, -1, -1, 163] }
+    # UNEXCOM. These vehicles have their guns drawn into the hull.
+    - { sheet: HTURRET.PCK, size: 1, body: 154 }
+    - { sheet: PTURRET.PCK, size: 1, body: 155 }
+    - { sheet: BMD1.PCK, size: 2, body: 168 }
+    - { sheet: BMP.PCK, size: 2, body: 169 }
+    - { sheet: FERRET.PCK, size: 2, body: 170 }
+    - { sheet: LEGIONNAIRE.PCK, size: 2, body: 171 }
+    - { sheet: LEOPARD.PCK, size: 2, body: 172 }
+    - { sheet: PATTON.PCK, size: 2, body: 173 }
+    - { sheet: SALADIN.PCK, size: 2, body: 174 }
+    - { sheet: SHERIDAN.PCK, size: 2, body: 175 }
+    - { sheet: T54.PCK, size: 2, body: 176 }
+    # 40k and ROSIGMA. The wheels follow the stride, the weapon turns separately.
+    - { sheet: GENEBUG.PCK, size: 2, body: 177, walk: [177, 178, 179, 180], mounts: [181] }
+    - { sheet: GSC_ARMORED_CAR_BS.PCK, size: 2, body: 177, walk: [177, 178, 179, 180], mounts: [181] }
+    - { sheet: TAUROS.PCK, size: 2, body: 182, walk: [182, 183, 184, 185], mounts: [186, 187] }
+  maxViewDistance: 60   # tiles
+  combatMusic: [GMDEFEND, GMDEFBAS] # tense tracks while aliens are in sight (UFO, TFTD)
+  # The original games' windows are openings in the walls' voxel shapes, so the 3D view sees
+  # through them as the game does, and none are listed here. A mod whose terrain draws glass
+  # panes on solid walls can list them: per terrain data set, the window records (record numbers
+  # in its MCD) and the sprite colours that are glass. The 3D view then sees through those voxels
+  # (tinted; bullets still hit them), inside the panes only. For example:
+  #   windows:
+  #     - dataSet: MYTOWN
+  #       records: [12, 13]
+  #       glassColors: [148, 149, 150, 151]
+  # Shapes for terrain parts the game gives no voxels (its shots and sight pass through them),
+  # though the map draws something solid there, mostly something no one can walk into: the 3D
+  # view builds each from boxes of voxels, west, north, bottom, east, south, top (x 0..15 west to
+  # east, y 0..15 north to south, z 0..23 up). A ghost (the default) is coloured from its art and
+  # cut to its outline, and drawn see-through with "Parts without shape" (Lifts or All), at the
+  # "Ghost opacity" setting; "ghost: false" (a floor) is built as if the game had those voxels,
+  # always. Per game (xcom1 UFO, xcom2 TFTD: the two share some data set names), data set and
+  # record numbers in its MCD. `gameVoxels: false`: a record the game does give voxels the art
+  # never shows, set aside for the shape's boxes; without boxes, nothing is built.
+  shapes:
+    # UFO: the shops' metal racks (city terror sites): four legs, two shelves, the goods.
+    - { game: xcom1, dataSet: URBAN, records: [89], boxes: [[13, 14, 0, 14, 15, 21], [0, 14, 0, 1, 15, 21], [14, 0, 0, 15, 1, 21], [0, 0, 0, 1, 1, 21],
+        [0, 0, 8, 15, 15, 8], [0, 0, 16, 15, 15, 16], [1, 1, 17, 14, 14, 23], [1, 1, 9, 14, 14, 12]] }
+    - { game: xcom1, dataSet: URBAN, records: [90], boxes: [[13, 14, 0, 14, 15, 21], [0, 14, 0, 1, 15, 21], [14, 0, 0, 15, 1, 21], [0, 0, 0, 1, 1, 21],
+        [0, 0, 8, 15, 15, 8], [0, 0, 16, 15, 15, 16], [1, 1, 17, 14, 14, 20], [1, 1, 9, 14, 14, 12], [1, 1, 0, 14, 14, 5]] }
+    - { game: xcom1, dataSet: URBAN, records: [91], boxes: [[13, 14, 0, 14, 15, 21], [0, 14, 0, 1, 15, 21], [14, 0, 0, 15, 1, 21], [0, 0, 0, 1, 1, 21],
+        [0, 0, 8, 15, 15, 8], [0, 0, 16, 15, 15, 16], [3, 1, 17, 14, 7, 21], [1, 8, 17, 9, 14, 18], [1, 6, 9, 8, 14, 10], [8, 1, 9, 14, 6, 12]] }
+    # TFTD: the sea round islands, ports and ships (it showed the ground outside the map), the
+    # cargo ship's waterline and T'leth's great lid: floors.
+    - { game: xcom2, dataSet: SEA, records: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], ghost: false, boxes: [[0, 0, 0, 15, 15, 1]] }
+    - { game: xcom2, dataSet: CARGO3, records: [4], ghost: false, boxes: [[0, 0, 0, 15, 15, 1]] }
+    - { game: xcom2, dataSet: CRYPT2, records: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22], ghost: false, boxes: [[0, 0, 0, 15, 15, 1]] }
+    # TFTD: a platform in the liner's hold, the foam along its hull, the sunken plane's door frames, the
+    # box on the Triton's back, a stalk in the alien ships and a clamp in the base's hangar.
+    - { game: xcom2, dataSet: LINERC, records: [17], boxes: [[1, 1, 0, 14, 14, 12]] }
+    - { game: xcom2, dataSet: LINERB, records: [9, 10], boxes: [[0, 0, 0, 15, 15, 6]] }
+    - { game: xcom2, dataSet: PLANE, records: [19], boxes: [[0, 0, 0, 1, 15, 23]] }
+    - { game: xcom2, dataSet: PLANE, records: [22], boxes: [[0, 0, 0, 15, 1, 23]] }
+    - { game: xcom2, dataSet: TRITON, records: [13], boxes: [[0, 0, 0, 15, 15, 15], [5, 4, 16, 6, 5, 23], [2, 5, 16, 3, 6, 22], [6, 2, 16, 7, 3, 19]] }
+    - { game: xcom2, dataSet: GRUNGE3, records: [2], boxes: [[0, 0, 0, 4, 15, 20]] }
+    - { game: xcom2, dataSet: XBASES01, records: [78], boxes: [[12, 0, 0, 15, 3, 23]] }
+    # TFTD: the rising bubbles on the coral seabed, a few drifting dots on the map over a plate of
+    # voxels the game gives them (`gameVoxels: false`, no boxes: nothing built in 3D); built solid,
+    # they floated as black slabs up their columns (a player, GitHub issue #319).
+    - { game: xcom2, dataSet: CORAL, records: [27], gameVoxels: false }
+    # XPiratez and X-Com Files: TFTD's sea, as their SEAURBAN, round their islands, ports and
+    # ships, and the cargo ship's waterline: floors too.
+    - { game: piratez, dataSet: SEAURBAN, records: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], ghost: false, boxes: [[0, 0, 0, 15, 15, 1]] }
+    - { game: x-com-files, dataSet: SEAURBAN, records: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], ghost: false, boxes: [[0, 0, 0, 15, 15, 1]] }
+    - { game: piratez, dataSet: CARGO3, records: [4], ghost: false, boxes: [[0, 0, 0, 15, 15, 1]] }
+    - { game: x-com-files, dataSet: CARGO3, records: [4], ghost: false, boxes: [[0, 0, 0, 15, 15, 1]] }
+  # A picture on a craft part's side painted straight: the art draws it as on a flat panel facing east (south), the
+  # game's voxels under it are slanted and the picture sheared across them (the owner: "The X on the side is skewed!").
+  # The area of the part's art it covers, in its pixels: [left, top, right, bottom]. UFO: the Skyranger's X.
+  decals:
+    - { game: xcom1, dataSet: PLANE, records: [9], side: east, area: [14, 13, 23, 24] }
+    # Final Mod Pack's cinema marquee, its lettering across two north walls (a player, GitHub issue #291: "X WARS" "is
+    # illegible in voxel mode"). `joined: true`: the picture goes on into the next tile's part along the wall, and the strip of
+    # the part's end its art ends in (the map hides it under that part) is left out: no bar where the two halves meet.
+    - { game: xcom1, dataSet: COMBITS, records: [4, 5], side: south, area: [16, 0, 31, 39], joined: true }
+  # Parts a map sets in a tile's object place over its walls (a second wall on a tile that has one): the map draws a tile's
+  # object after its walls, so where its art has a pixel no wall of the tile shows. In 3D such a tile's walls keep only the
+  # voxels the map shows of them: none under the object's art, none past their own art. Per game, data set and record
+  # numbers in its MCD. Final Mod Pack's "WINO" billboard, its two west walls hung on a wooden post (COMMERCE 10, a west
+  # wall) whose top stood through the lettering (a player, GitHub issue #291: "the wooden posts cut off some of the text
+  # compared to normal iso").
+  overWalls:
+    - { game: xcom1, dataSet: COMBITS, records: [2, 3] }
+  # Weather particles (only where the sky is open above), by the battle's environment (its
+  # enviroEffects, as the big mods name them) or else by terrain data set. Rain and snow fall from
+  # clouds that cover the sky.
+  weather:
+    - dataSet: POLAR
+      type: snow
+    - dataSet: JUNGLE
+      type: rain
+    - dataSet: DESERT
+      type: dust
+    - dataSet: MARS
+      type: dust
+    # XPiratez: acid rain, a dust storm
+    - enviroEffects: [STR_ENVIRO_ACID_RAIN]
+      type: rain
+    - enviroEffects: [STR_ENVIRO_DUST_STORM]
+      type: dust
+  # Battles under another sky than the Earth's open air (the sun and the clouds by day, the stars
+  # and the moon by night, overcast in rain and snow), the most particular first: by the mission
+  # (alien deployment) type, or else a terrain the map is built of, or else the battle's
+  # environment (its enviroEffects, which many missions share). Names no loaded mod has are
+  # ignored; a later entry (or a later mod's) overrides.
+  #   space  black, the stars all round, nothing past the map's edge: a ship in deep space
+  #   orbit  the same, the Earth filling the view below: a station in orbit
+  #   moon   black, the stars and the Earth, over the Moon's ground
+  #   mars   a dusty butterscotch sky by day, a smaller sun; the stars by night, no Moon
+  #   sea    under the sea, as TFTD's battles under water, for a sea floor the game keeps dry
+  #   void   a dark violet sky with slow wisps, no sun, moon or stars: other worlds, dreams
+  #   earth  the Earth's own
+  skies:
+    # UFO: Cydonia (its base under rock, as the map shows it)
+    - sky: mars
+      missions: [STR_MARS_CYDONIA_LANDING, STR_MARS_THE_FINAL_ASSAULT]
+    # X-Com Files: its orbital station, outside and in (its STR_SPACE is the Moon's too), and the
+    # insides of its Moon bases (under rock where the map shows it, else the Moon's sky)
+    - sky: orbit
+      missions: [STR_USTATION, STR_USTATION_INSIDE]
+      terrains: [USTATIONSIDE]
+    - sky: moon
+      missions: [STR_MOON_ALIEN_COLONY_SUBURBS, STR_MOON_ALIEN_COLONY_MAIN, STR_MOON_ALIEN_COLONY_CORE, STR_MOON_UAC_BASE_EXPLORATION, STR_UAC_MOON_BASE_DIMENSIONAL_PORTAL, STR_MIB_LUNAR_BASE_ASSAULT_UNDERGROUND]
+    # XPiratez: Mars (Cydonia, Labyrinthus Noctis), the Moon (Moonberia), the orbital stations,
+    # the space freighter, the sea floor, the Shadowlands (the Diablo catacombs, the City of the
+    # Dead, the Nightosphere, the Styx, the VR simulations); X-Com Files: Cydonia, the Moon (its
+    # STR_SPACE), the sea floor (a battle it keeps dry), the dreamscape, beyond the Doom portal; the 40k mod: its
+    # ships in deep space
+    - sky: mars
+      enviroEffects: [STR_ENVIRO_MARS, STR_ENVIRO_CYDONIA, STR_ENVIRO_CYDONIA_SURFACE, STR_ENVIRO_CYDONIA_2, STR_ENVIRO_CYDONIA_3, STR_ENVIRO_LABYRINTHUS_NOCTIS, STR_CYDONIA]
+    - sky: moon
+      enviroEffects: [STR_ENVIRO_MOON, STR_SPACE]
+    - sky: orbit
+      enviroEffects: [STR_ENVIRO_SPACE]
+    - sky: space
+      enviroEffects: [STR_ENVIRO_SPACE_FREIGHTER, STR_DEEPSPACE_ENVIRO]
+    - sky: sea
+      enviroEffects: [STR_ENVIRO_SEA, STR_UNDERWATER_GEAR, STR_UNDERWATER_GEAR_HARD, STR_UNDERWATER_GEAR_SEVERE, STR_UNDERWATER_GEAR_EXTREME]
+    - sky: void
+      enviroEffects: [STR_ENVIRO_SHADOWLANDS_1, STR_ENVIRO_SHADOWLANDS_2, STR_ENVIRO_SHADOWLANDS_ARMORSTRIPPER, STR_ENVIRO_GNOMES_SHADOWTRAP, STR_DREAMSCAPE, STR_DOOM]
+  # Terrain data sets whose floors are water: where the water reaches the map's edge, the sea goes
+  # on beyond it (beyond the rest of the edge, the map's commonest floor). A data set's name for
+  # all its floors, or its name and records for some. TFTD: the sea round islands, ports and
+  # ships, and the sea round the liner and the cargo ship among their parts (it was their black
+  # ground past the edge); XPiratez and X-Com Files: the same sea, their SEAURBAN, and the
+  # cargo ship's.
+  water: [SEA, SEAURBAN, { dataSet: LINERB, records: [1] }, { dataSet: CARGO3, records: [4] }]
+  # Still water: a pond, a swamp, a paddy, a puddle, the shallows of a beach. Terrain data sets on whose floors the
+  # pixels of some of the palette's colour groups (0 to 15: a colour's number over 16) are water: there the floor
+  # mirrors (setting "Reflections", the GPU renderer) and keeps its own colours, green in a waste's swamp. Unlike the
+  # sea's above, such a floor stays as its art has it, bank, reeds and lilies beside the water, and nothing of it goes
+  # on beyond the map's edge. A floor counts where 15 in 100 of its art's pixels or more are of those groups. With
+  # `records: [...]`, only those records of the set. A list replaces the earlier one.
+  # XPiratez and The X-Com Files: the swamps (blue; green in the wastes), the beach, the rice farm's paddies, the
+  # mountain's puddles, the nuclear waste's pools.
+  # Filler: terrain data sets whose art paints a colour of no meaning where the map never shows it, covered by the tiles
+  # beside it (XPiratez's craft noses: the end of the hull a pink, palette colour 195, 496 pixels in each colour of
+  # them; the purple craft's pinks are its paint and stay): in 3D those voxels take the nearest of the part's own
+  # colours (a player, GitHub issue #259: "pink for no texture??? should pull from common colors on craft").
+  # `{ dataSet, colors: [palette indexes] }`
+  filler:
+    - { dataSet: C_EXT_NOSE, colors: [195] }
+    - { dataSet: C_EXT_NOSE_BUMPER, colors: [195] }
+    - { dataSet: C_EXT_NOSE_BUMPER_RED, colors: [195] }
+    - { dataSet: C_EXT_NOSE_BUMPLESS, colors: [195] }
+    - { dataSet: C_EXT_NOSE_BUMPLESS_GOLD, colors: [195] }
+    - { dataSet: C_EXT_NOSE_BUMPLESS_RED, colors: [195] }
+    - { dataSet: C_EXT_NOSE_DBLUE, colors: [195] }
+    - { dataSet: C_EXT_NOSE_RED, colors: [195] }
+    - { dataSet: C_EXT_NOSE_SIDE, colors: [195] }
+    - { dataSet: C_EXT_NOSE_SIDE_GOLD, colors: [195] }
+    - { dataSet: C_EXT_NOSE_SIDE_RED, colors: [195] }
+    - { dataSet: C_EXT_NOSE_SIDE_SILVER, colors: [195] }
+    - { dataSet: C_EXT_NOSE_SILVER, colors: [195] }
+    - { dataSet: C_EXT_NOSE_SILVERGREEN, colors: [195] }
+  stillWater:
+    - { dataSet: FORESTSWAMP, groups: [8] }
+    - { dataSet: FORESTSWAMP_SNOW, groups: [8] }
+    - { dataSet: FORESTSWAMP_WASTE, groups: [3] }
+    - { dataSet: TUNDRASWAMP, groups: [8] }
+    - { dataSet: BEACH, groups: [8] }
+    - { dataSet: IDT_FARM_WATER, groups: [7] }
+    - { dataSet: MOUNTMUD, groups: [7] }
+    - { dataSet: NUKE_WATER_2, groups: [3] }
+    # the same water under other names (tools/testing/still_water_scan.py: floors whose picture is, pixel for pixel, a
+    # floor's above): the polar ice's open water (X-COM's own POLAR, which the big mods carry too; the snow swamp's and
+    # the beach's water are its pictures), XPiratez's lava swamp, the sea's own bits
+    - { dataSet: POLAR, groups: [8], records: [61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80] }
+    - { dataSet: LAVA_SWAMP, groups: [8] }
+    - { dataSet: SEABITS, groups: [8] }
+    # XPiratez's swimming pool (four floors of its city decor: lit water in a tiled basin), and the same four pictures
+    # in other sets of XPiratez's and The X-Com Files' (the scan above)
+    - { dataSet: COMDECOR, groups: [8, 13], records: [61, 62, 63, 64] }
+    - { dataSet: ARENA, groups: [8, 13], records: [1, 2, 3, 4] }
+    - { dataSet: DECORLUX, groups: [8, 13], records: [54, 59, 65, 67] }
+    - { dataSet: MADDECOR, groups: [8, 13], records: [54, 59, 65, 67] }
+    - { dataSet: XB3BITZ3, groups: [8, 13], records: [10, 11, 12, 13] }
+    - { dataSet: HAVIRABASE, groups: [8, 13], records: [0, 1, 2, 3] }
+  # Liquid screens (setting "Liquid screens"): wall records whose screen, the pixels their animation changes and the still
+  # pixels of those colours joined to them inside the frame, is still water standing on end: it ripples and mirrors the
+  # room (with "Reflections").
+  # `{ dataSet, records: [...] }`. A list replaces the earlier one.
+  # The alien entertainment panels, yellow and blue (X-COM's alien base, and the same panels in XPiratez's and The
+  # X-Com Files' sets: a scan of every wall shaped like them whose whole screen animates).
+  liquidScreens:
+    - { dataSet: U_PODS, records: [3, 4, 7, 8] }
+    - { dataSet: U_PODS_G, records: [3, 4, 7, 8] }
+    - { dataSet: U_PODS_B, records: [3, 4, 7, 8] }
+    - { dataSet: U_PODSCHURCH, records: [3, 4, 7, 8] }
+    - { dataSet: U_PODSGOLD, records: [3, 4, 7, 8] }
+    - { dataSet: CHTONITE_PODS, records: [3, 4, 7, 8] }
+    - { dataSet: MIB_PODS, records: [3, 4, 7, 8] }
+    - { dataSet: REP_PODS, records: [3, 4, 7, 8] }
+    - { dataSet: MARSEC_PODS, records: [3, 4, 7, 8] }
+    - { dataSet: SGR_HABITATION, records: [0, 1, 3, 4] }
+    - { dataSet: SGR_INT01, records: [3, 4, 11, 12] }
+    - { dataSet: SGR_ELECTRONICS, records: [17, 18, 20, 21] }
+    - { dataSet: UFOAA_INT, records: [25, 26, 34, 35] }
+    - { dataSet: SGR_TRAIN, records: [51] }
+    - { dataSet: SGR_TRAIN2, records: [51] }
+  # Glass screens: wall records whose screen, found as a liquid screen's is, is behind glass: it mirrors the room flat,
+  # as a window pane does (with "Reflections"), and the show stands still. `{ dataSet, records: [...] }`. A list
+  # replaces the earlier one.
+  # The UFOs' green navigation screens, in the panels' frame (a player, GitHub issue #300: "Found case of NOT liquid
+  # screens"; and #301: "reflective like glass, but NOT trippy"): X-COM's, and the same screens in Final Mod Pack's and
+  # The X-Com Files' sets (a scan of every wall shaped like the panels whose show, its blinking glyphs and the still
+  # green round them, is 150 pixels or more).
+  glassScreens:
+    - { dataSet: U_WALL02, records: [31, 32] }
+    - { dataSet: U_WALL02GOLD, records: [31, 32] }
+    - { dataSet: U_WALL02_STATION, records: [31, 32] }
+    - { dataSet: U_WALL_G, records: [31, 32] }
+    - { dataSet: C_WALL02, records: [31, 32] }
+    - { dataSet: CRAFTBIT, records: [31, 32] }
+    - { dataSet: CRAFTBIT_GREY, records: [31, 32] }
+    - { dataSet: CRAFTBIT_ALLOY, records: [31, 32] }
+    - { dataSet: CHTONITE_WALL02, records: [31, 32] }
+    - { dataSet: CHTONITE_INT, records: [2, 3, 12, 14] }
+    - { dataSet: MIB_WALL02, records: [31, 32] }
+    - { dataSet: U_EMBASSY_FINNIK, records: [31, 32] }
+    - { dataSet: UFOL83, records: [17, 19] }
+    - { dataSet: UFOL83DIO_B, records: [17, 19] }
+    - { dataSet: MIB_L83, records: [17, 19] }
+  # Tile parts that are a thing in motion round its own upright axis: from the height `from` (voxels) up, each
+  # frame's shape is turned from that frame's art, as on a lathe, where the game has one shape for all the frames.
+  # A list replaces the earlier one.
+  # TFTD's pedestal (the alien colony's and T'leth's: a drum, a collar and a rod rising and sinking over a slab),
+  # and the same one in XPiratez's and The X-Com Files' sets.
+  turned:
+    - { dataSet: ORGANIC2, records: [3], from: 4 }
+    - { dataSet: ENTRY, records: [3], from: 4 }
+    - { dataSet: SEAORGANIC2, records: [3], from: 4 }
+    - { dataSet: SEAORGANIC2XPZ, records: [3], from: 4 }
+    - { dataSet: USOENTRY, records: [3], from: 4 }
+    - { dataSet: LAM_WALL02, records: [45], from: 4 }
+    - { dataSet: DAGON_WALL02, records: [45], from: 4 }
+  # Palms: a palm whose crown the map draws on three tiles of the level over its trunk, its middle over the trunk and its
+  # fronds on the tiles south and east of it, records of one terrain data set: in 3D the crown is turned to all four sides
+  # of the trunk (the fronds on the tiles north and west too, where those have no object) and each frond joined to it.
+  # `{ dataSet, crown, south, east }`. A list replaces the earlier one.
+  # The commercial district's and the crib's palms (XPiratez's sets, which The X-Com Files and Final Mod Pack carry too).
+  palms:
+    - { dataSet: COMDECOR, crown: 13, south: 11, east: 12 }
+    - { dataSet: CRIBDECOR, crown: 14, south: 12, east: 13 }
+    # Terror from the Deep's island palms (a player, GitHub issue #303: "palms on island attack still use the halfway done
+    # palms method, where only 1 side was modeled, and not connected")
+    - { dataSet: ISLAND2, crown: 47, south: 45, east: 46 }
+  # The helmet cameras' bad signal, by mission (alien deployment) type: 1 a glitch now and then
+  # (any mission not listed), 2 a lot (the aliens' own ground, where their machinery jams the
+  # feed), 0 none. A later entry (or a later mod's) overrides.
+  # Underground maps: the 3D view finds a map's surface from its outer ring of tiles by itself
+  # (levels whose ring is rock are underground: rock beyond the edges below the surface, and a
+  # map underground all the way up, like a base or an alien colony's inside, gets rock over it
+  # instead of the sky or the water). A mission it gets wrong can be listed here as underground
+  # all the way up. Never list a map that starts on the surface and goes on underground, nor a
+  # name two games share for different maps (TFTD's seabed colony is STR_ALIEN_BASE_ASSAULT,
+  # like UFO's alien base).
+  # XPiratez: the Thule base, "the sprawling complex under the surface of the Moon", its top open
+  # on the map; the Old Earth metro's "underground subways" and the sewers (a gnome's
+  # "underground arms workshop", the smugglers' safehouse), roofed only with rock the art leaves
+  # invisible; the ninja bases' "bowels"; in the Shadowlands, the sewers "deep below the urban
+  # surface of Paradiso" (the Fountain of Youth too), the Rabbit Crypt, the Realm of Fear's
+  # "unending dungeons" and "long hallways". X-Com Files: the hideouts "deep in the city sewers"
+  # (the Cyberweb lairs, the smugglers' refuge) and the ooze's nest "in the sewers".
+  undergroundMissions: [STR_LOC_THULEBASE, STR_LOC_OLD_EARTH_METRO, STR_LOC_OLD_EARTH_METRO_IRRADIATED, STR_LOC_OLD_EARTH_METRO_PSYCHEDELIC,
+    STR_LOC_OLD_EARTH_METRO_TOXIC, STR_LOC_GNOME_LAIR, STR_LOC_SMUGGLER_LAIR, STR_NINJA_BASE_2_UNDERGROUND_ASSAULT, STR_NINJA_BASE_HQ_UNDERGROUND_ASSAULT,
+    STR_LOC_CITY_OF_THE_DEAD_SEWERS, STR_LOC_FOUNTAIN_OF_YOUTH, STR_LOC_FOUNTAIN_OF_YOUTH_G, STR_LOC_DOOMED_CRYPT, STR_LOC_GATE_OF_FEAR, STR_LOC_HALLS_OF_FEAR,
+    STR_CYBERWEB_LAIR, STR_SMUGGLERS_REFUGE, STR_THE_BRAINSUCKED_LAIR, STR_OOZE_NEST]
+  # Missions on a ship at sea: the sea all round the map, and the ship's edge wall closed where a
+  # deck reaches the map's edge through a gap in it (a player, GitHub issue #317: "boats are
+  # contained ... make ALL out of bounds tiles water"). Terror from the Deep's cargo ship and cruise liner, both stages; X-Com
+  # Files' cruises (its liner, the cargo ships of Dr. Hadriex and Agent Wilheard, the Osiron cruise).
+  seaMissions: [STR_CARGO_SHIP_P1, STR_CARGO_SHIP_P2, STR_CRUISE_SHIP_P1, STR_CRUISE_SHIP_P2,
+    STR_CRUISE_LINER_RAID, STR_CRUISE_LINER_MIB, STR_OSIRON_CRUISE, STR_DR_HADRIEX_CRUISE, STR_AGENT_WILHEARD_CRUISE]
+  badSignal:
+    # UFO: Mars (both stages), an alien base, a base defence; TFTD: an alien colony (both
+    # stages), T'leth (all three), an artefact site (both), a base defence
+    - missions: [STR_MARS_CYDONIA_LANDING, STR_MARS_THE_FINAL_ASSAULT, STR_ALIEN_BASE_ASSAULT, STR_BASE_DEFENSE, STR_ALIEN_COLONY_P2, STR_TLETH_P1, STR_TLETH_P2, STR_TLETH_P3, STR_ARTIFACT_SITE_P1, STR_ARTIFACT_SITE_P2]
+      level: 2
+  # The item table: what the 3D view isn't left to work out, by item type (as the mods name
+  # them; types no loaded mod has are ignored). An item not listed, or a setting left out, is
+  # worked out from the item's rules and picture:
+  #   held: plate    a flat piece one voxel thick (worked out for a melee weapon that isn't
+  #                  blunt and whose picture is thin: swords, knives, axes)
+  #   held: cushion  rounded, thickest in the middle (worked out for everything else)
+  #   shot: object   flies as an object, with no powder: no muzzle flash, and a white streak
+  #                  unless it carries fire, acid or a shock (worked out for weapons aimed with
+  #                  the throwing skill and not the firing skill, as the big mods' bows, and for
+  #                  guns firing an arrow picture drawn mostly for those, as their crossbows)
+  #   shot: powder   a gun's round, with a muzzle flash (worked out for every other gun)
+  #   muzzleBubbles: 6   underwater bubbles per shot instead of muzzle fire and light (0: usual effect)
+  #   muzzleGasJet: true a forceful bubble jet and expanding collar, when muzzleBubbles is enabled
+  #   bow: true      held as a bow: upright, its curve towards the crosshair, the arrow leaving
+  #                  from the curve's middle (worked out for a ranged weapon with BOW in its type
+  #                  that isn't a crossbow: CROSSBOW, XBOW); bow: false holds it as a gun
+  #   underside: right   which side of its picture, as drawn, is the weapon's underside in the hand view (left,
+  #                  right, top or bottom); worked out as the side that stands out further from the picture's
+  #                  middle line (a grip, a magazine), which fails where a sight stands out as far
+  # A later entry (or a later mod's) overrides what it sets.
+  items:
+    # Fatal hits with Gore on. List corrosive attacks individually because
+    # X-Piratez also uses chemical resistance for unrelated effects.
+    # Mods can set deathEffect to normal to restore the usual appearance.
+    - types: [CELATID_WEAPON, AUX_CELATID_WEAPON, AUX_GREEN_ACID_SPIT, AUX_PURPLE_ACID_SPIT, SPC_PURPLE_ACID_SPIT_WEAK, AUX_STRIX_WEAPON, AUX_SILACOID_WEAPON_MELEE]
+      deathEffect: acid
+    - types: [DEEP_ONE_WEAPON, AUX_AQUAMAN_WEAPON]
+      deathEffect: electric
+    # TFTD gas-driven weapons: a light burst from the harpoon, a larger one from the cannon.
+    # The Dart Pistol keeps its existing effect. Cannon ammunition keeps its own impacts/trails.
+    - types: [STR_JET_HARPOON]
+      muzzleBubbles: 18
+    - types: [STR_GAS_CANNON]
+      muzzleBubbles: 162
+      muzzleGasJet: true
+    # XPiratez: wide blades (too broad in their pictures to be worked out as blades)
+    - types: [STR_BUTCHER_CLEAVER, STR_BANE_BLADE, STR_AX, STR_BLOOD_AX, STR_STONE_AX, STR_AQUA_HATCHET, STR_THUNDER_SICKLE, STR_SWORD]
+      held: plate
+    # XPiratez: gloves, claws, a noose and a garland of teeth (thin, but no blades)
+    - types: [STR_FISTY, STR_CAT_PAWS, STR_GAUNTLET_CLAW, STR_BLACK_CAT, STR_NEKO_CLAWS, STR_PRED_CLAWS, STR_NOOSE, STR_SHARK_GARLAND]
+      held: cushion
+    # XPiratez: the harpoon guns, the dart pistol and the air musket (gas and air, no powder),
+    # and the crossbows
+    - types: [STR_HARPOON, STR_HARPOON_AUTO, STR_HARPOON_CARBINE, STR_DART_PISTOL, STR_AIR_MUSKET, STR_XBOW, STR_XBOW_CORAL, STR_EXECUTIONER_XBOW, STR_BALLISTA]
+      shot: object
+    # The X-Com Files: the P90 (its sight stands out a pixel further than its grip)
+    - types: [STR_FN_P90]
+      underside: right
+  # The unit table, the master table of units (the owner: "one monster master table where all voxel gen rules apply and
+  # also corpse gen rules and also blood selection"): their voxel bodies, their corpses and wrecks, their blood.
+  # Units told by their names, for the voxel bodies (setting "Voxel units"). What the voxel bodies do
+  # for one kind of unit, they do for the units named here and for no others: a unit the table doesn't name is made by
+  # the general rules, as ever. Each entry lists words to look for in a unit's names (its type, its armor's, the
+  # armor's sprite sheet, its race, a soldier's type; and the routine the game draws it with, as the whole name
+  # routine:N, 0 the soldier's) and what it says of those units. A word matches a whole word of a name (CAT:
+  # BLACK_CAT, not CATGIRL); with a star, a word's start (GHOST*), its end (*DOGE: BLOODOGE) or any part of it
+  # (*SPIDER*); or it is a whole name, for one unit (BAN_6.PCK). Capitals or not is the same.
+  #   seeThrough: how much of the body is left out, in hundredths (50: every other cube, a ghost)
+  #   shape: beast (a long body on four legs, made from its side drawings; only a unit drawn on one frame, one tile
+  #          big, at least 1.2 times as long as wide), turret (one tile big and unable to move: a plain block standing
+  #          on the floor, with its gun, as the big turrets are), tank (two tiles by two, drawn on one frame: a hull box
+  #          and a turret box on its deck, their sizes the ones whose outlines best match its eight drawings, with its
+  #          gun), swarm (separate flying insects on one shared-facing sheet, one tile or 2x2.
+  #          Frame zero supplies their positions and colours. Unsuitable drawings keep their sprites),
+  #          picture (no body: drawn as its picture, as with the setting off; a unit drawn as an outline round
+  #          nothing, a ghost, is drawn so unless told otherwise), relief (drawn on one frame, one tile big: its front
+  #          drawing alone given volume, thicker inside its outline, rounded at its edges, standing through its feet and
+  #          turning with it; what the drawing has apart, arms and legs, stays apart; a unit drawn the same from every
+  #          side and lopsided is made so without being named), or upright (as ever: to take a unit out of an earlier
+  #          entry)
+  #   torsoDepth: the most a torso is deep below the shoulders, in hundredths of its width (80), cut at the front; 0: no limit
+  #   top: back (what faces up is painted by the back drawing: the top of a head is hair), or slant (as ever)
+  #   sculpt: frontal (nothing of the body stands outside what its front and back drawings show: the gap between an arm
+  #           and the waist, the legs apart, as drawn), sides (a big walking creature, two tiles by two: its shape is
+  #           its drawings' from front, back and sides alone, rounded between them, its legs and the gap under it as
+  #           drawn), profiles (its shape is its drawings' from front, back and sides; the diagonal ones only round it
+  #           off, a voxel at most, and never where a part is thinner than that; a tail drawn with the legs, or behind a
+  #           big walker's middle, is what the side drawings draw behind the trunk), raised (keep separate pincers
+  #           and stalks above a low shell, with a short alternating step), stride (separate the shins of a
+  #           one-piece biped from its front drawing and stagger its feet), or all (as ever: by all eight
+  #           drawings, a little forgiving)
+  #   waist: drawn (the rows where its trunk meets its legs are as its drawings have them), slim (the same, but no
+  #           thinner across or deep than 75 in 100 of the narrower of its hips and its chest: one piece), or filled
+  #           (as ever: filled out to the trunk's fullest row near its foot)
+  #   animation: sprite (a unit whose standing sprite changes shape with the battle's animation, by a script of its mod,
+  #           has a body for each of the 8 frames, played as the sprite is: a bat flaps; a unit two tiles by two only
+  #           when it is named so here), pulse (one body that rises, sinks and swells in a slow beat: a jellyfish), or
+  #           none (one body, still)
+  #   arms: one word or several: outside (a robe's arms lie outside the body), along (coloured along their length:
+  #           each stretch of an arm by what its own drawing has there, a sleeve, then a bare hand),
+  #           both (those two), own (an arm is painted by its own drawing alone, not by the body drawn over it: hands
+  #           on a shirt), posed (an arm is where its bones are, shoulder to the hand on what it holds; what its
+  #           drawings add away from them, a second forearm, is left out), elbow (with posed: an arm that holds its
+  #           item up, its drawing ending well below its hand, has its elbow there: the upper arm down, the forearm up
+  #           to the item), reach (an arm whose hand holds its item well under the shoulder hangs to the hand's height
+  #           and reaches across to it; with elbow, an elbow its drawing gives is kept)
+  #   head: face (only what of the head is turned to the front is painted by the front drawing; its sides, back and
+  #           top by the back drawing: hair, a helmet), or drawn (as ever)
+  #   trunk: round (a long body, shape: beast, is as broad as it is tall, whatever its frontal drawings show; what
+  #           hangs under its belly without reaching the ground, a muzzle, a tail's tip, is of its head or its tail,
+  #           no pair of legs, and it has no ears standing apart: a big round head), slender (trace narrow legs
+  #           separately from the tail, even where they overlap), or drawn (as ever: as broad as
+  #           its frontal drawings)
+  #   tail: drawn (its legs' frames draw a tail too: what the side drawing has behind the legs is the tail, behind
+  #           the body's middle, not a second leg), swept (the same, but a tail that goes down behind the legs off to
+  #           one side: the tail is what the side drawings draw behind the legs, wherever across the body all eight
+  #           drawings agree it is, a thin bar; it is the body's, not a leg's, and doesn't swing as the unit walks), or
+  #           none (as ever: every stretch of the legs' frames is a leg's)
+  #   legs: how many thin legs stand round its body, all told (8: a spider). Legs a pixel thin are drawn wherever the
+  #           artist had room, and the eight drawings together leave none of them: the body is made from the thick
+  #           part of its drawings, and the legs are made anew, as far out, as high at the knee and as thick as the
+  #           front and side drawings show them; 0: as ever. A unit drawn on one frame only
+  #   paint: hull (a body drawn on one frame is painted as a vehicle's hull is, each cube by the drawing that looks
+  #           onto it most squarely: a small saucer's rim keeps what is drawn low on its front and back), dome
+  #           (a flattened saucer with a transverse seam above and shaded rings underneath), or figure
+  #           (as ever: by its front and back drawings, as a standing figure)
+  #   humanoid: standard (a person: its body, made from its drawings, is made again as a humanoid is built: an egg
+  #           of a head on a neck, sloping shoulders, a waist, round arms and legs, feet that point ahead; sizes and
+  #           pose stay its drawings'; only a unit that walks on two legs), or drawn (as ever: as its drawings alone
+  #           leave it)
+  #   flat: how much of what stands above its widest level the body keeps, in hundredths, rounded off (35: the cone
+  #           the eight drawings leave on a saucer, all made from the same height above it, becomes a low dome);
+  #           flatUnder: the same for what hangs under its widest level; 100: as ever. A unit two tiles by two that
+  #           flies and isn't named with either is looked at: a saucer, round at its widest with a cone above it or under
+  #           it, is pressed as the Cyberdisc (flat: 50, flatUnder: 60); naming it with flat: 100 keeps it as drawn
+  #   barrels: how many barrels a turret's or a tank's gun is made with (a turret: a unit two tiles by two that
+  #           cannot move; a tank: one with a turret of its own). Not said, as its drawings show: one, or two where
+  #           its frontal drawing has two muzzles side by side. 0: none, the turret as its eight drawings leave it
+  #           (for a unit whose thin end is no gun); 1 to 4: that many, spread over the gun's width. A turret whose
+  #           drawings show no gun to read gets barrels of a plain size on its front when given a number here
+  #   gun: sides (its barrels lie set into the turret's two sides, as rocket racks do: two of them, or as many as
+  #           "barrels:" says), or drawn (as ever: where its drawings show the gun)
+  #   kneel: low (kneeling, its body sits down on its heel: the trunk, arms and weapon come straight down until the
+  #           hips are just over the ground, the raised knee before the chest; about as tall as the game's rules have a
+  #           kneeling unit, so a soldier standing behind fires over it), or drawn (as ever: on one knee with a straight
+  #           back, as the kneeling drawings have it, nearly as tall as it stands)
+  #   back: smooth (no hollow across the back: where a head of hair, a crest or a collar stands out behind the neck and
+  #           a jacket or a pack lower down, the nape between them is filled out level with them), or drawn (as ever)
+  #   hover: sparks (a big unit that flies hovers on a rain of sparks and the dust they raise: a hover tank, a
+  #           saucer), or none (nothing under it; not said, the same)
+  #   ears: apart (a beast's ears, or horns, stand apart as its front drawing has them, however thick its side drawing
+  #           draws them: not one plate across its head), or drawn (as ever: apart only where they are thin)
+  #   neck: none (no big head on a narrow torso is looked for: what is drawn under the shoulders is the trunk as drawn,
+  #           not a chin and a thin neck under the head; for a body whose arms begin low), or drawn (as ever)
+  #   figure: feminine (a person, "humanoid: standard", made leaner and feminine whatever its drawings' build: the trunk
+  #           narrower at the shoulders, the chest and the waist, as wide at the hips, a little shallower, the arms and
+  #           legs thinner, a bust on the chest; height and pose stay the drawings'), or drawn (as ever)
+  #   pieces: dropped (a piece of its legs that the carving by its drawings cut off goes, as before 1.18: where its
+  #           drawings don't agree on where a leg stands), or joined (as every unit: the piece, a foot, a leg below the
+  #           knee, is joined back on to the legs above it, a slice a row as wide as its front drawing draws the leg)
+  #   wreck: tall (a unit two tiles by two: its wreck stands as tall as its wreck's picture, as before 1.18), or low
+  #           (as every such unit: at most 12 voxels high, half a level, a little under a soldier kneeling)
+  #   walk: frames (a unit drawn on one frame, one tile big, that walks: its legs are what its walk frames move. Each
+  #           walk frame, seen from the front and from its right side, is laid over its standing drawing seen the same
+  #           way, shifted as their upper halves agree best (the bob); a pixel drawn in the one and not in the other
+  #           in two frames or more moves. The rows from its feet up on which the walk moves the most are its legs'
+  #           (the highest is its hip), and its legs are the cubes standing on what moves there, seen from the front and
+  #           from the side (a relief, shape: relief, from the front alone): arms or claws hanging beside its legs stay
+  #           with its body, and each leg swings as one. A unit whose walk moves more than one pixel in twenty in its
+  #           drawing's top third sways all over as it walks: its legs are as ever), or hip (as ever: what is below 42
+  #           in 100 of its height, off its middle)
+  #   parts: colours (a unit drawn on one frame: a colour group, a palette block of 16 shades, drawn where its legs are
+  #           (below 42 in 100 of its height, seen from its right side and its front right) that its walk frames move
+  #           under a quarter as much as the rest there, a shell, a tail, claws hanging low, is a part of its own: its
+  #           cubes are the body's and never swing with a leg. What is drawn in the legs' own colours stays theirs),
+  #           or drawn (as ever: the legs are whatever their colours)
+  #   spriteHighlights: palette groups (0–15) to leave at their original brightness when the voxel contrast
+  #           pass would brighten them. Shadows and held items keep their normal contrast. [] resets the list.
+  #   blood: { color: [r, g, b], bleeds: true } (its blood: see the blood entries at the table's head; the names of an
+  #           entry with blood are taken whole, as armour types and races)
+  #   corpse: its corpse's own pictures, files of the mods (a unit one tile big, dead or out cold): a file, the picture its
+  #           body lies in on the floor, drawn instead of its corpse item's floor sprite on the map, in 3D and in 3DIso (as
+  #           FLOOROB.PCK's: 32 by 40 pixels, the floor's diamond in its lower 16 rows); or { floor: file, inventory: file },
+  #           either or both: inventory, a picture as a corpse item's inventory picture (as BIGOBS.PCK's: the body seen
+  #           from above, its head at the top), which its voxel body lies as in 3D (setting "Voxel units"; the inventory
+  #           screen keeps the item's own). 8-bit PNG files, the game's battlescape palette's indices, colour 0 clear; a
+  #           path in the mods (Resources/...). none: its corpse item's own pictures, as ever (to take a unit out of an
+  #           earlier entry)
+  # A name of one star, "*", is every unit.
+  # A later entry (or a later mod's) overrides what it sets.
+  units:
+    # Blood (the table `blood:` of before, in the master table): a unit's names here are taken whole, as its armour type
+    # and its race, not as words. `blood: { color: [r, g, b], bleeds: true }`, either left out to leave it as it is.
+    # Blood, by armour and race (for modders: a unit's blood where its corpse's picture doesn't tell it, or tells it wrong): the
+    # colour it bursts, pools, stains and trails in, as red, green and blue (the palette's nearest colour and the shades
+    # round it), and whether it bursts into blood or, as a machine, into sparks and smoke (bleeds: true / false). Either
+    # left out is as the 3D view finds it (the colours of the blood its corpse's picture shows, else the game's red;
+    # bleed-immune armour sparks). A later entry for an armour or a race replaces it,
+    # a later mod's too.
+    # Final Mod Pack's Chaser: a dull brown-orange, as its autopsy shows (its corpse has none of it; a player, GitHub
+    # issue #296).
+    # The original games' big creatures bleed, in the colours their corpses show (a tester, GitHub issue #300: "Reapers are
+    # bloodless? Killed reapers gibbed should be green blood to match corpse object"): the game makes every armour bigger
+    # than one tile immune to bleeding by its size, and the 3D view burst them into sparks as machines. X-COM's Reaper (and
+    # Final Mod Pack's), Terror from the Deep's Hallucinoid, the Xarquid and the
+    # Triscene below. The big mods' own big units as their armour says (bleedImmune).
+    # The original games' aliens, in the colours their corpses and autopsies give them (a player, GitHub issue #291: "the
+    # vanilla UFO and TFTD blood things should be altered to fit corpses"): X-COM's Ethereals milk white, Mutons and the
+    # Silacoid orange, the Celatid blue; Terror from the Deep's Gillmen, Aquatoids, Xarquids, Tentaculats and Triscenes
+    # orange, Lobstermen and Calcinites cyan, Tasoths a creamy pink, Deep Ones a swamp green, Bio-Drones yellow (GitHub issue
+    # #300: "TFTD biodrone should be yellow"; its corpse's own orange is the living drone's too, so the 3D view finds none and
+    # it bled the game's red). A mod that carries these armours bleeds the same, unless it names its own; and its own units
+    # of these races, in armour of their own, bleed so too (their races named; GitHub issue #300: Final Mod Pack's Mutons bled the
+    # purple of their armour on the corpse). Not the races the 3D view finds from their corpses (Sectoids, Floaters,
+    # Snakemen, Chryssalids, Reapers: a mod's own corpse picture tells), nor STR_CIVILIAN.
+    # Cosmetic only. Named armour rules still take precedence over this race fallback.
+    - { names: [STR_ZOMBIE], blood: { color: [104, 188, 64], bleeds: true } }
+    - { names: [STR_CHASER_STANDARD_ARMOR], blood: { color: [200, 128, 48] } }
+    - { names: [REAPER_ARMOR, STR_REAPER_ARMOR], blood: { bleeds: true } }
+    # Mechanical wreckage. Green pixels in the corpse artwork are not blood.
+    - { names: [SECTOPOD_ARMOR, STR_SECTOPOD], blood: { bleeds: false } }
+    - { names: [ETHEREAL_ARMOR0, ETHEREAL_ARMOR1, ETHEREAL_ARMOR2, STR_ETHEREAL], blood: { color: [236, 234, 222] } }
+    - { names: [MUTON_ARMOR0, MUTON_ARMOR1, MUTON_ARMOR2, SILACOID_ARMOR, STR_MUTON, STR_SILACOID], blood: { color: [232, 128, 24] } }
+    - { names: [CELATID_ARMOR, STR_CELATID], blood: { color: [56, 112, 232] } }
+    # (TFTD's Hallucinoid orange too: a tester, GitHub issue #300, "Halucanoid from TFTD needs orange blood")
+    - { names: [GILLMAN_ARMOR0, AQUATOID_ARMOR0, XARQUID_ARMOR0, TENTACULAT_ARMOR0, TRISCENE_ARMOR0, HALLUCINOID_ARMOR0, STR_GILLMAN, STR_AQUATOID, STR_XARQUID, STR_TENTACULAT, STR_TRISCENE, STR_HALLUCINOID], blood: { color: [232, 128, 24], bleeds: true } }
+    - { names: [LOBSTERMAN_ARMOR0, LOBSTERMAN_ARMOR1, LOBSTERMAN_ARMOR2, CALCINITE_ARMOR0, STR_LOBSTERMAN, STR_CALCINITE], blood: { color: [24, 208, 216] } }
+    - { names: [TASOTH_ARMOR0, STR_TASOTH], blood: { color: [240, 172, 188] } }
+    - { names: [DEEP_ONE_ARMOR0, STR_DEEP_ONE], blood: { color: [96, 124, 44] } }
+    - { names: [BIODRONE_ARMOR0, STR_BIODRONE], blood: { color: [224, 192, 24] } }
+    # every unit that kneels: it sits low (take this entry out, or say kneel: drawn of a unit, for the kneeling
+    # drawings' own height)
+    - names: ["*"]
+      kneel: low
+    # people: X-COM's soldiers in every armour (the soldiers' type, in both games and the mods that keep it) and the
+    # games' civilians. Whole names: STR_SECTOID_SOLDIER is no person
+    - names: [STR_SOLDIER, MALE_CIVILIAN, FEMALE_CIVILIAN, SAILOR_CIVILIAN, DOCKER_CIVILIAN]
+      humanoid: standard
+    # The original games' civilians' corpses, in pictures the big mods draw for their own civilians of the same look (a
+    # tester, GitHub issue #311: "avoid ugly 'corpse smears' in vanilla"; the owner: "Make the unit table cover also
+    # corpses"). Named by their armours, whole names (the two games' civilians share their unit types and corpse items):
+    # no unit of XPiratez's or The X-Com Files' own is named so.
+    # UFO's man and woman (CIVM_ARMOR, CIVF_ARMOR) lay in 3D as the generic soldier's corpse (their corpse items' inventory
+    # picture): The X-Com Files' civilian man's and casual woman's inventory corpse pictures, in UFO's palette (art from
+    # The X-Com Files, by Solarius Scorch and The X-Com Files team). Their floor pictures stay UFO's own, as The X-Com
+    # Files keeps them for those two.
+    - names: [CIVM_ARMOR]
+      corpse: { inventory: Resources/OpenXcom3D/Corpses/ufo_civilian_male_inventory.png }
+    - names: [CIVF_ARMOR]
+      corpse: { inventory: Resources/OpenXcom3D/Corpses/ufo_civilian_female_inventory.png }
+    # TFTD's sailor, docker, surfer (the fat man, its male civilian) and bikini girl (SAILOR_ARMOR, DOCKER_ARMOR,
+    # SURFER_ARMOR, BIKINI_GIRL_ARMOR) lay in a smear, and had no inventory picture: XPiratez's sailor's, fat man's and
+    # bikini girl's corpse pictures, the docker in the sailor's with his overalls' grey (the tester: "pallet swap all
+    # clothes to one solid color for dock worker"), the sailor's uniform in his teal, the fat man without the rifle beside
+    # him, in TFTD's palette, the skin, hair and clothes in the TFTD civilians' own shades (art from XPiratez, by Dioxine
+    # and the XPiratez team)
+    - names: [SAILOR_ARMOR]
+      corpse: { floor: Resources/OpenXcom3D/Corpses/tftd_sailor_floor.png, inventory: Resources/OpenXcom3D/Corpses/tftd_sailor_inventory.png }
+    - names: [DOCKER_ARMOR]
+      corpse: { floor: Resources/OpenXcom3D/Corpses/tftd_docker_floor.png, inventory: Resources/OpenXcom3D/Corpses/tftd_docker_inventory.png }
+    - names: [SURFER_ARMOR]
+      corpse: { floor: Resources/OpenXcom3D/Corpses/tftd_fatman_floor.png, inventory: Resources/OpenXcom3D/Corpses/tftd_fatman_inventory.png }
+    - names: [BIKINI_GIRL_ARMOR]
+      corpse: { floor: Resources/OpenXcom3D/Corpses/tftd_bikini_floor.png, inventory: Resources/OpenXcom3D/Corpses/tftd_bikini_inventory.png }
+    # ghosts (XPiratez, The X-Com Files): there, but seen through
+    - names: [GHOST*, "*GHOST", SPECTRE, SPECTER, SPECTRAL, POLTERGEIST, PHANTOM, PHANTASMAL, APPARITION]
+      seeThrough: 50
+    # animals on four legs or more (XPiratez, The X-Com Files; BAN_6.PCK: XPiratez's bloodhound's sheet, its bandits' too);
+    # dead, an animal lies as long as it was long, not as it stood tall
+    - names: [DOG, DOGE, DOGG, "*DOG", "*DOGE", HOUND, "*HOUND", WOLF, CAT, RAT, GIANTRAT, PIG, BOAR, SHEEP, COW, HORSE, GOAT, FOX, DEER,
+              BEAR, LION, TIGER, PANTHER, LIZARD, CHUPACABRA, MAGGOT, SPIDER, "*SPIDER", SCORPION, "*SCORPION", BEETLE, BAN_6.PCK]
+      shape: beast
+    # Narrow tails and separate legs in the side views of the Chupacabra.
+    - names: [CHUPACABRA.PCK, CHUPACABRA_M.PCK]
+      shape: beast
+      trunk: slender
+    # the spiders (XPiratez's and The X-Com Files' giant spiders and their queens): a body on eight thin legs
+    - names: [SPIDER, "*SPIDER"]
+      legs: 8
+    # XPiratez's gals and peasants (armors STR_PIR_..., sheets PIR_n): their torsos are drawn from the side up to ten
+    # pixels deep on eight wide, most of it behind the body's middle (hair, a back plate, what lies under the arm): the
+    # trunk is no deeper than 80 in 100 of its width below the head, trimmed at the back, so the chest stays as far
+    # forward as drawn and the seat stands out behind the back; the waist stays as drawn, drawing in under the chest (not
+    # filled out to the trunk's fullest row, which was a block from chest to crotch: a belly); and their faces are high
+    # on the head (skin on the crown, painted along the slant)
+    # (and no hollow across the back under a head of hair standing out behind the neck)
+    # (the waist as drawn but one piece, no thinner than three quarters of the hips and the chest: "Waist looked like it
+    # was toothpick, like torso and hips not actually 1 piece. Also applies to syn", a player, GitHub issue #259)
+    - names: [PIR]
+      torsoDepth: 80
+      waist: slim
+      top: back
+      sculpt: frontal
+      back: smooth
+    # X-Piratez Church Zealot and Reverend (#359). Their green details are in the art already.
+    # Boosting them on large voxel faces made the armour and robes look speckled.
+    - names: [COS_1.PCK, COS_4.PCK]
+      spriteHighlights: [3, 4]
+    # XPiratez's Academy students and nurses (sheets SCI_12 and SCI_11): their trunks came out deeper than wide, a bulge
+    # of chest and belly from the side (a player, GitHub issue #259: "student needs weight loss", "nurse too"). People:
+    # standard humanoids, and drawn as the gals are, the gals' depth limit (trimmed at the back) and the waist as drawn
+    # (the owner, shown the two and both together: "Both")
+    - names: [SCI_12.PCK, SCI_11.PCK]
+      humanoid: standard
+      torsoDepth: 80
+      waist: drawn
+    # XPiratez's gnomes are drawn on the gals' sheets, with their legs set apart one way from the front and another from
+    # the back: cut by both frontal outlines they stood on one thread of a leg. As every unit not named: by all eight
+    # drawings
+    - names: [GNOME]
+      sculpt: all
+    # XPiratez's cat girls (sheets XNEKO_n): their tails are drawn in their legs' frames
+    - names: [XNEKO]
+      tail: drawn
+    # The X-Com Files' reptoids (the Agent and the Engineer, the Croc Cadet, the Commando, the Shadow, the Drake: the
+    # Leader and the Commander) and the Tasoths (TFTD's, The X-Com Files', XPiratez's): their tails are drawn in their
+    # legs' frames, down behind them and off to one side, and the side drawing's tail was taken for a leg: "tails seem
+    # to merge with leg", a Tasoth's "one weird, deformed tail leg" (a player, GitHub issue #267). Not the Pharaoh nor the
+    # reptoid VIP's disguise (no tail drawn)
+    # (and shaped by their drawings from front, back and sides, the tail by the side drawings behind the trunk: the
+    # tail was "between their legs, while their back juts out into where tail should be", tester mumble on GitHub issue
+    # #291, of Final Mod Pack's Reptoids (sheet REPTOID.PCK too) and the Tasoths; the owner's word, by name)
+    - names: [REPTOID.PCK, CROC.PCK, REPTOID_COMMANDO.PCK, REPTOID_SHADOW.PCK, REPTOID_DRAKE.PCK, TASOTH.PCK, TASOTHS.PCK, DEEP_8.PCK]
+      tail: swept
+      sculpt: profiles
+    # The X-Com Files' Chryssalid mother (sheet BADASS_CHRYSSALID.PCK, two tiles by two: a xenomorph): shaped by its
+    # drawings from front, back and sides, its long head and its tail by the side drawings behind its middle; cut by all
+    # eight it was "just smoothing it all into a potato" (tester mumble, GitHub issue #291; the owner's word, by name)
+    - names: [BADASS_CHRYSSALID.PCK]
+      sculpt: profiles
+    # TFTD's Tasoths (sheet TASOTHS.PCK): an arm on a gun has its elbow low, the forearm up to it, as their aiming
+    # frames draw the gun at the snout with the hand under it. Reaching from the shoulder, the arm stood straight out to
+    # the gun and down to its grip: "tsoth is trying to gangster aim his gun? (his arm comes straight forward, then down
+    # to the pistol)" (tester mumble, GitHub issue #291; by name)
+    # (and a pistol, held at the chest under the shoulder, reached for with the upper arm down to the hand's height and
+    # the forearm across to it: the arm a free arm's length on a pistol so near the shoulder folded out ahead, "Arm still
+    # wonky holding 1 handed pistols, applies to deep ones too", a player, GitHub issue #303)
+    - names: [TASOTHS.PCK]
+      arms: posed elbow reach
+    # and their tail, drawn with the legs in an orange of its own (the crest down the back above the hips): taken out of the
+    # legs' drawings and made as a tail apart, hanging from the hips and down to the floor as the side drawings curve it,
+    # swept to a side as the back drawing has it. Made with the legs, swept and cut by the drawings from front, back and
+    # sides, it was "the tumor looking lump on leg ... ideally tail should completely separate from back and legs, and
+    # droop down" (a tester, GitHub issue #300; by name)
+    - names: [TASOTHS.PCK]
+      tail: tube
+    # X-Piratez Krab. Its raised claws and eye stalks overlap differently in each view.
+    - names: [KRAB.PCK]
+      sculpt: raised
+      spriteHighlights: [0, 5, 6, 9, 10, 11]
+    # TFTD's Lobstermen (sheet LOBSTER.PCK): their upper claws, drawn on the torso's frames wide to both sides at the head,
+    # were cut away by the diagonal drawings, which draw them short or behind the shell ("Lobstermen lack upper claws set in
+    # voxel ... upper claws are around head height, poised to pinch?", a tester, GitHub issue #300): shaped by the drawings
+    # from front, back and sides, the diagonal ones only rounding off (by name)
+    - names: [LOBSTER.PCK]
+      sculpt: profiles
+    # TWoTS Locusts and X-Com Files Swarmids (#389).
+    - names: [LOCUST.PCK, SWARMIDS_SMALL.PCK, SWARMIDS_LARGE.PCK]
+      shape: swarm
+    # the bats (XPiratez's vampire bat, The X-Com Files' shadowbat: a script flaps their wings as they hover); any unit whose
+    # standing sprite is animated has a body for each frame without being named (animation: none switches that off)
+    - names: [BAT, SHADOWBAT]
+      animation: sprite
+    # TFTD's big sea creatures (and the big mods' own of that name): the Xarquid's shell and arms writhe as its sprite's
+    # four frames do; the Hallucinoid, a jellyfish, beats (its eight frames, each carved by itself, are a dome, then a
+    # diamond, in other colours each: one body, pulsing)
+    - names: [XARQUID]
+      animation: sprite
+    - names: [HALLUCINOID]
+      animation: pulse
+    # XPiratez's people and mutants who hold their weapons at the waist (its bandits, traders, soldiers of every army,
+    # Humanists, government men, raiders, scientists, zombies: sprite sheets that only XPiratez's own units wear): the
+    # arm that holds is on its bones, from the shoulder to the hand on the weapon; as drawn it stayed beside that one, a
+    # second forearm and hand at the hip under the gun. Every unit of XPiratez's with arms was made holding a pistol, a
+    # two-handed gun and a blade, and measured: named here are the sheets on which that leftover shows and posing it
+    # keeps seven tenths or more of each arm
+    - names: [APO_1.PCK, APO_2.PCK, ARMY_AIRBORNE.PCK, ARMY_BAMBOO.PCK, ARMY_BUSH.PCK,
+              ARMY_CHEM.PCK, ARMY_DARK.PCK, ARMY_EMPIRE.PCK, ARMY_ES.PCK, ARMY_HUBB.PCK,
+              ARMY_NORD.PCK, ARMY_REDCOAT.PCK, ARMY_REDREV.PCK, ARMY_RUS.PCK, ARMY_STEEL.PCK,
+              AUR_01.PCK, BAN_11.PCK, BAN_13.PCK, BAN_14.PCK, CLICKOR.PCK, COS_0.PCK, COS_10.PCK,
+              COS_11.PCK, COS_6.PCK, COS_9.PCK, CYCLOPS.PCK, DEEP_9.PCK, DREADKNIGHT.PCK,
+              GOV_10.PCK, GOV_11.PCK, GOV_2.PCK, GOV_3.PCK, GOV_4.PCK, GOV_5.PCK, GOV_7.PCK,
+              GOV_9.PCK, HYBB_00.PCK, HYBB_01.PCK, LAM_M.PCK, MAR_0.PCK, MPO_0.PCK, MPO_2.PCK,
+              MUT_4.PCK, MUT_6.PCK, NAZ_1.PCK, NAZ_2.PCK, NAZ_4.PCK, NAZ_5.PCK, NAZ_6.PCK,
+              NUB_7.PCK, RCF.PCK, RDR_1.PCK, RDR_2.PCK, RDR_3.PCK, RDR_4.PCK, RDR_5.PCK, RDR_8.PCK,
+              RDR_9.PCK, REB_4.PCK, RET_1.PCK, ROBOMAID.PCK, SCI_0.PCK, SCI_1.PCK, SCI_10.PCK,
+              SCI_11.PCK, SCI_12.PCK, SCI_13.PCK, SCI_14.PCK, SCI_2.PCK, SCI_3.PCK, SCI_4.PCK,
+              SCI_5.PCK, SCI_7.PCK, SKELETON_CIV.PCK, SKELETON_SWAT.PCK, SLAVE_GOPHER.PCK,
+              SLAVE_M.PCK, SMU_4.PCK, SMU_5.PCK, SNK_3.PCK, SPIDERGIRL.PCK, SPT_0.PCK, SPT_1.PCK,
+              SPT_2.PCK, SPT_3.PCK, STYGIAN_SERF.PCK, TEC_0.PCK, TEC_0A.PCK, TRD_10.PCK, TRD_11.PCK,
+              TRD_12.PCK, TRD_13.PCK, TRD_14.PCK, TRD_15.PCK, TRD_3.PCK, TRD_4.PCK, TRD_5.PCK,
+              TRD_8.PCK, TRD_9.PCK, UBR_BLT.PCK, UBR_CBY.PCK, VAMP.PCK, VAU_2.PCK,
+              WORKER_HAZMAT.PCK, WRAITH.PCK, WRAITH_ELITE.PCK, WRAITH_GUARD.PCK, XENO_2.PCK,
+              ZOMBIE_SADAKO.PCK]
+      arms: posed
+    # and those among them whose pistol arm still hung three pixels or more under the pistol, with the Brutes and all
+    # who share their build (arms drawn long as an ape's, the one on a pistol bent short): the arm reaches too, an
+    # upper arm down to the hand's height and a forearm across to the weapon
+    - names: [APO_0.PCK, ARMY_RUS_BOLSHOY.PCK, BAN_15.PCK, BSAILOR.PCK, BUTCH.PCK, BUTCH2.PCK,
+              CYBORG.PCK, GOV_1.PCK, GOV_6.PCK, GOV_8.PCK, MPO_1.PCK, MPO_3.PCK, MRC_0.PCK,
+              MRC_1.PCK, MRC_3.PCK, MRC_5.PCK, MRC_6.PCK, MTN_1.PCK, MUT_5.PCK, NAZ_9.PCK,
+              RDR_11.PCK, RDR_6.PCK, RDR_7.PCK, REB_5.PCK, RET_2.PCK, RET_3.PCK, SMU_3.PCK,
+              SOL_3.PCK, SPT_4.PCK, STYGIAN_GUARD.PCK, ZBOSS.PCK, ZOMBIE_BUSTER.PCK]
+      arms: posed reach
+    # XPiratez's own soldiers in their armours (the Warrior, Hand, Veteran, Freak, Weirdgal and Repentia gals, heroes,
+    # slaves, purebloods, peasants, damsels, Syns, Shades): the same second forearm at the hip, on the sheets where it
+    # shows and posing keeps seven tenths or more of each arm, standing and kneeling. The gals proper are people (made
+    # the standard humanoid above): their arms are on their bones already and stay as they are. Left out: every sheet a
+    # Lamia or an Ogre wears (a Lamia with a pistol loses her upper body posed, an Ogre's arms are trimmed), the sheets
+    # other units or other games' units wear too, and those on which an arm would lose more
+    - names: [FLASHBANG.PCK, LIGHTER.PCK, PIR_0.PCK, PIR_1.PCK, PIR_101.PCK, PIR_102.PCK, PIR_104.PCK,
+              PIR_105.PCK, PIR_106.PCK, PIR_108.PCK, PIR_109.PCK, PIR_11.PCK, PIR_111.PCK, PIR_113.PCK,
+              PIR_114.PCK, PIR_115.PCK, PIR_119.PCK, PIR_12.PCK, PIR_120.PCK, PIR_13.PCK, PIR_133.PCK,
+              PIR_139.PCK, PIR_14.PCK, PIR_141.PCK, PIR_15.PCK, PIR_150.PCK, PIR_156.PCK, PIR_16.PCK,
+              PIR_160.PCK, PIR_161.PCK, PIR_162.PCK, PIR_163.PCK, PIR_169.PCK, PIR_17.PCK, PIR_18.PCK,
+              PIR_180.PCK, PIR_185.PCK, PIR_186.PCK, PIR_19.PCK, PIR_199.PCK, PIR_2.PCK, PIR_200.PCK,
+              PIR_208.PCK, PIR_22.PCK, PIR_24.PCK, PIR_240.PCK, PIR_25.PCK, PIR_250.PCK, PIR_26.PCK,
+              PIR_260.PCK, PIR_27.PCK, PIR_28.PCK, PIR_280.PCK, PIR_281.PCK, PIR_29.PCK, PIR_3.PCK,
+              PIR_30.PCK, PIR_301.PCK, PIR_303.PCK, PIR_313.PCK, PIR_32.PCK, PIR_33.PCK, PIR_34.PCK,
+              PIR_35.PCK, PIR_36.PCK, PIR_37.PCK, PIR_371.PCK, PIR_373.PCK, PIR_379.PCK, PIR_38.PCK,
+              PIR_39.PCK, PIR_390.PCK, PIR_391.PCK, PIR_4.PCK, PIR_40.PCK, PIR_400.PCK, PIR_41.PCK,
+              PIR_410.PCK, PIR_411.PCK, PIR_43.PCK, PIR_44.PCK, PIR_441.PCK, PIR_444.PCK, PIR_45.PCK,
+              PIR_450.PCK, PIR_451.PCK, PIR_452.PCK, PIR_454.PCK, PIR_455.PCK, PIR_460.PCK, PIR_47.PCK,
+              PIR_480.PCK, PIR_481.PCK, PIR_482.PCK, PIR_484.PCK, PIR_49.PCK, PIR_493.PCK, PIR_494.PCK,
+              PIR_5.PCK, PIR_500.PCK, PIR_505.PCK, PIR_509.PCK, PIR_511.PCK, PIR_514.PCK, PIR_515.PCK,
+              PIR_516.PCK, PIR_519.PCK, PIR_520.PCK, PIR_522.PCK, PIR_523.PCK, PIR_524.PCK, PIR_525.PCK,
+              PIR_526.PCK, PIR_527.PCK, PIR_528.PCK, PIR_529.PCK, PIR_532.PCK, PIR_533.PCK, PIR_534.PCK,
+              PIR_537.PCK, PIR_540.PCK, PIR_541.PCK, PIR_543.PCK, PIR_545.PCK, PIR_548.PCK, PIR_554.PCK,
+              PIR_555.PCK, PIR_556.PCK, PIR_559.PCK, PIR_561.PCK, PIR_562.PCK, PIR_565.PCK, PIR_566.PCK,
+              PIR_570.PCK, PIR_571.PCK, PIR_573.PCK, PIR_575.PCK, PIR_578.PCK, PIR_579.PCK, PIR_581.PCK,
+              PIR_583.PCK, PIR_595.PCK, PIR_6.PCK, PIR_662.PCK, PIR_663.PCK, PIR_664.PCK, PIR_665.PCK,
+              PIR_666.PCK, PIR_667.PCK, PIR_668.PCK, PIR_669.PCK, PIR_670.PCK, PIR_672.PCK, PIR_673.PCK,
+              PIR_674.PCK, PIR_675.PCK, PIR_676.PCK, PIR_677.PCK, PIR_682.PCK, PIR_7.PCK, PIR_8.PCK,
+              PIR_9.PCK, PIR_944.PCK, SUPER.PCK]
+      arms: posed
+    # People of the human race (The X-Com Files' civilians of every trade, police, gangers, hunters; XPiratez's humans
+    # and its Doom soldiers): an arm is painted by its own drawing, not the body's drawn over it (hands on a shirt), and
+    # is where its bones are (a pistol held out, and no second forearm left at the hip), its elbow down under a hand
+    # that holds a gun up at the chest; the head is a face on hair or a helmet (no skin on the crown)
+    - names: [HUMAN]
+      arms: own posed elbow
+      head: face
+    # Deep Ones (TFTD's and The X-Com Files'): arms on their bones, as above, and reaching for a pistol at the chest as
+    # the Tasoths do (GitHub issue #303)
+    # (DEEP_3.PCK: XPiratez's, the same drawings)
+    - names: [DEEPONE, DEEP_ONE.PCK, DEEP_3.PCK]
+      arms: posed reach
+    # The X-Com Files' Gilldog: drawn from the front crouching, its legs out beside its trunk
+    # (and the big hounds drawn the same way: The X-Com Files' bloodhound and XPiratez's slime dog are the Gilldog's
+    # drawings in other colours; XPiratez's blood dog and bloodhound soldier, sheet BAN_6.PCK, and its armoured one,
+    # BH_ARMORED.PCK, are drawn anew in the same pose)
+    - names: [GILLDOG, BLOODHOUND, SLIMEDOGE.PCK, BAN_6.PCK, BH_ARMORED.PCK]
+      trunk: round
+    # XPiratez's war dogs (the soldier type STR_SOLDIER_DOGE, in every armour): their pointed ears are drawn thick side on,
+    # and they made one plate across the head, between the ears as wide as the head (a player, GitHub issue #259: "dog
+    # found a hat"): the ears stand apart, as the front drawing has them
+    - names: [STR_SOLDIER_DOGE]
+      ears: apart
+    # XPiratez's Clickor and The X-Com Files' antmen (the same drawings): their arms' frames are the lower claws, which
+    # begin at the waist, so the whole chest was taken for a big head and the waist under it for its chin and neck, a
+    # thin column behind a shallow piece (a player, GitHub issue #259: "just spinal cord between chest and hips"): the
+    # trunk as drawn down to the hips
+    - names: [CLICKOR.PCK, ANTMAN_WARRIOR.PCK, ANTMAN_WORKER.PCK]
+      neck: none
+    # XPiratez's government men in helmet and backpack (the Enforcer, the Elite, the Rogue Colonel and Officer: one
+    # drawing in four colourings): the helmet over the narrower shoulders was taken for a big head, and the back under it
+    # cut to a thin neck, a notch between the backpack and the helmet (a player, GitHub issue #264: "my crosshair SHOULD
+    # be on backpack, but its like a chunk was removed"); and the Osiron Security, their shape's twin (SCI_1: GitHub
+    # issue #259, "like a 7x7x7 segment was removed"); and the same between the hood and the backpack of XPiratez's
+    # Xenforcer armour and of the Humanist Super Soldier in black (a tester, GitHub issue #291: "This unit has its back cut
+    # open, like a segment was removed")
+    - names: [GOV_2.PCK, GOV_3.PCK, GOV_10.PCK, GOV_11.PCK, SCI_1.PCK, XENFORCER.PCK, NAZ_8.PCK]
+      neck: none
+    # the same, found by a sweep of every unit of XPiratez and The X-Com Files the game builds a chin for (a tester, GitHub
+    # issue #291: "instead of fixing for individual units, distortions like this should be checked across the board"):
+    # those whose chin took a slab from the upper back (15 or more half-voxel cells of its side outline, five or more
+    # in a row) under a helmet, a hood, a hat, shoulder armour or an animal's head; the big heads on thin necks the chin
+    # is for (the Sectoids, Reticulans, Lobstermen, Scorpoids, Narlocks, the Cyclops and the Gazer) keep theirs. A person
+    # (a standard humanoid) never gets one (see VoxelBodies::makeModel): XPiratez's Marsec Security wears X-COM's
+    # Personal Armour drawings as an enemy.
+    - names: [ARMY_BAMBOO.PCK, BSM_9.PCK, LOK_2.PCK, MAR_1.PCK, MRC_4.PCK, MTN_1.PCK, NAZ_6.PCK, NAZ_10.PCK, NUB_7.PCK, SNK_3.PCK,
+        XCOM_1.PCK, ZDOOMGUY.PCK, ZOMBIE_TROOPER_1.PCK, ZOMBIE_TROOPER_2.PCK, BLACK_LOTUS_FOOTMAN.PCK, BLACK_SUN_STORMTROOPER.PCK,
+        BLACK_SUN_VICTOR.PCK, EXO_TROOPER.PCK, FLOATER_LEGIONNAIRE.PCK, HYBRID_ASSAULT.PCK, MAGMA_POWER_ARMOR.PCK,
+        MIB_SHOCK_TROOPER.PCK, MUTENG.PCK, MUTLEADER.PCK, MUTMED.PCK, OWLMAN.PCK, UAC_SPACE_MARINE.PCK, WERECAT.PCK,
+        WERECAT_BLACK.PCK, WEREWOLF.PCK, WEREWOLF_WHITE.PCK]
+      neck: none
+    # big creatures whose eight drawings together leave a lump with no legs to tell (The X-Com Files' Bullfrog)
+    # (and set down on the floor: cut so, its feet go and its belly hangs three voxels over the ground; and its back
+    # pressed lower: the four drawings, all made from above, leave a point on it)
+    - names: [FROG, "*FROG", TOAD, "*TOAD"]
+      sculpt: sides
+      stands: floor
+      flat: 60
+    # flat things that came out pointed: X-COM's Cyberdisc, a saucer (a cone on its top and one under it: a low dome
+    # each, still a bulge); TFTD's Hallucinoid, a jellyfish's bell; XPiratez's Academy drone, a small saucer with a
+    # visor in its rim (painted as a hull: the visor on its front, not under it)
+    - names: [CYBERDISC]
+      paint: dome
+      flat: 50
+      flatUnder: 60
+    # The X-Com Files flying drone shares the Academy disc profile. Match its sheet, not every drone.
+    - names: [ADRONE, XCOM_FLYING_DRONE.PCK]
+      flat: 60
+      flatUnder: 50
+      paint: hull
+    - names: [HALLUCINOID]
+      flat: 70
+    # a tank whose drawings show its launcher as a box on each side of the turret: X-COM's Tank/Rocket Launcher (a player,
+    # GitHub issue #295: "2 side barrels? Better fits the idea of 2 rocket racks"): a tube on each side, as rocket racks
+    - names: [STR_TANK_ROCKET_LAUNCHER]
+      barrels: 2
+      gun: sides
+    # a tank whose drawings show its gun as a ring on the turret's face, no barrel to read: X-COM's Hovertank/Launcher
+    # (a launcher's tube of a plain size on the turret's front)
+    - names: [STR_HOVERTANK_LAUNCHER]
+      barrels: 1
+    # turrets whose one barrel the drawings show between two struts of the mount, read as two barrels: XPiratez's
+    # gun turrets (sheet XTURRET) and The X-Com Files' UAC turret, the same drawings
+    - names: [XTURRET.PCK, UAC_TURRET.PCK]
+      barrels: 1
+    # a turret one tile big that cannot move, a gun on a post over a ring of wire (XPiratez's minigun turret): a plain
+    # block standing on the floor, with its gun, as the big turrets are
+    - names: [TURRET_MINIGUN.PCK]
+      shape: turret
+    # XPiratez's tank (the gals' tank in its autocannon and battlecannon kit, sheet PIR_TANK, and its lascannon kit,
+    # PIR_TANK_L): hull, turret and gun drawn in one picture a side, by a walker's routine. Carved from its eight
+    # drawings and painted as the gals are (its sheet's name begins with PIR, as theirs do) it was a lumpy purple loaf,
+    # "a lot more goofy" (a player on the forum): a hull box and a turret box fitted to its drawings, with its gun (the
+    # owner: "build a good boxy tank model with boxy turret and barrel"); the gals' words taken back
+    # XPiratez's gals' outfits (every armour drawn on the gals' layered body, `layersDefaultPrefix: UBERGAL`, 145 of
+    # them): a leaner, feminine figure, the gals drawn broad and muscular (the owner, of a gal in the Wench outfit: "lets
+    # just make her body leaner, human like and feminine (breasts...)", and then: "All oufits"). Only people are made so
+    # ("humanoid: standard": the gals proper); the other races (cat girls, gnomes, hybrids..., each on a body of its
+    # own) stay as they were
+    - names: [STR_ADVENTURER_OUTFIT_UC, STR_AGGRESSOR_ARMOR_UC, STR_AMAZON_ARMOR_SEA_UC, STR_AMAZON_ARMOR_UC,
+        STR_ANNIHILATOR_ARMOR_SEA_UC, STR_ANNIHILATOR_ARMOR_SPACE_UC, STR_ANNIHILATOR_ARMOR_UC,
+        STR_ARMOR_SAINT_FAKE_UC, STR_ARMOR_SAINT_UC, STR_ARRANCAR_ARMOR_UC, STR_ASSASSIN_UC, STR_ASSAULT_2_UC,
+        STR_ASSAULT_UC, STR_BARBARIAN_ARMOR_S_UC, STR_BARBARIAN_ARMOR_UC, STR_BARBARIAN_FURS_UC,
+        STR_BARBARIAN_RAGS_UC, STR_BASIC_ARMOR_UC, STR_BIKINI_SEA_UC, STR_BIKINI_UC, STR_BIO_SUIT_ADV_SEA_UC,
+        STR_BIO_SUIT_ADV_UC, STR_BIO_SUIT_NECRO_SEA_UC, STR_BIO_SUIT_NECRO_UC, STR_BLITZ_ARMOR_SEA_UC,
+        STR_BLITZ_ARMOR_UC, STR_BRAINER_OUTFIT_SEA_UC, STR_BRAINER_OUTFIT_UC, STR_BRUTE_ARMOR_UC,
+        STR_CARBON_ARMOR_UC, STR_CHAIN_MAIL_A_UC, STR_CHAIN_MAIL_UC, STR_CHILLER_SEA_UC, STR_CHILLER_UC,
+        STR_CLOTHING_UC, STR_CRYSTALISK_ARMOR_SEA_UC, STR_CRYSTALISK_ARMOR_UC, STR_DEFENDER_DMG_UC, STR_DEFENDER_UC,
+        STR_DEMONIC_ARMOR_SEA_UC, STR_DEMONIC_ARMOR_UC, STR_FLYING_SUIT_UC, STR_FORCE_ARMOR_SEA_UC,
+        STR_FORCE_ARMOR_UC, STR_GANGER_OUTFIT_UC, STR_GLITTER_ARMOR_UC, STR_GRAVBALL_OUTFIT_UC, STR_GRAV_ARMOR_UC,
+        STR_GUARDIAN_UC, STR_GYM_OUTFIT_UC, STR_HEAVY_KEVLAR_ARMOR_UC, STR_HERMIT_UC, STR_HOBO_DRESS_UC,
+        STR_HOLOSUIT_UC, STR_HOVERBIKE_ARMOR_UC, STR_HYENA_RIDER_ARMOR_UC, STR_INFERNA_ARMOR_A_UC,
+        STR_INFERNA_ARMOR_SEA_UC, STR_INFERNA_ARMOR_UC, STR_IRONMAN_ARMOR_SPACE_UC, STR_IRONMAN_ARMOR_UC,
+        STR_KEVLAR_ARMOR_UC, STR_LEATHER_ARMOR_UC, STR_LINGERIE_BRA_UC, STR_LINGERIE_SET_UC, STR_LINGERIE_SET_X_UC,
+        STR_LINGERIE_TEDDY_UC, STR_LOOTED_RAIDER_BOSS_ARMOR_UC, STR_MAGE_ROBE_UC, STR_MAGICAL_GIRL_OUTFIT_SEA_UC,
+        STR_MAGICAL_GIRL_OUTFIT_UC, STR_MARTYR_OUTFIT_DREAMLAND_UC, STR_MARTYR_OUTFIT_UC, STR_MEIDO_OUTFIT_UC,
+        STR_METAL_ARMOR_UC, STR_MONOKINI_SHELL_SEA_UC, STR_MONOKINI_SHELL_UC, STR_MUSCLE_ARMOR_UC,
+        STR_NIGHTGOWN_DREAMLAND_UC, STR_NIGHTGOWN_UC, STR_NIGHT_OPS_ARMOR_UC, STR_NURSE_OUTFIT_ADV_UC,
+        STR_NURSE_OUTFIT_UC, STR_PARTY_DRESS_UC, STR_PATIENT_OUTFIT_UC, STR_PERSONAL_ARMOR_UC,
+        STR_PIR_CASTAWAY_ARMOR_UC, STR_PIR_CHAINS_UC, STR_PIR_GREMRIN_DREAMLAND_UC, STR_PIR_GREMRIN_UC,
+        STR_PIR_MINX_UC, STR_PIR_NUDE_DREAMLAND_UC, STR_PIR_NUDE_SEA_UC, STR_PIR_NUDE_UC, STR_PIR_OFFICER_UC,
+        STR_PIR_ROBBER_UC, STR_PIR_ROGUE_UC, STR_PIR_SLAVE_ARMOR_FAKE_UC, STR_PIR_SLAVE_ARMOR_UC,
+        STR_PIR_SPECTRE_DREAMLAND_UC, STR_PIR_STORM_ARMOR_UC, STR_PIR_SWASHBUCKLER_UC, STR_PIR_TOPLESS_UC,
+        STR_PLATE_MAIL_A_UC, STR_PLATE_MAIL_UC, STR_POWER_SUIT_ADV_EVA_SEA_UC, STR_POWER_SUIT_ADV_EVA_UC,
+        STR_POWER_SUIT_ADV_UC, STR_POWER_SUIT_UC, STR_POWER_SUIT_WRECKED_UC, STR_RAGS_UC, STR_REVENANT_ARMOR_UC,
+        STR_RUNT_OUTFIT_UC, STR_SAILOR_UNIFORM_UC, STR_SAVAGE_ARMOR_UC, STR_SCALE_MAIL_A_UC, STR_SCALE_MAIL_UC,
+        STR_SCOUT_OUTFIT_UC, STR_SHADOW_PIRATE_OUTFIT_DREAMLAND_UC, STR_SHADOW_PIRATE_OUTFIT_UC, STR_SMOKEY_ARMOR_UC,
+        STR_SMOKEY_MK2_ARMOR_UC, STR_SNIPER_ARMOR_UC, STR_SORCERESS_ARMOR_SEA_UC, STR_SORCERESS_ARMOR_SPACE_UC,
+        STR_SORCERESS_ARMOR_UC, STR_SP_AMBER_UC, STR_SP_BABYDOLL_FAKE_UC, STR_SP_BABYDOLL_UC, STR_SWIFTSUIT_SEA_UC,
+        STR_SWIFTSUIT_UC, STR_SWIMSUIT_SEA_UC, STR_SWIMSUIT_UC, STR_TAC_ARMOR_UC, STR_TAC_FULL_ARMOR_UC,
+        STR_TAC_VEST_UC, STR_THEBAN_DRESS_SEA_UC, STR_THEBAN_DRESS_UC, STR_THIEF_ARMOR_UC, STR_TOPLESS_SEA_UC,
+        STR_VAMPY_ROBE_UC, STR_VOODOO_ARMOR_UC, STR_WHITE_DRESS_UC, STR_ZORTRIUM_SUIT_SEA_UC, STR_ZORTRIUM_SUIT_UC]
+      figure: feminine
+    - names: [PIR_TANK.PCK, PIR_TANK_L.PCK]
+      shape: tank
+      torsoDepth: 0
+      waist: filled
+      top: slant
+      sculpt: all
+      back: drawn
+    # (and two more that cannot move and came out wrong on the general carving: The X-Com Files' Wizkid turret, a drum
+    # too tall with its barrel lost, and the 40k mod's Tauros small turret, a gun carved flat as paper. The other
+    # one-tile turrets of the three mods were built both ways and are better as they are)
+    - names: [WIZKID_TURRET.PCK, TAUROS_SMALL_TURRET.PCK]
+      shape: turret
+    # The X-Com Files' Church of Dagon: robes carved as wide as they hang, with the arms inside them; long sleeves on
+    # arms posed on their guns (arms outside the body, coloured along their length)
+    # (and posed on their bones, the elbow down under a hand that holds a gun up: a disciple's pistol arm stood
+    # beside the arm as drawn)
+    # (and the units drawn as its disciples and priests are, in other colours: The X-Com Files' ghost cultist and
+    # Brother of the Apocalypse, XPiratez's sheets NAZ_7 and COS_7)
+    - names: [DAGON, GHOST_CULTIST.PCK, BROTHER_OF_APOCALYPSE.PCK, NAZ_7.PCK, COS_7.PCK]
+      arms: both own posed elbow
+    # The X-Com Files' Red Dawn, and the 40k mod's Eldar: people under names of their own, as the HUMAN entry above;
+    # their arms are coloured along their length by their own drawings too (a sleeve, then a bare hand). The Eldar's
+    # Striking Scorpions are no animals
+    - names: [ZSRR]
+      arms: along own posed elbow
+    - names: [ELDAR]
+      arms: along own posed elbow
+      shape: upright
+      back: smooth
+    # XPiratez's punk outfits (a slave soldier's, a Lokk'Naar's): the same
+    - names: [STR_SLAVE_PUNK_UC, STR_LOKNAR_PUNK_UC]
+      arms: along own posed elbow
+    # XPiratez's men drawn on the soldiers' sheets (PIR_n, so the gals' entry above names them too): the armours drawn on
+    # the male body (layersDefaultPrefix MHUMAN: the slaves', a hero's karate outfit, the Saint's...). The gals' waist
+    # as drawn drew theirs in to a thread under the chest (a player, GitHub issue #259: "waists scarily thin"): filled
+    # out again, as before the gals' ruling
+    - names: [STR_SLAVE_NUDE_UC, STR_SLAVE_NUDE_SEA_UC, STR_SLAVE_NUDE_DREAMLAND_UC, STR_SLAVE_ARMOR_LOINCLOTH_UC,
+              STR_SLAVE_ARMOR_LOINCLOTH_SEA_UC, STR_SLAVE_ARMOR_TUNIC_UC, STR_SLAVE_ARMOR_TUNIC_A_UC,
+              STR_SLAVE_ARMOR_PIROMAN_UC, STR_SLAVE_ARMOR_PIROMAN_A_UC, STR_SLAVE_ARMOR_PIRATE_UC, STR_SLAVE_PUNK_UC,
+              STR_SLAVE_ANZUG_UC, STR_SLAVE_ARMOR_JUMPSUIT_UC, STR_SLAVE_ARMOR_DURASUIT_UC,
+              STR_SLAVE_ARMOR_TAC_VEST_UC, STR_DEFENDER_SLAVE_UC, STR_SLAVE_ARMOR_OPERATOR_UC, STR_SLAVE_ARMOR_GI_UC,
+              STR_SLAVE_ARMOR_POINTMAN_UC, STR_SLAVE_ARMOR_STRONGMAN_UC, STR_SLAVE_ARMOR_DEMOLISHER_UC,
+              STR_SLAVE_ARMOR_LEGION_UC, STR_SLAVE_ARMOR_DOOM_UC, STR_SLAVE_ARMOR_DOOM_2_UC,
+              STR_SLAVE_ARMOR_DOOM_Z_UC, STR_HERO_KARATE_OUTFIT_UC, STR_HERO_KARATE_OUTFIT_SEA_UC,
+              STR_SLAVE_ARMOR_SAINT_UC, STR_SUPER_SLAVE_ARMOR_UC, STR_BAT_GLAD_ARMOR_UC, STR_FLASH_BANG_ARMOR_UC,
+              STR_PILLOW_KNIGHT_UC, STR_SLAVE_DIVER_SEA_UC, STR_SLAVE_DIVER_UC, STR_REBELSTAR_SUIT_UC,
+              STR_REBELSTAR_SUIT_SEA_UC, STR_SLAVE_ARMOR_CENTURION_UC, STR_SLAVE_ARMOR_CENTURION_SEA_UC]
+      waist: filled
+    # what hovers on sparks: saucers and hover vehicles (X-COM's Cyberdisc and Hovertanks, TFTD's Displacers, the big
+    # mods' own). A creature that flies, a gate, a walker, a jellyfish in the sea has nothing under it
+    - names: [CYBERDISC, "*DISC", HOVERTANK, "HOVER*", DISPLACER]
+      hover: sparks
+    # 40k and ROSIGMA draw the gauntlets across the shins in diagonal views.
+    # Shape the legs from the front and sides. Match the 40k armour by ID
+    # because Final Mod Pack uses OBLITERATOR.PCK for a flying 2x2 unit.
+    - names: [OBLITERATOR_ARMOR, CHAOSCULT_OBLITERATORbattle.PCK]
+      sculpt: profiles
+    # The 40k mod's Tyranid (sheet GENE4.PCK, drawn on one frame): its front drawing alone given volume, standing upright, its
+    # four arms and two legs as that drawing has them. Carved by its eight drawings, turned and foreshortened from the sides,
+    # it was a lump of discs (a player, GitHub issue #305: "Areas cut out of legs because the gap in sprite, huge disk like
+    # mouth because of the upper claws side profile, disk like stomach because of side profile"; the owner: "simplify
+    # Tyranid - build as humanoid and only from frontal and add four arms as in the frontal sprite"). It walks on legs as a
+    # carved one-frame walker does (see reliefModel)
+    # (and its legs are what its walk frames move: below 42 in 100 of its height, the lower claws hanging beside its legs
+    # swung with them as thighs, and its legs began above their hip)
+    - names: [GENE4.PCK]
+      shape: relief
+      walk: frames
+    # The X-Com Files' Spitter (sheet SPITTER.PCK, drawn on one frame): its shell, a colour of its own on its back from the
+    # top nearly to the ground, which its walk frames don't move. Its lower part was taken for legs (below 42 in 100 of
+    # its height) and swung away from the rest as it walked: the shell is a part of its own, and stays whole on its back
+    - names: [SPITTER.PCK]
+      parts: colours
+
+interfaces:
+  - type: firstPerson
+    elements:
+      - id: button        # top bar buttons: Iso/3D, HUD, inventory, squad
+        color: 240        # battlescape palette grey-blue ramp (240-255)
+        color2: 128       # label colour, same as the soldier name on the original HUD
+      - id: panel         # info panel behind name and stats
+        color: 15
+        border: 244
+      - id: doom          # "DOOM MODE" marker on the panel
+        color: 32
+      - id: weapon        # weapon in hand on the panel
+        color: 144
+      - id: crosshairText # fire mode and shot info under the crosshair (recoloured live)
+        color: 144
+      - id: banner        # "hidden movement" during the alien turn
+        color: 144

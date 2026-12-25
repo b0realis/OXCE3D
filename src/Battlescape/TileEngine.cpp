@@ -43,6 +43,7 @@
 #include "ProjectileFlyBState.h"
 #include "MeleeAttackBState.h"
 #include "../fmath.h"
+#include "../FirstPerson/FirstPersonApi.h"
 
 namespace OpenXcom
 {
@@ -273,6 +274,14 @@ constexpr static Uint32 MaskBlockDirOffset = MaskBlockDirMul + 1;
 constexpr static Uint32 selectBit(int dir, int z)
 {
 	return 1u << (MaskBlockDirOffset + MaskBlockDirMul * z + dir);
+}
+
+// A Bresenham step crosses at most one tile per axis. Use the same
+// compass as Pathfinding, with -1 for a purely vertical step.
+constexpr int rayDirection(Position delta)
+{
+	constexpr int compass[3][3] = { {7, 0, 1}, {6, -1, 2}, {5, 4, 3} };
+	return compass[delta.y + 1][delta.x + 1];
 }
 
 constexpr static Uint32 MaskBlockDown = selectBit(-1, -1);
@@ -855,24 +864,35 @@ void iterateTilesLightMaxBound(SavedBattleGame* save, Position position, int eve
 	{
 		return pp[X] + pp[Y] * map_mul_y + pp[Z] * map_mul_z;
 	};
+	// The same 27 neighbours apply throughout this pass. Direction i uses bit i,
+	// so walking set bits visits exactly the old neighbours in the same order.
+	std::array<int, dir3dMax> offsets;
+	for (int i = 0; i < dir3dMax; ++i) offsets[i] = index(directions[i].offset);
+	// Each surface is swept from four corners. A later sweep only has
+	// work to do if another neighbour has contributed new directions.
+	// Masks grow monotonically and terrain is fixed for this pass.
+	std::vector<Uint32> sent(work.size());
 	auto callback = [&](Pos pp)
 	{
 		const auto idx = index(pp);
 		const auto c = work[idx];
-
-		const auto check = c & ~getBlockDir(blockCache[idx]);
-		if (check)
+		if (sent[idx] == c) return;
+		sent[idx] = c;
+		auto check = c & ~getBlockDir(blockCache[idx]);
+#if defined(__GNUC__) || defined(__clang__)
+		while (check)
 		{
-			for (const auto& d : directions)
-			{
-				if (d.mask & check)
-				{
-					work[index(add(pp, d.offset))] |= c & d.next;
-				}
-			}
+			const int i = __builtin_ctz(check);
+			work[idx + offsets[i]] |= c & directions[i].next;
+			check &= check - 1;
 		}
+#else
+		for (int i = 0; i < dir3dMax; ++i)
+		{
+			if (check & directions[i].mask) work[idx + offsets[i]] |= c & directions[i].next;
+		}
+#endif
 	};
-
 
 	iterateVolume(Pos{position.x, position.y, position.z}, eventRadius, maxRange, gsMap, save->getMapSizeZ(), callback);
 }
@@ -936,34 +956,30 @@ TileEngine::~TileEngine()
   */
 void TileEngine::calculateSunShading(MapSubset gs)
 {
-	int power = 15 - _save->getGlobalShade();
+	const int power = 15 - _save->getGlobalShade();
+	if (_save->getGlobalShade() > 4)
+	{
+		iterateTiles(_save, gs, [&](Tile *tile) { tile->addLight(power, LL_AMBIENT); });
+		return;
+	}
 
-	iterateTiles(
-		_save,
-		gs,
-		[&](Tile* tile)
+	// In daylight the shadow depends on the sum of all obstructions above
+	// this floor. Walk each column once, shading before adding its own roof.
+	gs = MapSubset::intersection(gs, MapSubset{ _save->getMapSizeX(), _save->getMapSizeY() });
+	for (int y = gs.beg_y; y < gs.end_y; ++y)
+	{
+		for (int x = gs.beg_x; x < gs.end_x; ++x)
 		{
-			int currLight = power;
-
-			// At night/dusk sun isn't dropping shades blocked by roofs
-			if (_save->getGlobalShade() <= 4)
+			int block = 0;
+			for (int z = _save->getMapSizeZ() - 1; z >= 0; --z)
 			{
-				int block = 0;
-				int x = tile->getPosition().x;
-				int y = tile->getPosition().y;
-				for (int z = _save->getMapSizeZ()-1; z > tile->getPosition().z ; z--)
-				{
-					block += blockage(_save->getTile(Position(x, y, z)), O_FLOOR, DT_NONE);
-					block += blockage(_save->getTile(Position(x, y, z)), O_OBJECT, DT_NONE, Pathfinding::DIR_DOWN);
-				}
-				if (block>0)
-				{
-					currLight -= 2;
-				}
+				auto *tile = _save->getTile(Position(x, y, z));
+				tile->addLight(power - (block > 0 ? 2 : 0), LL_AMBIENT);
+				block += blockage(tile, O_FLOOR, DT_NONE);
+				block += blockage(tile, O_OBJECT, DT_NONE, Pathfinding::DIR_DOWN);
 			}
-			tile->addLight(currLight, LL_AMBIENT);
 		}
-	);
+	}
 }
 
 /// amount of light a fire generates from tile
@@ -980,7 +996,10 @@ const int unitFireLightPowerStunned = 10;
   */
 void TileEngine::calculateTerrainBackground(MapSubset gs)
 {
-	// add lighting of fire
+	// Only cache overlapping lights. Sparse maps and single lamps take the
+	// ordinary path without a full pass over the target area.
+	std::vector<Uint8> levels;
+	int sources = 0;
 	iterateTiles(
 		_save,
 		mapAreaExpand(gs, getMaxStaticLightDistance() - 1),
@@ -1015,7 +1034,19 @@ void TileEngine::calculateTerrainBackground(MapSubset gs)
 			{
 				currLight = getMaxStaticLightDistance() - 1;
 			}
-			addLight(gs, tile->getPosition(), currLight, LL_FIRE);
+			if (currLight <= 0) return;
+			if (++sources == 5)
+			{
+				// Pack current maxima in map order, including ambient light and
+				// the earlier lamps. Enhanced lighting skips unchanged tiles.
+				levels.resize(_save->getMapSizeXYZ());
+				const bool enhanced = (getEnhancedLighting() & 1) != 0;
+				iterateTiles(_save, gs, [&](Tile *target, int idx)
+				{
+					levels[idx] = enhanced && !_lightPropagationTempNeedUpdate[idx] ? 255 : target->getLightMulti(LL_FIRE);
+				});
+			}
+			addLight(gs, tile->getPosition(), currLight, LL_FIRE, levels.empty() ? nullptr : levels.data());
 		}
 	);
 }
@@ -1135,13 +1166,29 @@ void TileEngine::calculateLighting(LightLayers layer, Position position, int eve
 
 	if (terrianChanged)
 	{
+		const auto area = position != invalid ? MapSubset::intersection(mapArea(position, eventRadius + 1), gsMap) : gsMap;
+		// Each vertical edge is queried from up to eight neighbouring tiles.
+		// Keep the full blockage values, including the border outside the map.
+		const auto bounds = mapAreaExpand(area, 1);
+		struct Vertical { int up = 255, down = 255; };
+		std::vector<Vertical> vertical(size_t(bounds.size_x()) * bounds.size_y() * _save->getMapSizeZ());
+		auto slot = [&](Position p)
+		{
+			return (p.z * bounds.size_y() + p.y - bounds.beg_y) * bounds.size_x() + p.x - bounds.beg_x;
+		};
+		iterateTiles(_save, bounds, [&](Tile *tile)
+		{
+			vertical[slot(tile->getPosition())] = {
+				verticalBlockage(tile, _save->getAboveTile(tile), DT_NONE),
+				verticalBlockage(tile, _save->getBelowTile(tile), DT_NONE)
+			};
+		});
+
 		iterateTiles(
-			_save,
-			position != invalid ? mapArea(position, eventRadius + 1) : gsMap,
-			[&](Tile* tile)
+			_save, area,
+			[&](Tile* tile, int index)
 			{
 				const auto currPos = tile->getPosition();
-				const auto index = _save->getTileIndex(currPos);
 				const auto* mapData = tile->getMapData(O_OBJECT);
 				auto& cache = _blockVisibility[index];
 
@@ -1156,46 +1203,38 @@ void TileEngine::calculateLighting(LightLayers layer, Position position, int eve
 				}
 				addSmoke(cache, tile->getSmoke() > 0);
 				addFire(cache, tile->getFire() > 0);
-				addBlockUp(cache, verticalBlockage(tile, _save->getAboveTile(tile), DT_NONE) > 127);
-				addBlockDown(cache, verticalBlockage(tile, _save->getBelowTile(tile), DT_NONE) > 127);
+				const auto [up, down] = vertical[slot(currPos)];
+				addBlockUp(cache, up > 127);
+				addBlockDown(cache, down > 127);
 				for (int dir = 0; dir < 8; ++dir)
 				{
 					Position pos = {};
 					Pathfinding::directionToVector(dir, &pos);
 					auto* tileNext = _save->getTile(currPos + pos);
-					auto result = 0;
 
-					result = horizontalBlockage(tile, tileNext, DT_NONE, true);
-					addBigWallDir(cache, dir, (result == -1));
-
-					result = horizontalBlockage(tile, tileNext, DT_NONE);
+					// Ignoring an absent object changes nothing. A big-wall hit
+					// also requires an object in the destination tile.
+					const int result = horizontalBlockage(tile, tileNext, DT_NONE);
+					const bool testWall = mapData && tileNext && tileNext->getMapData(O_OBJECT);
+					addBigWallDir(cache, dir, (testWall ? horizontalBlockage(tile, tileNext, DT_NONE, true) : result) == -1);
 					addBlockDir(cache, dir, 0, (result > 127 || result == -1));
 
-					tileNext = _save->getTile(currPos + pos + Position{ 0, 0, 1 });
-					addBlockDir(cache, dir, 1, verticalBlockage(tile, tileNext, DT_NONE) > 127);
-
-					tileNext = _save->getTile(currPos + pos + Position{ 0, 0, -1 });
-					addBlockDir(cache, dir, -1, verticalBlockage(tile, tileNext, DT_NONE) > 127);
+					// Factor verticalBlockage for a one-level diagonal into both
+					// columns. Only a downward step crosses the same-level edge.
+					// Keep its signed big-wall result (-1) until after the sum.
+					const auto [nextUp, nextDown] = vertical[slot(currPos + pos)];
+					addBlockDir(cache, dir, 1, up + nextUp > 127);
+					addBlockDir(cache, dir, -1, down + result + nextDown > 127);
 				}
 
 				_lightPropagationTerrainBlocking[index] = getBlockDir(cache);
-				//HACK: some times light can lit wall objects even if its can't propagate through them,
-				// for simplicity we consider them transparent.
-				// But if is already big wall then next step to big wall is blocked.
-				if (tile->getMapData(O_OBJECT) == nullptr || tile->getMapData(O_OBJECT)->getBigWall())
+				// Allow light to reach big walls. The first loop already cached the
+				// skip-object blockage for each direction, including diagonal walls.
+				if (!mapData || mapData->getBigWall())
 				{
 					for (int dir = 0; dir < 8; ++dir)
 					{
-						Position pos = {};
-						Pathfinding::directionToVector(dir, &pos);
-						auto* tileNext = _save->getTile(currPos + pos);
-						auto result = 0;
-
-						result = horizontalBlockage(tile, tileNext, DT_NONE, true);
-						if (result == -1)
-						{
-							_lightPropagationTerrainBlocking[index] &= ~selectBit(dir, 0);
-						}
+						if (getBigWallDir(cache, dir)) _lightPropagationTerrainBlocking[index] &= ~selectBit(dir, 0);
 					}
 				}
 			}
@@ -1231,13 +1270,33 @@ void TileEngine::calculateLighting(LightLayers layer, Position position, int eve
 	if (layer <= LL_UNITS) calculateUnitLighting(gsDynamic);
 }
 
+// Distances are translation invariant. Store whole rows for the common
+// fire and lamp radii so an overlap test reads just two contiguous bytes.
+// Use the game's own rounding, including the taller vertical tile spacing.
+namespace
+{
+struct LightFalloff
+{
+	static constexpr int radius = 16;
+	Uint8 rows[radius + 1][radius + 1][2 * radius + 1];
+
+	LightFalloff()
+	{
+		for (int z = 0; z <= radius; ++z)
+			for (int y = 0; y <= radius; ++y)
+				for (int x = -radius; x <= radius; ++x)
+					rows[z][y][x + radius] = (int)Round(Position::distance(Position(x, y, z).toVoxel(), Position()) / Position::TileXY);
+	}
+};
+}
+
 /**
  * Adds circular light pattern starting from center and losing power with distance travelled.
  * @param center Center.
  * @param power Power.
  * @param layer Light is separated in 4 layers: Ambient, Tiles, Items, Units.
  */
-void TileEngine::addLight(MapSubset gs, Position center, int power, LightLayers layer)
+void TileEngine::addLight(MapSubset gs, Position center, int power, LightLayers layer, Uint8 *levels)
 {
 	if (power <= 0)
 	{
@@ -1253,39 +1312,21 @@ void TileEngine::addLight(MapSubset gs, Position center, int power, LightLayers 
 	const auto accuracy = TileEngine::voxelTileSize / divide;
 	const auto offsetCenter = (accuracy / 2 + Position(-1, -1, (ground ? 0 : accuracy.z/4) - tileHeight * accuracy.z / 24));
 	const auto offsetTarget = (accuracy / 2 + Position(-1, -1, 0));
-	const auto clasicLighting = !(getEnhancedLighting() & ((fire ? 1 : 0) | (items ? 2 : 0) | (units ? 4 : 0)));
+	const auto classicLighting = !(getEnhancedLighting() & ((fire ? 1 : 0) | (items ? 2 : 0) | (units ? 4 : 0)));
 	const auto topTargetVoxel = static_cast<Sint16>(_save->getMapSizeZ() * accuracy.z - 1);
 	const auto topCenterVoxel = static_cast<Sint16>((getBlockUp(_blockVisibility[_save->getTileIndex(center)]) ? (center.z + 1) : _save->getMapSizeZ()) * accuracy.z - 1);
 	const auto maxFirePower = std::min(15, getMaxStaticLightDistance() - 1);
 	const auto gsInter = MapSubset::intersection(gs, mapArea(center, power - 1));
 
-	iterateTiles(
-		_save,
-		gsInter,
-		[&](Tile* tile, int idx)
+	auto apply = [&](int idx, int currLight, int targetLight)
+	{
+		Tile *tile = _save->getTile(idx);
+		if (!classicLighting)
 		{
 			const auto target = tile->getPosition();
 			const auto diff = target - center;
-			const auto distance = (int)Round(Position::distance(target.toVoxel(), center.toVoxel()) / Position::TileXY);
-			const auto targetLight = tile->getLightMulti(layer);
-			auto currLight = power - distance;
-
-			if (currLight <= targetLight)
-			{
-				return;
-			}
-			if (clasicLighting)
-			{
-				tile->addLight(currLight, layer);
-				return;
-			}
-			if (_lightPropagationTempNeedUpdate[idx] == 0)
-			{
-				return;
-			}
-
 			Position startVoxel = (center * accuracy) + offsetCenter;
-			Position endVoxel = (target * accuracy) + offsetTarget + Position(0, 0, std::max(0, (_blockVisibility[_save->getTileIndex(target)].height - 1) / (2 * divide)));
+			Position endVoxel = (target * accuracy) + offsetTarget + Position(0, 0, std::max(0, (_blockVisibility[idx].height - 1) / (2 * divide)));
 			Position offsetA{ 1, 0, 0 };
 			Position offsetB{ -1, 1, 0 };
 			if ((diff.x > 0) ^ (diff.y > 0))
@@ -1309,19 +1350,22 @@ void TileEngine::addLight(MapSubset gs, Position center, int power, LightLayers 
 
 			auto calculateBlock = [&](Position point, Position &lastPoint, int &light, int &steps)
 			{
-				const auto height = (point.z % accuracy.z) * divide;
-				point = point / accuracy;
 				if (light <= 0)
 				{
 					return true;
 				}
+				// Fixed divisors let the compiler avoid integer division on each sample.
+				constexpr auto fireStep = TileEngine::voxelTileSize / 8;
+				constexpr auto otherStep = TileEngine::voxelTileSize / 4;
+				const auto height = fire ? (point.z % fireStep.z) * 8 : (point.z % otherStep.z) * 4;
+				point = fire ? point / fireStep : point / otherStep;
 				if (point == lastPoint)
 				{
 					return false;
 				}
 
 				const auto difference = point - lastPoint;
-				const auto dir = Pathfinding::vectorToDirection(difference);
+				const auto dir = rayDirection(difference);
 				const auto& cache = _blockVisibility[_save->getTileIndex(lastPoint)];
 
 				auto result = getBlockDir(cache, dir, difference.z);
@@ -1372,12 +1416,65 @@ void TileEngine::addLight(MapSubset gs, Position center, int power, LightLayers 
 			);
 
 			currLight = (lightA + lightB) / 2;
-			if (currLight > targetLight)
+			if (currLight <= targetLight) return;
+		}
+		tile->addLight(currLight, layer);
+		if (levels) levels[idx] = tile->getLightMulti(layer);
+	};
+
+	if (power <= LightFalloff::radius + 1)
+	{
+		static const LightFalloff falloff;
+		const auto area = MapSubset::intersection(gsInter, MapSubset{ _save->getMapSizeX(), _save->getMapSizeY() });
+		if (!area) return;
+		for (int z = 0; z < _save->getMapSizeZ(); ++z)
+		{
+			const int dz = std::abs(z - center.z);
+			if (dz >= power) continue;
+			for (int y = area.beg_y; y < area.end_y; ++y)
 			{
-				tile->addLight(currLight, layer);
+				const auto *row = falloff.rows[dz][std::abs(y - center.y)] + (area.beg_x - center.x + LightFalloff::radius);
+				const int start = _save->getTileIndex(Position(area.beg_x, y, z));
+				int i = 0;
+				if (levels)
+				{
+					// Most overlapping lamps cannot improve even one tile. Check
+					// eight at a time without branching so compilers can vectorize it.
+					for (; i + 8 <= area.size_x(); i += 8)
+					{
+						bool brighter = false;
+						for (int j = i; j < i + 8; ++j)
+							brighter |= row[j] + levels[start + j] < power;
+						if (!brighter) continue;
+						for (int j = i; j < i + 8; ++j)
+						{
+							const int light = power - row[j];
+							if (light > levels[start + j]) apply(start + j, light, levels[start + j]);
+						}
+					}
+				}
+				for (; i < area.size_x(); ++i)
+				{
+					const int light = power - row[i];
+					const int idx = start + i;
+					if (!levels && (light <= 0 || (!classicLighting && !_lightPropagationTempNeedUpdate[idx]))) continue;
+					const int current = levels ? levels[idx] : _save->getTile(idx)->getLightMulti(layer);
+					if (light > current) apply(idx, light, current);
+				}
 			}
 		}
-	);
+		return;
+	}
+
+	// Wider mod lights use the original distance formula.
+	iterateTiles(_save, gsInter, [&](Tile *tile, int idx)
+	{
+		if (!classicLighting && !_lightPropagationTempNeedUpdate[idx]) return;
+		const int light = power - (int)Round(Position::distance(tile->getPosition().toVoxel(), center.toVoxel()) / Position::TileXY);
+		if (light <= 0) return;
+		const int current = tile->getLightMulti(layer);
+		if (light > current) apply(idx, light, current);
+	});
 }
 
 /**
@@ -1531,6 +1628,28 @@ bool TileEngine::calculateUnitsInFOV(BattleUnit* unit, const Position eventPos, 
 	return false;
 }
 
+// Tile visibility and trajectory queries must stop at exactly the same
+// obstruction. Sight only consumes clear points, trajectories include the hit.
+template<typename Cache, typename Visit>
+static bool traceTiles(const SavedBattleGame *save, const Cache &blocks, Position origin, Position target, Visit visit)
+{
+	Position lastPoint = origin;
+	return calculateLineHelper(origin, target,
+		[&](Position point)
+		{
+			const Position difference = point - lastPoint;
+			const int dir = rayDirection(difference);
+			const auto& cache = blocks[save->getTileIndex(lastPoint)];
+			const bool blocked = getBlockDir(cache, dir, difference.z)
+				&& !(difference.z == 0 && point == target && dir >= 0 && getBigWallDir(cache, dir));
+			visit(point, blocked);
+			lastPoint = point;
+			return blocked;
+		},
+		[](Position) { return false; }
+	);
+}
+
 /**
 * Calculates line of sight of tiles for a player controlled soldier.
 * If supplied with an event position differing from the soldier's position, it will only
@@ -1575,7 +1694,24 @@ void TileEngine::calculateTilesInFOV(BattleUnit *unit, const Position eventPos, 
 
 	//Variables for finding the tiles to test based on the view direction.
 	Position posTest;
-	std::vector<Position> _trajectory;
+	// Rays overlap heavily. Trace each in full, but only look up a tile in
+	// the unit's persistent visibility set once during this sweep.
+	std::vector<Uint8> visited;
+	auto reveal = [&](Position pos, bool blocked)
+	{
+		if (blocked) return;
+		const int index = _save->getTileIndex(pos);
+		if (visited[index]) return;
+		visited[index] = 1;
+		Tile *tile = _save->getTile(index);
+		if (!unit->addToVisibleTiles(tile)) return;
+		tile->setVisible(+1);
+		tile->setDiscovered(true, O_FLOOR);
+
+		// Walls to the east and south are visible from this tile too.
+		if (auto *east = _save->getTile(pos + Position(1, 0, 0))) east->setDiscovered(true, O_WESTWALL);
+		if (auto *south = _save->getTile(pos + Position(0, 1, 0))) south->setDiscovered(true, O_NORTHWALL);
+	};
 	bool swap = (direction == 0 || direction == 4);
 	const int signX[8] = { +1, +1, +1, +1, -1, -1, -1, -1 };
 	const int signY[8] = { -1, -1, -1, +1, +1, +1, -1, -1 };
@@ -1618,7 +1754,8 @@ void TileEngine::calculateTilesInFOV(BattleUnit *unit, const Position eventPos, 
 
 						if (_save->getTile(posTest)) //inside map?
 						{
-							// this sets tiles to discovered if they are in LOS - tile visibility is not calculated in voxelspace but in tilespace
+							// An event outside this observer's arc needs no scratch space.
+							if (visited.empty()) visited.resize(_save->getMapSizeXYZ());
 							// large units have "4 pair of eyes"
 							int size = unit->getArmor()->getSize();
 							for (int xo = 0; xo < size; xo++)
@@ -1626,31 +1763,7 @@ void TileEngine::calculateTilesInFOV(BattleUnit *unit, const Position eventPos, 
 								for (int yo = 0; yo < size; yo++)
 								{
 									Position poso = posSelf + Position(xo, yo, 0);
-									_trajectory.clear();
-									int tst = calculateLineTile(poso, posTest, _trajectory);
-									if (tst > 127)
-									{
-										//Vision impacted something before reaching posTest. Throw away the impact point.
-										_trajectory.pop_back();
-									}
-									//Reveal all tiles along line of vision. Note: needed due to width of bresenham stroke.
-									for (const auto& posVisited : _trajectory)
-									{
-										//Add tiles to the visible list only once. BUT we still need to calculate the whole trajectory as
-										// this bresenham line's period might be different from the one that originally revealed the tile.
-										if (!unit->hasVisibleTile(_save->getTile(posVisited)))
-										{
-											unit->addToVisibleTiles(_save->getTile(posVisited));
-											_save->getTile(posVisited)->setVisible(+1);
-											_save->getTile(posVisited)->setDiscovered(true, O_FLOOR);
-
-											// walls to the east or south of a visible tile, we see that too
-											Tile* t = _save->getTile(Position(posVisited.x + 1, posVisited.y, posVisited.z));
-											if (t) t->setDiscovered(true, O_WESTWALL);
-											t = _save->getTile(Position(posVisited.x, posVisited.y + 1, posVisited.z));
-											if (t) t->setDiscovered(true, O_NORTHWALL);
-										}
-									}
+									traceTiles(_save, _blockVisibility, poso, posTest, reveal);
 								}
 							}
 						}
@@ -2121,7 +2234,8 @@ int TileEngine::checkVoxelExposure(Position *originVoxel, Tile *tile, BattleUnit
 
 	// vector manipulation to make scan work in view-space
 	Position relPos = targetVoxel - *originVoxel;
-	float normal = unitRadius/sqrt((float)(relPos.x*relPos.x + relPos.y*relPos.y));
+	const int horizontalSquared = relPos.x*relPos.x + relPos.y*relPos.y;
+	float normal = horizontalSquared ? unitRadius/sqrt((float)horizontalSquared) : 0.0f; // straight above or below: no side to scan (divided by zero before)
 	int relX = floor(((float)relPos.y)*normal+0.5);
 	int relY = floor(((float)-relPos.x)*normal+0.5);
 
@@ -2189,6 +2303,17 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 
 	if (potentialUnit == excludeUnit) return false; //skip self
 
+	// (OpenXcom3D: setting "Realistic hitboxes": a big unit's picture stands in its middle, where
+	// its tiles meet, so the tile's middle can lie short of it, and lines aimed there never reach
+	// it: the scan aims at the unit's middle instead, and a hit on any of its tiles counts
+	// (GitHub issue #57). One-tile units have their middle there already.)
+	const bool spriteAim = !_gameShapesOnly && potentialUnit->getArmor()->getSize() > 1 && FirstPerson::spriteHitboxes(_save->getBattleState());
+	if (spriteAim)
+	{
+		const int bigSize = potentialUnit->getArmor()->getSize();
+		targetVoxel.x = potentialUnit->getPosition().x * 16 + 8 * bigSize;
+		targetVoxel.y = potentialUnit->getPosition().y * 16 + 8 * bigSize;
+	}
 	int targetMinHeight = targetVoxel.z - tile->getTerrainLevel();
 	targetMinHeight += potentialUnit->getFloatHeight();
 
@@ -2207,7 +2332,8 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 	}
 	// vector manipulation to make scan work in view-space
 	Position relPos = targetVoxel - *originVoxel;
-	float normal = unitRadius/sqrt((float)(relPos.x*relPos.x + relPos.y*relPos.y));
+	const int horizontalSquared = relPos.x*relPos.x + relPos.y*relPos.y;
+	float normal = horizontalSquared ? unitRadius/sqrt((float)horizontalSquared) : 0.0f; // straight above or below: no side to scan (divided by zero before)
 	int relX = floor(((float)relPos.y)*normal+0.5);
 	int relY = floor(((float)-relPos.x)*normal+0.5);
 
@@ -2239,7 +2365,17 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 			scanVoxel->y=targetVoxel.y + sliceTargets[j*2+1];
 			_trajectory.clear();
 			int test = calculateLineVoxel(*originVoxel, *scanVoxel, false, &_trajectory, excludeUnit);
-			if (test == V_UNIT)
+			if (test == V_UNIT && spriteAim)
+			{
+				// (OpenXcom3D: on any of the big unit's tiles, see above)
+				const Position hitTile = _trajectory.at(0).toTile(), unitAt = potentialUnit->getPosition();
+				if (hitTile.x >= unitAt.x && hitTile.x <= unitAt.x + targetSize && hitTile.y >= unitAt.y && hitTile.y <= unitAt.y + targetSize &&
+					_trajectory.at(0).z >= targetMinHeight && _trajectory.at(0).z <= targetMaxHeight)
+				{
+					return true;
+				}
+			}
+			else if (test == V_UNIT)
 			{
 				for (int x = 0; x <= targetSize; ++x)
 				{
@@ -2536,6 +2672,10 @@ bool TileEngine::checkReactionFire(BattleUnit *unit, const BattleAction &origina
 			reactor->count += 1;
 			reactor = getReactor(spotters, unit);
 		}
+	}
+	if (result)
+	{
+		FirstPerson::reactionFiredAt(_save->getBattleState(), unit); // (OpenXcom3D: a walk in 3D stops too, as one on the map)
 	}
 	return result;
 }
@@ -2882,6 +3022,7 @@ bool TileEngine::tryReaction(ReactionScore *reaction, BattleUnit *target, const 
 				}
 				else
 				{
+					FirstPerson::reactionAkimbo(_save->getBattleState(), action); // (OpenXcom3D: the other hand's gun along, when akimbo is marked)
 					_save->getBattleGame()->statePushBack(new ProjectileFlyBState(_save->getBattleGame(), action));
 				}
 				return true;
@@ -3141,33 +3282,42 @@ bool TileEngine::hitUnit(BattleActionAttack attack, BattleUnit *target, const Po
 	{
 		return false;
 	}
+	RuleDamageType overkillType; // (OpenXcom3D: setting "Obliteration" On or Override, the original games' explosions, lasers and plasma with overkill)
+	type = FirstPerson::overkillDamageType(_save->getMod(), type, overkillType, attack.damage_item ? attack.damage_item->getRules()->getPower() : 0, damage); // (a heavy round's bullet: see BulletBurstsFromPower; none under 50 damage)
 
 	const int healthOrig = target->getHealth();
 	const int stunLevelOrig = target->getStunlevel();
+	const bool wasOut = target->isOutThresholdExceed(); // (OpenXcom3D: setting "Detailed hit log", see below)
+	const int armorOrig = FirstPerson::armorPoints(target); // (OpenXcom3D: setting "Damage numbers", the armour a hit takes off)
+	const int shieldOrig = FirstPerson::shieldPoints(_save->getBattleState(), target); // (and what it takes off a mod's energy shield)
 
+	FirstPerson::noteHealthDamage(nullptr, nullptr, 0, nullptr, false); // (OpenXcom3D: setting "Damage numbers" Overkill, the health the hit takes before the game's floor: see BattleUnit::damage)
 	target->damage(relative, damage, type, _save, attack);
 
 	const int healthDamage = healthOrig - target->getHealth();
 	const int stunDamage = target->getStunlevel() - stunLevelOrig;
+	FirstPerson::unitDamaged(_save->getBattleState(), target, healthDamage, armorOrig - FirstPerson::armorPoints(target), stunDamage, shieldOrig - FirstPerson::shieldPoints(_save->getBattleState(), target), FirstPerson::lastHealthDamage(), type); // (OpenXcom3D: setting "Damage numbers", and the hit's blood)
+	FirstPerson::unitHitLanded(_save, target, relative, type, damage, healthOrig, attack); // (OpenXcom3D: setting "Obliteration", the same overkill decision as corpse removal; "Gore", one far past its health sprays)
+	FirstPerson::armourChipped(_save->getBattleState(), target, healthDamage + armorOrig - FirstPerson::armorPoints(target), relative, type); // (OpenXcom3D: a chip of the body flies from where it was struck for every 10 points the hit took off it)
 
 	// hit log
 	if (attack.attacker)
 	{
+		HitLogEntryType entry = HITLOG_NO_DAMAGE;
 		if (healthDamage > 0 || stunDamage > 0)
 		{
 			int damagePercent = ((healthDamage + stunDamage) * 100) / target->getBaseStats()->health;
-			if (damagePercent <= 20)
-			{
-				_save->appendToHitLog(HITLOG_SMALL_DAMAGE, attack.attacker->getFaction());
-			}
-			else
-			{
-				_save->appendToHitLog(HITLOG_BIG_DAMAGE, attack.attacker->getFaction());
-			}
+			entry = damagePercent <= 20 ? HITLOG_SMALL_DAMAGE : HITLOG_BIG_DAMAGE;
+		}
+		// (OpenXcom3D: setting "Detailed hit log": whom the hit hurt, by how much, and whether it fell, after the word)
+		const std::string detail = FirstPerson::hitLogDetail(_save->getBattleState(), target, healthDamage, stunDamage, wasOut);
+		if (detail.empty())
+		{
+			_save->appendToHitLog(entry, attack.attacker->getFaction());
 		}
 		else
 		{
-			_save->appendToHitLog(HITLOG_NO_DAMAGE, attack.attacker->getFaction());
+			_save->appendToHitLog(entry, attack.attacker->getFaction(), detail);
 		}
 	}
 
@@ -3229,7 +3379,7 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
 	}
 
 	voxelCheckFlush();
-	const VoxelType part = (terrainMeleeTilePart > 0) ? (VoxelType)terrainMeleeTilePart : voxelCheck(center, attack.attacker);
+	const VoxelType part = (terrainMeleeTilePart > 0) ? (VoxelType)terrainMeleeTilePart : voxelCheck(center, attack.attacker, false, false, nullptr, true); // (OpenXcom3D: the impact, see voxelCheck)
 	const int damage = type->getRandomDamage(power);
 	const int tileFinalDamage = type->getTileFinalDamage(type->getRandomDamageForTile(power, damage));
 	if (part >= V_FLOOR && part <= V_OBJECT)
@@ -3271,6 +3421,11 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
 	else if (part == V_UNIT)
 	{
 		BattleUnit *bu = tile->getOverlappingUnit(_save);
+		if (bu && bu->getHealth() <= 0) // (OpenXcom3D: setting "Gore", the pellets after the one that killed it count toward the shot's spray)
+		{
+			const int sz = bu->getArmor()->getSize() * 8;
+			FirstPerson::deadUnitHit(_save, bu, center - (bu->getPosition().toVoxel() + Position(sz, sz, bu->getFloatHeight() - tile->getTerrainLevel())), damage, type, attack);
+		}
 		if (bu && bu->getHealth() > 0)
 		{
 			int verticaloffset = 0;
@@ -3280,9 +3435,18 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
 			}
 			const int sz = bu->getArmor()->getSize() * 8;
 			const Position target = bu->getPosition().toVoxel() + Position(sz,sz, bu->getFloatHeight() - tile->getTerrainLevel());
-			const Position relative = (center - target) - Position(0,0,verticaloffset);
+			Position relative = (center - target) - Position(0,0,verticaloffset);
+			// (OpenXcom3D: setting "Realistic hitboxes": a round met the unit's picture, a card
+			// through its middle, so where it struck says little about the side it came from: the
+			// point is pushed out towards the shooter, see FirstPerson::spriteHitRelative.)
+			if (rangeAtack && attack.attacker && attack.attacker != bu && FirstPerson::spriteHitboxes(_save->getBattleState()))
+			{
+				relative = FirstPerson::spriteHitRelative(relative, bu, attack.attacker);
+			}
 
+			const int healthBefore = bu->getHealth(), stunBefore = bu->getStunlevel();
 			hitUnit(attack, bu, relative, damage, type, rangeAtack);
+			FirstPerson::unitStruck(_save->getBattleState(), bu, healthBefore, stunBefore); // (OpenXcom3D: a strike that did no harm marks the crosshair)
 			if (bu->getFire())
 			{
 				effectGenerated = 2;
@@ -3293,6 +3457,7 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
 	if (terrainChanged || effectGenerated)
 	{
 		applyGravity(tile);
+		if (terrainChanged) FirstPerson::settlePileAbove(_save, tile);
 		LightLayers layer = LL_ITEMS;
 		if (part == V_FLOOR && _save->getTile(tilePos - Position(0, 0, 1)))
 		{
@@ -3448,6 +3613,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 						}
 						for (auto* bi : toRemove)
 						{
+							FirstPerson::itemBlasted(_save->getBattleState(), bi, center, type, attack.type == BA_SELF_DESTRUCT ? attack.attacker : nullptr); // (OpenXcom3D: setting "Obliteration", a body on the floor bursts in 3D)
 							_save->removeItem(bi);
 						}
 
@@ -3512,6 +3678,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 	// now detonate the tiles affected by explosion
 	if (type->ToTile > 0.0f)
 	{
+		FirstPerson::blastReached(_save->getBattleState(), center, tilesAffected); // (OpenXcom3D: window glass in the 3D view shatters)
 		for (auto& pair : tilesAffected)
 		{
 			if (detonate(pair.first, pair.second))
@@ -4309,41 +4476,9 @@ int TileEngine::closeUfoDoors()
  */
 int TileEngine::calculateLineTile(Position origin, Position target, std::vector<Position> &trajectory)
 {
-	Position lastPoint = origin;
-	int steps = 0;
-
-	bool hit = calculateLineHelper(origin, target,
-		[&](Position point)
-		{
-			trajectory.push_back(point);
-
-			const Position difference = point - lastPoint;
-			const int dir = Pathfinding::vectorToDirection(difference);
-			const auto& cache = _blockVisibility[_save->getTileIndex(lastPoint)];
-
-			bool result = getBlockDir(cache, dir, difference.z);
-			if (result && difference.z == 0 && getBigWallDir(cache, dir))
-			{
-				if (point == target)
-				{
-					result = false;
-				}
-			}
-
-			steps++;
-			lastPoint = point;
-			return result;
-		},
-		[&](Position point)
-		{
-			return false;
-		}
-	);
-	if (hit)
-	{
-		return 256;
-	}
-	return 0;
+	const bool hit = traceTiles(_save, _blockVisibility, origin, target,
+		[&](Position point, bool) { trajectory.push_back(point); });
+	return hit ? 256 : 0;
 }
 
 /**
@@ -4360,6 +4495,15 @@ int TileEngine::calculateLineTile(Position origin, Position target, std::vector<
 VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible)
 {
 	VoxelType result;
+	// (OpenXcom3D: the line's start and end, and its number, for the units' pictures it meets while
+	// it's walked; see voxelCheck)
+	const Position outerLineOrigin = _lineOrigin, outerLineTarget = _lineTarget;
+	const unsigned outerLineSerial = _lineSerial;
+	_lineOrigin = origin;
+	_lineTarget = target;
+	_lineSerial = ++_linesWalked;
+	// (OpenXcom3D: a round that met a unit's picture stops on the unit's own tiles, see FirstPerson::spriteImpact)
+	auto impactAt = [&](const Position &point) { return result == V_UNIT && _spriteHitUnit ? FirstPerson::spriteImpact(_save, _spriteHitUnit, point) : point; };
 	bool excludeAllUnits = false;
 	if (_save->isBeforeGame())
 	{
@@ -4379,7 +4523,7 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 			{
 				if (trajectory)
 				{ // store the position of impact
-					trajectory->push_back(point);
+					trajectory->push_back(impactAt(point));
 				}
 				return true;
 			}
@@ -4393,13 +4537,16 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 			{
 				if (trajectory != 0)
 				{ // store the position of impact
-					trajectory->push_back(point);
+					trajectory->push_back(impactAt(point));
 				}
 				return true;
 			}
 			return false;
 		}
 	);
+	_lineOrigin = outerLineOrigin;
+	_lineTarget = outerLineTarget;
+	_lineSerial = outerLineSerial;
 	if (hit)
 	{
 		return result;
@@ -4421,6 +4568,10 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 int TileEngine::calculateParabolaVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, double curvature, const Position delta)
 {
 	if (target == origin) return V_EMPTY;//just in case
+
+	// (OpenXcom3D: setting "Realistic hitboxes": the pictures the curve's steps meet face its start,
+	// as a straight line's do; see FirstPerson::ArcLines)
+	const FirstPerson::ArcLines arcLines(_save, origin);
 
 	int result = V_EMPTY;
 	Position lastPosition = origin;
@@ -4526,7 +4677,7 @@ bool TileEngine::isVoxelVisible(Position voxel)
  * @param excludeAllBut If set, the only unit to be considered for ray hits.
  * @return The objectnumber(0-3) or unit(4) or out of map (5) or -1 (hit nothing).
  */
-VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut)
+VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut, bool impact)
 {
 	if (voxel.x < 0 || voxel.y < 0 || voxel.z < 0) //preliminary out of map
 	{
@@ -4552,8 +4703,20 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 		_cacheTileBelow = tileBelow;
  	}
 
+	// (OpenXcom3D: setting "Realistic hitboxes": in a line of fire a unit is hit where the line
+	// crosses its picture, a card standing where the 3D view draws it, on the voxel of the line
+	// there, whichever tile that is: its own, or one beside or above it that the picture reaches
+	// over; see FirstPerson::spriteHitAt. A shot's impact, which its line already found on the
+	// unit, is the unit's anywhere on its tiles, as below.)
+	const bool spriteLine = !excludeAllUnits && !impact && _lineOrigin != invalid && !_gameShapesOnly && FirstPerson::spriteHitboxes(_save->getBattleState());
+	_spriteHitUnit = nullptr;
 	if (tile->isVoid() && tile->getUnit() == 0 && (!tileBelow || tileBelow->getUnit() == 0))
 	{
+		if (spriteLine)
+		{
+			_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut);
+			return _spriteHitUnit ? V_UNIT : V_EMPTY;
+		}
 		return V_EMPTY;
 	}
 
@@ -4584,12 +4747,21 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 		}
 	}
 
+	if (spriteLine)
+	{
+		_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut);
+		return _spriteHitUnit ? V_UNIT : V_EMPTY;
+	}
 	if (!excludeAllUnits)
 	{
 		BattleUnit *unit = tile->getOverlappingUnit(_save);
 
 		if (unit != 0 && !unit->isOut() && unit != excludeUnit && (!excludeAllBut || unit == excludeAllBut) && (!onlyVisible || unit->getVisible() ) )
 		{
+			if (impact && !_gameShapesOnly && FirstPerson::spriteHitboxes(_save->getBattleState()))
+			{
+				return V_UNIT;
+			}
 			Position tilepos;
 			Position unitpos = unit->getPosition();
 			int terrainHeight = 0;
@@ -5143,6 +5315,7 @@ Tile *TileEngine::applyGravity(Tile *t)
 		}
 		if (t != rt)
 		{
+			if (bi->getUnit()) FirstPerson::noteBodyDrop(_save, bi, t, rt);
 			rt->addItem(bi, bi->getSlot());
 		}
 	}
@@ -5383,7 +5556,13 @@ bool TileEngine::validMeleeRange(Position pos, int direction, BattleUnit *attack
 						Position originVoxel = Position(origin->getPosition().toVoxel())
 							+ Position(8,8,attacker->getHeight() + attacker->getFloatHeight() - 4 -origin->getTerrainLevel() + meleeOriginVoxelVerticalOffset);
 						Position targetVoxel;
-						if (canTargetUnit(&originVoxel, targetTile, &targetVoxel, attacker, false))
+						// (OpenXcom3D: setting "Realistic hitboxes": melee reach by the game's own shapes,
+						// for everyone: it aims at the tile's middle, short of a big unit's picture,
+						// which stands in the unit's middle (GitHub issue #57).)
+						const bool shapesBefore = setGameShapesOnly(true);
+						const bool reached = canTargetUnit(&originVoxel, targetTile, &targetVoxel, attacker, false);
+						setGameShapesOnly(shapesBefore);
+						if (reached)
 						{
 							if (dest)
 							{
@@ -5705,11 +5884,26 @@ bool TileEngine::validateThrow(BattleAction &action, Position originVoxel, Posit
 	{
 		trajectory.clear();
 		test = calculateParabolaVoxel(originVoxel, targetVoxel, true, &trajectory, action.actor, curvature, Position(0,0,0));
+		if (trajectory.empty())
+		{
+			// (OpenXcom3D: an arc blocked at its very first step, a throw from against a wall at the
+			// tile across it, leaves no path, which was read from its end: no arc at this curvature; what
+			// blocked it is marked where it starts, for the map to pulse, as below: GitHub issue #300)
+			curvature += 0.5;
+			if (test != V_OUTOFBOUNDS && test != V_EMPTY && action.actor->getFaction() == FACTION_PLAYER)
+			{
+				if (Tile *startTile = _save->getTile(originVoxel.toTile())) startTile->setObstacle(test);
+			}
+			continue;
+		}
 		//position that item hit
 		Position hitPos = (trajectory.back() + Position(0,0,1)).toTile();
 		//position where item will land
 		Position tilePos = Projectile::getPositionFromEnd(trajectory, Projectile::ItemDropVoxelOffset).toTile();
-		if (forced || (test != V_OUTOFBOUNDS && tilePos == targetPos))
+		// (OpenXcom3D: setting "Realistic hitboxes": a shot's curve that meets the unit aimed at, on
+		// any of its tiles, lands on it; see FirstPerson::arcMeetsAimedUnit)
+		if (forced || (test != V_OUTOFBOUNDS && (tilePos == targetPos
+			|| FirstPerson::arcMeetsAimedUnit(_save, action.type == BA_THROW, test, trajectory.back(), targetPos))))
 		{
 			if (voxelType)
 			{
@@ -5867,6 +6061,8 @@ Position TileEngine::getOriginVoxel(BattleAction &action, Tile *tile)
 					originVoxel.z--;
 				}
 				originVoxel.z -= 4;
+				// never into what the unit stands on: on something tall under a ceiling the muzzle went a voxel below its top, and shots struck whatever stood about as high nearby
+				originVoxel.z = std::max<int>(originVoxel.z, std::min(origin.z*24 - tile->getTerrainLevel() + 1, (origin.z + 1)*24 - 1));
 			}
 		}
 		int direction = getDirectionTo(origin, action.target);
@@ -5891,6 +6087,15 @@ Position TileEngine::getOriginVoxel(BattleAction &action, Tile *tile)
 			originVoxel.y += ((2 * dirYshift[direction] + dirYshift[(direction + 1) % 8]) * action.actor->getArmor()->getSize() + 1) / 3;
 			break;
 		};
+		// (OpenXcom3D: an arcing shot or a throw from the first-person view may leave from a point
+		// that slides round the footprint with the exact bearing, not one of the eight above.)
+		FirstPerson::slidingOrigin(_save->getBattleState(), action, tile->getPosition(), dirXshift, dirYshift, originVoxel);
+		// (OpenXcom3D: an FPS-style straight shot from the first-person view leaves from the 3D eye's
+		// place across the tile, at this height, so the round reaches what the crosshair sees.)
+		if (action.freeAim || action.eyeOrigin)
+		{
+			FirstPerson::freeAimOrigin(_save->getBattleState(), action, originVoxel);
+		}
 	}
 	else
 	{

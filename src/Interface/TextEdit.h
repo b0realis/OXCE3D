@@ -79,6 +79,10 @@ public:
 	void setAlign(TextHAlign align);
 	/// Sets the text edit's vertical alignment.
 	void setVerticalAlign(TextVAlign valign);
+	TextEditConstraint getConstraint() const { return _textEditConstraint; }
+	bool acceptsControllerInput() const { return _visible && !_hidden && _isFocused; }
+	/// Validates a keyboard draft against this field; optionally applies it and notifies its owner.
+	bool acceptControllerText(const std::string &text, bool apply);
 	/// Sets the text edit constraint.
 	void setConstraint(TextEditConstraint constraint);
 	/// Sets the text edit's color.
