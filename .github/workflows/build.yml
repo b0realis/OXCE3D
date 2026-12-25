@@ -1,0 +1,243 @@
+# Build the checked-in engine on each platform. Player data is never needed.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer push to the same branch replaces a run still going (never a tag's)
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+# (every job has a time limit, a little over twice its usual time: a hung check ends in
+# minutes instead of GitHub's six hours)
+jobs:
+  checks:
+    name: Engine export and regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: sh tools/ci/check_export.sh
+      - run: sh tools/ci/check_core.sh
+
+  visual-studio:
+    name: Visual Studio 2022 x64
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure and build the developer solution
+        run: |
+          cmake --preset vs2022
+          cmake --build --preset relwithdebinfo --parallel 4
+      - name: Check runtime, game data paths and profile
+        shell: pwsh
+        run: |
+          cd build-vs2022
+          foreach ($file in 'bin/RelWithDebInfo/SDL.dll', 'bin/common', 'bin/standard', 'user/options.cfg', 'user/mods/OpenXcom3D/metadata.yml') {
+            if (!(Test-Path $file)) { throw "Missing $file" }
+          }
+          ./bin/RelWithDebInfo/openxcom.exe -version
+          if ($LASTEXITCODE -ne 0) { throw "Startup failed" }
+
+  linux:
+    name: Linux release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: ubuntu:26.04
+    steps:
+      # The build tools, and the X11 and ALSA headers SDL2 is built with (the releases' SDL2 has
+      # those backends: sdl2_features.sh checks it got the same, no more, no fewer)
+      - name: Build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential cmake git curl ca-certificates \
+            python3 pkg-config file zip libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxrandr-dev libxss-dev \
+            libasound2-dev libudev-dev libsamplerate0-dev libgl-dev libgles-dev libglu1-mesa-dev
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Libraries
+        run: sh tools/portable/build_libs.sh
+      - name: SDL2 has the releases' features
+        run: sh tools/ci/sdl2_features.sh build/portable/prefix/include/SDL2/SDL_config.h tools/ci/sdl2_linux_features.txt
+      - name: Game
+        run: sh tools/portable/configure.sh && make -C build -j4
+      - name: Tarball and AppImage
+        run: sh tools/make_release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-release
+          path: |
+            release/*.tar.gz
+            release/*.AppImage
+          retention-days: 30
+
+  linux-run:
+    name: Linux release on ${{ matrix.image }}
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: rockylinux:9
+            setup: dnf install -y mesa-libGL tar gzip findutils
+          - image: ubuntu:22.04
+            setup: apt-get update && apt-get install -y libgl1
+          - image: debian:12
+            setup: apt-get update && apt-get install -y libgl1
+          - image: fedora:latest
+            setup: dnf install -y mesa-libGL tar gzip findutils
+          - image: archlinux:latest
+            setup: pacman -Syu --noconfirm libglvnd mesa tar gzip findutils
+    steps:
+      # The OpenGL library every desktop has (the release's only library from the system
+      # besides glibc's and libgcc_s)
+      - name: OpenGL
+        run: ${{ matrix.setup }}
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-release
+          path: dl
+      - name: The game, play.sh and the AppImage
+        run: sh tools/ci/linux_release_check.sh dl/*.tar.gz dl/*.AppImage
+
+  windows:
+    name: Windows zip (the guide's route on Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: ubuntu:26.04
+    steps:
+      - name: Windows cross-build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential git cmake pkg-config curl xz-utils zip ca-certificates python3
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Build Windows x64 package
+        run: |
+          sh tools/windows/build_libs.sh
+          sh tools/windows/configure.sh
+          make -C build-win64 -j4
+          sh tools/make_release_windows.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-release
+          path: release/*.zip
+          retention-days: 30
+
+  windows-run:
+    name: Windows zip on Windows
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-release
+          path: dl
+      - name: The game and play.bat
+        shell: pwsh
+        run: ./tools/ci/windows_zip_check.ps1 -Zip (Get-ChildItem dl/*.zip | Select-Object -First 1).FullName
+
+  macos:
+    name: macOS app
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Libraries
+        run: |
+          command -v pkg-config > /dev/null || brew install pkgconf
+          sh tools/macos/build_libs.sh
+      - name: Game
+        run: sh tools/macos/configure.sh && cmake --build build-macos -j "$(sysctl -n hw.ncpu)"
+      - name: The app
+        run: sh tools/make_release_macos.sh
+      # The game starts (its Apple silicon half here, its Intel half under Rosetta), and the
+      # app's starter, with no game data anywhere, says where it goes after setting up the profile
+      - name: The game and its starter
+        run: |
+          APP=$(ls -d release/OpenXcom3D-*-macos/OpenXcom3D.app)
+          "$APP/Contents/MacOS/openxcom" -version
+          /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license > /dev/null
+          arch -x86_64 "$APP/Contents/MacOS/openxcom" -version
+          set +e
+          out=$(OPENXCOM3D_NO_DIALOG=1 "$APP/Contents/MacOS/openxcom3d" 2>&1); code=$?
+          set -e
+          echo "$out"
+          [ $code = 1 ] && echo "$out" | grep -q "needs the data of the original game"
+          test -f "$HOME/Library/Application Support/OpenXcom3D/mods/OpenXcom3D/metadata.yml"
+          test -f "$HOME/Library/Application Support/OpenXcom3D/options.cfg"
+          echo "the starter set up the profile and said where the game data goes"
+          # Game data where plain OpenXcom keeps it (an empty stand-in): the starter finds it, links it
+          # into the profile and starts the game (which says its version and stops)
+          for part in GEODATA GEOGRAPH MAPS UFOGRAPH; do mkdir -p "$HOME/Library/Application Support/OpenXcom/UFO/$part"; done
+          out=$(OPENXCOM3D_NO_DIALOG=1 "$APP/Contents/MacOS/openxcom3d" -version 2>&1)
+          echo "$out"
+          echo "$out" | grep -q "using the UFO data in $HOME/Library/Application Support/OpenXcom/UFO"
+          test -L "$HOME/Library/Application Support/OpenXcom3D/UFO"
+          echo "the starter found the game data in plain OpenXcom's folder"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-release
+          path: release/*.zip
+          retention-days: 30
+
+  draft-release:
+    name: Draft release (tags)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [checks, visual-studio, linux-run, windows-run, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dl
+          merge-multiple: true
+      # A draft only, and only when the tag has no release yet: a person reads it over and
+      # publishes it. Its text is docs/releases/<tag>.md when there is one. When the release is
+      # there already (its Linux and Windows downloads made and checked by hand, the owner: the
+      # automatic build should add its own), only what it lacks is added: the macOS app, which
+      # only these builds make.
+      - name: Draft release with the downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for download in dl/*; do
+              if echo "$have" | grep -qxF "$(basename "$download")"; then
+                echo "$TAG has $(basename "$download") already: left as it is"
+              else
+                gh release upload "$TAG" "$download"
+                echo "$TAG: $(basename "$download") added"
+              fi
+            done
+            exit 0
+          fi
+          notes="docs/releases/$TAG.md"
+          [ -f "$notes" ] || { printf 'OpenXcom3D %s\n' "${TAG#v}" > "$RUNNER_TEMP/notes.md"; notes="$RUNNER_TEMP/notes.md"; }
+          gh release create "$TAG" dl/* --draft --title "OpenXcom3D ${TAG#v}" --notes-file "$notes"

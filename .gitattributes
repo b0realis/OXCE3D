@@ -17,3 +17,5 @@
 *.sh text eol=lf
 *.patch -text
 *.bat text eol=lf
+*.vdf -text whitespace=cr-at-eol
+*.patch -whitespace
