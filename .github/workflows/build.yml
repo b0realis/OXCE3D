@@ -44,6 +44,10 @@ jobs:
         shell: pwsh
         run: |
           cd build-vs2022
+          $project = Get-Content -Raw src/openxcom.vcxproj
+          foreach ($source in 'ProjectileFlyBState.cpp', 'ProjectileFlyBState.h', 'FirstPersonMode.cpp', 'FirstPersonMode.h') {
+            if (!$project.Contains($source)) { throw "Missing $source from Solution Explorer" }
+          }
           foreach ($file in 'bin/RelWithDebInfo/SDL.dll', 'bin/common', 'bin/standard', 'user/options.cfg', 'user/mods/OpenXcom3D/metadata.yml') {
             if (!(Test-Path $file)) { throw "Missing $file" }
           }

@@ -441,7 +441,7 @@ set ( rapidyaml_src
 
 )
 
-# OpenXcom3D first-person add-on; -DOXCE_FIRSTPERSON=OFF builds stock OXCE
+# Set OXCE_FIRSTPERSON=OFF for a classic-only build with the shared engine fixes.
 if ( OXCE_FIRSTPERSON )
   # Stamp the fork revision for packaged and local builds.
   # Watch the active ref too so an incremental Make build picks up a new commit.
@@ -767,9 +767,15 @@ if ( WIN32 )
 endif ()
 
 if(MSVC)
+  # Include headers in Solution Explorer beside the code they describe.
+  # Only the explicit source list above determines what gets compiled.
+  file(GLOB_RECURSE project_headers "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
+  target_sources(openxcom PRIVATE ${project_headers})
+  source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${project_headers})
+
   # Use OXCE's bundled x64 libraries. The generator puts each configuration's
   # executable in its own folder, with data and a private profile shared by all.
-  target_compile_options(openxcom PRIVATE /utf-8 /bigobj)
+  target_compile_options(openxcom PRIVATE /utf-8 /bigobj /MP)
   target_compile_definitions(openxcom PRIVATE _CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS NOMINMAX)
   if(OXCE_FIRSTPERSON)
     source_group("FirstPerson" FILES ${firstperson_src})
