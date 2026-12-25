@@ -35,6 +35,8 @@ Please send pull requests to **b0realis/OXCE3D**. Choose the base branch for the
 
 The experimental branches start from the same tested source as `main`. Their names describe intended work.
 
+See [how the AI checks cover and ambush positions](docs/AI-SIGHT.md) for the targeting rules and regression checks.
+
 ## Origins and credits
 
 The base is [OpenXcom Extended 8.7.2 at b98e252da](https://github.com/MeridianOXC/OpenXcom/commit/b98e252dac417ffed339aa76c0c2211a26bfe962). The first integration commit preserves the engine changes and mod from [OpenXcom3D at 51d67dc](https://github.com/b0realis/OpenXcom3D/commit/51d67dc9a45cc74d809fd8fdc4056b865c3af8f3). The [original project](https://github.com/b0realis/OpenXcom3D) hosts the development history, player reports, stable downloads, screenshots and guide.

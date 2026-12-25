@@ -2294,19 +2294,27 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 {
 	Position targetVoxel = tile->getPosition().toVoxel() + Position(8, 8, 0);
 	std::vector<Position> _trajectory;
-	bool hypothetical = potentialUnit != 0;
-	if (potentialUnit == 0)
-	{
-		potentialUnit = tile->getUnit();
-		if (potentialUnit == 0) return false; //no unit in this tile, even if it elevated and appearing in it.
-	}
+	// The AI also passes an explicit unit when aiming at its real position.
+	// Only a move to a different anchor may succeed without hitting a body.
+	const bool hypothetical = potentialUnit && tile->getPosition() != potentialUnit->getPosition();
+	if (!potentialUnit) potentialUnit = tile->getUnit();
+	if (!potentialUnit || potentialUnit == excludeUnit) return false;
 
-	if (potentialUnit == excludeUnit) return false; //skip self
-
-	// An AI line-of-fire probe places the unit on the candidate tile. An actual
-	// target may occupy several tiles, any of which can be the tile we clicked.
 	const Position unitAt = hypothetical ? tile->getPosition() : potentialUnit->getPosition();
 	const int size = potentialUnit->getArmor()->getSize();
+	if (hypothetical)
+	{
+		// A 2x2 unit may step across its own footprint, never another unit's.
+		for (int y = 0; y < size; ++y)
+		{
+			for (int x = 0; x < size; ++x)
+			{
+				const Tile *part = _save->getTile(unitAt + Position(x, y, 0));
+				if (!part || (part->getUnit() && part->getUnit() != potentialUnit)) return false;
+			}
+		}
+	}
+
 	// Aim through the centre of a large sprite, accepting hits on any of its tiles (#57).
 	const bool spriteAim = !_gameShapesOnly && size > 1 && FirstPerson::spriteHitboxes(_save->getBattleState());
 	if (spriteAim)
@@ -2362,8 +2370,15 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 			scanVoxel->x=targetVoxel.x + sliceTargets[j*2];
 			scanVoxel->y=targetVoxel.y + sliceTargets[j*2+1];
 			_trajectory.clear();
-			int test = calculateLineVoxel(*originVoxel, *scanVoxel, false, &_trajectory, excludeUnit);
-			if (test == V_UNIT && spriteAim)
+			const VoxelType test = calculateLineVoxel(*originVoxel, *scanVoxel, false, &_trajectory,
+				excludeUnit, nullptr, false, hypothetical ? potentialUnit : nullptr);
+			if (hypothetical)
+			{
+				// Impact-only traces leave the vector empty on a clear ray. A real
+				// unit along the path is cover, not the hypothetical target.
+				if (test == V_EMPTY) return true;
+			}
+			else if (test == V_UNIT && spriteAim)
 			{
 				// (OpenXcom3D: on any of the big unit's tiles, see above)
 				const Position hitTile = _trajectory.at(0).toTile();
@@ -2389,10 +2404,6 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 						}
 					}
 				}
-			}
-			else if (test == V_EMPTY && hypothetical && !_trajectory.empty())
-			{
-				return true;
 			}
 			if (rememberObstacles && _trajectory.size()>0)
 			{
@@ -4492,9 +4503,10 @@ int TileEngine::calculateLineTile(Position origin, Position target, std::vector<
  * @param excludeUnit Excludes this unit in the collision detection.
  * @param onlyVisible Skip invisible units? used in FPS view.
  * @param excludeAllBut [Optional] The only unit to be considered for ray hits.
+ * @param movingUnit Ignore the old body of a unit testing a move, in addition to the shooter.
  * @return the objectnumber(0-3) or unit(4) or out of map (5) or -1(hit nothing).
  */
-VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible)
+VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible, const BattleUnit *movingUnit)
 {
 	VoxelType result;
 	// (OpenXcom3D: the line's start and end, and its number, for the units' pictures it meets while
@@ -4520,7 +4532,7 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 				trajectory->push_back(point);
 			}
 
-			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut);
+			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, false, movingUnit);
 			if (result != V_EMPTY)
 			{
 				if (trajectory)
@@ -4534,7 +4546,7 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
 		[&](Position point)
 		{
 			//check for xy diagonal intermediate voxel step
-			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut);
+			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, false, movingUnit);
 			if (result != V_EMPTY)
 			{
 				if (trajectory != 0)
@@ -4677,9 +4689,10 @@ bool TileEngine::isVoxelVisible(Position voxel)
  * @param excludeAllUnits Don't do checks on any unit.
  * @param onlyVisible Whether to consider only visible units.
  * @param excludeAllBut If set, the only unit to be considered for ray hits.
+ * @param movingUnit Unit being virtually relocated by the AI, if any.
  * @return The objectnumber(0-3) or unit(4) or out of map (5) or -1 (hit nothing).
  */
-VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut, bool impact)
+VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut, bool impact, const BattleUnit *movingUnit)
 {
 	if (voxel.x < 0 || voxel.y < 0 || voxel.z < 0) //preliminary out of map
 	{
@@ -4716,7 +4729,7 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 	{
 		if (spriteLine)
 		{
-			_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut);
+			_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut, movingUnit);
 			return _spriteHitUnit ? V_UNIT : V_EMPTY;
 		}
 		return V_EMPTY;
@@ -4751,14 +4764,14 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 
 	if (spriteLine)
 	{
-		_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut);
+		_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut, movingUnit);
 		return _spriteHitUnit ? V_UNIT : V_EMPTY;
 	}
 	if (!excludeAllUnits)
 	{
 		BattleUnit *unit = tile->getOverlappingUnit(_save);
 
-		if (unit != 0 && !unit->isOut() && unit != excludeUnit && (!excludeAllBut || unit == excludeAllBut) && (!onlyVisible || unit->getVisible() ) )
+		if (unit != 0 && !unit->isOut() && unit != excludeUnit && unit != movingUnit && (!excludeAllBut || unit == excludeAllBut) && (!onlyVisible || unit->getVisible() ) )
 		{
 			if (impact && !_gameShapesOnly && FirstPerson::spriteHitboxes(_save->getBattleState()))
 			{

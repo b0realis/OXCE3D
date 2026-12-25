@@ -1988,6 +1988,82 @@ static void checkSlidingDoorPaint()
 	std::cout << "DOOR_PAINT_OK: hidden filler, closed and cutout shapes, visible paint preserved\n";
 }
 
+struct ProbeSize { friend auto member(ProbeSize); };
+template struct AutoAccess<ProbeSize, &Armor::_size>;
+struct ProbeLofts { friend auto member(ProbeLofts); };
+template struct AutoAccess<ProbeLofts, &Armor::_loftempsSet>;
+
+// Exercise the actual line walker with a one-voxel wall and solid test units.
+// A clear ray can reach an imagined body, but must never count as a real hit.
+static void checkAiSightLines()
+{
+	Mod mod;
+	Language language;
+	(*mod.getInventories())["STR_GROUND"] = new RuleInventory("STR_GROUND", 0);
+	Unit rules("PROBE");
+	Armor small("SMALL", 0), large("LARGE", 0);
+	small.*member(ProbeLofts{}) = {1};
+	large.*member(ProbeLofts{}) = {1,1,1,1};
+	large.*member(ProbeSize{}) = 2;
+	auto &lofts = *const_cast<std::vector<Uint16> *>(mod.getVoxelData());
+	lofts.assign(16, 0);
+	lofts.resize(32, 0xffff);
+	lofts.resize(48, 0x8000);
+	SurfaceSet sheet(32, 40);
+	sheet.addFrame(0);
+	MapDataSet data("TEST_COVER");
+	data.*member(TileSheet{}) = &sheet;
+	MapData wall(&data), step(&data);
+	for (int z = 0; z < 12; ++z) wall.setLoftID(2, z);
+	step.setTerrainLevel(-10);
+
+	SavedBattleGame save(&mod, &language, true);
+	save.initMap(9, 4, 2);
+	save.initUtilities(&mod, true);
+	save.resetUnitTiles(); // Enable unit collisions after pre-battle inventory.
+	auto tile = [&](int x, int y = 1) { return save.getTile(Position(x, y, 0)); };
+	BattleUnit shooter(&mod, &rules, FACTION_PLAYER, 1, nullptr, &small, nullptr, 0, nullptr);
+	BattleUnit moving(&mod, &rules, FACTION_PLAYER, 2, nullptr, &large, nullptr, 0, nullptr);
+	BattleUnit cover(&mod, &rules, FACTION_PLAYER, 3, nullptr, &small, nullptr, 0, nullptr);
+	for (BattleUnit *unit : {&shooter, &moving, &cover})
+	{
+		unit->*member(TestStature{}) = 20;
+		unit->*member(TestFloat{}) = 0;
+		unit->*member(Health{}) = 30;
+	}
+	shooter.setPosition(tile(0)->getPosition());
+	tile(0)->setUnit(&shooter);
+	moving.setPosition(tile(2)->getPosition());
+	for (int y : {1, 2})
+		for (int x : {2, 3})
+			tile(x,y)->setUnit(&moving);
+	Position eye = shooter.getPositionVexels() + Position(0,0,10), aim;
+	auto sees = [&](Tile *at, BattleUnit *candidate) {
+		return save.getTileEngine()->canTargetUnit(&eye, at, &aim, &shooter, false, candidate);
+	};
+
+	require(sees(tile(2), nullptr) && sees(tile(2), &moving), "Missed a real target");
+	require(!sees(tile(6), nullptr), "Empty tile counted as a real target");
+	require(sees(tile(6), &moving), "Old body blocked a clear destination");
+	require(sees(tile(3), &moving), "Step overlapping own footprint rejected");
+	require(!sees(tile(8), &moving), "Partial footprint outside the map");
+	tile(7,2)->setMapData(&step, 0, 0, O_OBJECT);
+	require(sees(tile(6), &moving) && aim.z == 20, "Probe ignored raised far corner");
+	tile(7,2)->setUnit(&cover);
+	require(!sees(tile(6), &moving), "Occupied corner accepted");
+	tile(7,2)->setUnit(nullptr);
+	cover.setPosition(tile(4)->getPosition());
+	tile(4)->setUnit(&cover);
+	tile(7,2)->setMapData(nullptr, -1, -1, O_OBJECT);
+	require(!sees(tile(6), &moving), "Intervening soldier ignored");
+	tile(4)->setUnit(nullptr);
+	tile(4)->setMapData(&wall, 0, 0, O_WESTWALL);
+	require(!sees(tile(6), &moving), "Probe saw through a wall");
+	require(moving.getPosition() == tile(2)->getPosition() && tile(3,2)->getUnit() == &moving,
+		"AI probe changed the battle");
+	std::cout << "AI_SIGHT_OK: real targets, virtual moves, elevation, blockers and map edges\n";
+}
+
 static void checkBodyDropAndDiscovery()
 {
 	Mod mod;
@@ -3701,6 +3777,7 @@ int main(int argc, char **argv)
 		checkBloodLandings();
 		checkAcidCollapse();
 		checkPaletteScaling();
+		checkAiSightLines();
 		checkBodyDropAndDiscovery();
 		checkSlidingDoorPaint();
 		checkMinimap();

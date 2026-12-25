@@ -342,7 +342,7 @@ bool spriteHitboxes(BattlescapeState *state);
 /// card, as the 3D view draws it, on a solid pixel; any unit's that reaches the line, not only the
 /// one on the voxel's tile (see FirstPersonSpriteHits.cpp). Null for none.
 BattleUnit *spriteHitAt(SavedBattleGame *save, const Position &voxel, const Position &origin, const Position &target, unsigned serial,
-	const BattleUnit *excludeUnit, bool onlyVisible, const BattleUnit *excludeAllBut);
+	const BattleUnit *excludeUnit, bool onlyVisible, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit);
 /// Setting "Realistic hitboxes": where the game counts a round that met a unit's picture as
 /// stopping: the voxel, or the nearest of the unit's own tiles' (a picture reaching over a
 /// neighbouring tile, or above its level, was hit there; the hit is worked out on the unit's tile).
@@ -788,7 +788,7 @@ inline bool noclipFloats(BattlescapeState *, const BattleUnit *) { return false;
 inline bool isoNoclipMove(BattlescapeState *, const Position &) { return false; }
 inline bool tacticalMap(BattlescapeState *) { return false; }
 inline bool spriteHitboxes(BattlescapeState *) { return false; }
-inline BattleUnit *spriteHitAt(SavedBattleGame *, const Position &, const Position &, const Position &, unsigned, const BattleUnit *, bool, const BattleUnit *) { return nullptr; }
+inline BattleUnit *spriteHitAt(SavedBattleGame *, const Position &, const Position &, const Position &, unsigned, const BattleUnit *, bool, const BattleUnit *, const BattleUnit *) { return nullptr; }
 inline Position spriteImpact(SavedBattleGame *, const BattleUnit *, const Position &voxel) { return voxel; }
 inline Position spriteHitRelative(const Position &relative, const BattleUnit *, const BattleUnit *) { return relative; }
 class ArcLines

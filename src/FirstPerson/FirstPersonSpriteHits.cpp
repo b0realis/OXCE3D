@@ -782,9 +782,10 @@ ArcFacing &arcFacing()
  * @param origin, target The line's first and last voxels.
  * @param serial The line's serial number.
  * @param excludeUnit The unit left out of it (or null).
+ * @param movingUnit The old body omitted from an AI movement probe.
  * @param excludeAllBut The only unit it tests (or null: all).
  */
-void prepareLine(SavedBattleGame *save, const Position &origin, const Position &target, unsigned serial, const BattleUnit *excludeUnit, const BattleUnit *excludeAllBut)
+void prepareLine(SavedBattleGame *save, const Position &origin, const Position &target, unsigned serial, const BattleUnit *excludeUnit, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit)
 {
 	LineContext &line = lineContext();
 	line.save = save;
@@ -831,7 +832,7 @@ void prepareLine(SavedBattleGame *save, const Position &origin, const Position &
 	{
 		const Position at = unit->getPosition();
 		if (at.x * 16.0 < boxLow[0] || at.x * 16.0 > boxHigh[0] || at.y * 16.0 < boxLow[1] || at.y * 16.0 > boxHigh[1] || at.z * 24.0 < boxLow[2] || at.z * 24.0 > boxHigh[2]) continue;
-		if (unit->isOut() || unit == excludeUnit || (excludeAllBut && unit != excludeAllBut) || !unit->getTile()) continue;
+		if (unit->isOut() || unit == excludeUnit || unit == movingUnit || (excludeAllBut && unit != excludeAllBut) || !unit->getTile()) continue;
 		const int size = unit->getArmor()->getSize();
 		double anchor[3];
 		pictureAnchor(save, unit, anchor);
@@ -910,16 +911,17 @@ bool spriteHitboxes(BattlescapeState *state)
  * @param serial The line's serial number (TileEngine counts the lines it walks).
  * @param excludeUnit The unit left out of the line (or null).
  * @param onlyVisible Whether only units the player sees count.
+ * @param movingUnit The old body omitted from an AI movement probe.
  * @param excludeAllBut The only unit tested (or null: all).
  * @return The unit hit, or null.
  */
 BattleUnit *spriteHitAt(SavedBattleGame *save, const Position &voxel, const Position &origin, const Position &target, unsigned serial,
-	const BattleUnit *excludeUnit, bool onlyVisible, const BattleUnit *excludeAllBut)
+	const BattleUnit *excludeUnit, bool onlyVisible, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit)
 {
 	LineContext &line = lineContext();
 	if (line.save != save || line.serial != serial)
 	{
-		prepareLine(save, origin, target, serial, excludeUnit, excludeAllBut);
+		prepareLine(save, origin, target, serial, excludeUnit, excludeAllBut, movingUnit);
 	}
 	const double middle[3] = { voxel.x + 0.5, voxel.y + 0.5, voxel.z + 0.5 };
 	const double fromStart[3] = { middle[0] - line.start[0], middle[1] - line.start[1], middle[2] - line.start[2] };
