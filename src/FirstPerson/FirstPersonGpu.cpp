@@ -2013,14 +2013,15 @@ bool FirstPersonGpu::State::buildOnce(Program &built, bool results, int extras, 
 {
 	struct Made { int weight; ~Made() { progressMade(weight); } } made{ (extras & 256) ? IsoRaysWeight : RaysWeight }; // (built or not: done)
 	const bool passes = extraSamplers && !lean;
-	const std::string raySource = shaderHead() + (results ? "#define RESULTS\n" : "") + ((extras & 1) ? "#define COLORED_LIGHTS\n" : "")
+	std::string raySource = shaderHead() + (results ? "#define RESULTS\n" : "") + ((extras & 1) ? "#define COLORED_LIGHTS\n" : "")
 		+ ((extras & 2) ? "#define REFLECTIONS\n" : "") + ((extras & 4) ? "#define LATER_RAYS\n" : "") + ((extras & 8) ? "#define LIGHT_SHAFTS\n" : "") + ((extras & 16) ? "#define RELIEF\n" : "")
 		+ ((extras & 32) ? "#define MIRROR_FLAGS\n" : "") + ((extras & 256) ? "#define ISO_RESULTS\n" : "") + ((extras & 512) ? "#define ISO_KEPT\n" : "") + ((extras & 64) ? "#define MIRROR_PASS\n" : "")
 		+ ((extras & 128) ? "#define METAL\n" : "")
 		+ (passes ? "#define FIRST_SURFACES\n" : "") + (passes && !(extras & 1024) ? "#define WALKED\n" : "") + ((extras & 1024) ? "#define WALK_PASS\n" : "")
 		+ ((extras & 2048) ? "#define LIGHT_PASS\n#define SUN_LOOKUP\n" : "") + ((extras & 8192) ? "#define LAMP_PASS\n" : "") + ((extras & 4096) ? "#define PASSES\n" : "")
 		+ ((extras & 16384) ? "#define MIRROR_RECORD\n" : "") + ((extras & 32768) ? "#define MIRROR_WALK\n" : "") + ((extras & 65536) ? "#define LEAN_LIGHT\n" : "")
-		+ HeaderSource + shaderConstants() + WalkSource + ShadeSource;
+		+ HeaderSource + shaderConstants() + WalkSource;
+	for (const char *part : ShadeSource) raySource += part;
 	const std::string vertexSource = shaderHead() + VertexSource;
 	const char *sources[2] = { vertexSource.c_str(), raySource.c_str() };
 	const Gl::Enum kinds[2] = { Gl::VERTEX_SHADER, Gl::FRAGMENT_SHADER };
@@ -4963,7 +4964,7 @@ void FirstPersonGpu::State::keepIsoShading(const Frame &rays, int columns, int r
 	}
 	// The tiles whose shapes changed since the last 3DIso frame (what the walk and the creases read of a tile: its parts, box,
 	// mask, swinging doors and flags; not its light, smoke and the rest, which change all the time). Too many: drawn whole.
-	const size_t MostChanged = 64, ShapeNumbers = 6;
+	static constexpr size_t MostChanged = 64, ShapeNumbers = 6;
 	const size_t tileCount = (size_t)rays.size[0] * rays.size[1] * rays.size[2];
 	const bool sameMap = kept.tiles.size() == tileCount * ShapeNumbers && std::equal(rays.size, rays.size + 3, kept.size);
 	if (!sameMap) kept.tiles.assign(tileCount * ShapeNumbers, 0);

@@ -6095,7 +6095,7 @@ const FirstPersonView::SoftSmoke &FirstPersonView::softSmokeFrame(const Surface 
 	// The blur's weights for each big pixel along one axis: the original pixels around its
 	// centre, by a Gaussian of their distance (sigma 1.25 original pixels), adding up to 1.
 	// (The same along both axes, so the blur goes across, then down.)
-	const int Taps = 9; // original pixels each big pixel takes from, round its centre
+	static constexpr int Taps = 9; // original pixels each big pixel takes from, round its centre
 	auto blurWeights = [](int bigCount, std::vector<int> &firstPixel, std::vector<float> &weights) {
 		firstPixel.resize(bigCount);
 		weights.assign(bigCount * Taps, 0.0f);

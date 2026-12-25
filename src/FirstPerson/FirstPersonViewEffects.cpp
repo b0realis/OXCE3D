@@ -621,7 +621,7 @@ void FirstPersonView::spawnBurningUnitFlames(float elapsedSeconds)
 		const float height = (float)(unit->getHeight() + unit->getFloatHeight()); // in voxels, off the ground
 		auto onBody = [&](float place[3]) {
 			auto well = _facingsWell.find(unit);
-			const double angle = (well != _facingsWell.end() ? well->second : unit->getDirection()) * M_PI / 4.0, cosine = std::cos(angle), sine = std::sin(angle);
+			const double angle = (well != _facingsWell.end() ? well->second : unit->getDirection()) * Pi / 4.0, cosine = std::cos(angle), sine = std::sin(angle);
 			const double measure = body->unit * std::clamp(Options::fpsUnitSize, 80, 100) / 100.0;
 			size_t k = 0;
 			for (int tries = 0; tries < 4; ++tries)

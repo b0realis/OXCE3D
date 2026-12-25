@@ -94,6 +94,7 @@ void main()
 }
 )";
 
+// Keep individual GLSL literals below MSVC’s 16 KiB limit.
 const char *const HeaderSource = R"(
 uniform usamplerBuffer uTileFlags;  // a byte per tile: FirstPersonView::TileFlag bits and the top
 uniform usamplerBuffer uTiles;      // four texels per tile (see FirstPersonGpu.cpp, encodeTiles)
@@ -213,7 +214,7 @@ uniform float uSunMapStep;         // ...a texel's size (voxels)
 uniform ivec2 uSunMapSize;         // ...its finest level's size (texels)
 uniform vec3 uSunAcross, uSunAlong, uSunMapDir; // ...its ways: across the light, along it, and at the sun
 #endif
-
+)" R"(
 #ifdef SUN_MAP
 layout(location = 0) out float outSun;    // 3DIso's sun map (see SunMapSource): how high toward the sun its light first meets something
 #elif defined(LIGHT_MAP)
@@ -646,7 +647,9 @@ int castRay(vec3 rayOrigin, vec3 rayDirection, float maxDistance, float ghostThr
 }
 )";
 
-const char *const ShadeSource = R"(
+// The complete shader also exceeds the MSVC limit for adjacent string literals.
+// Append the parts in order when building a rays program.
+const char *const ShadeSource[] = { R"(
 // ---- The scene (FirstPersonView::SceneColors and the view's own state) ----
 uniform int uSky;            // FirstPersonView::Sky
 uniform int uUnderwater, uOvercast, uEnclosed, uHasLining, uSurfaceLevel, uAmbient;
@@ -796,7 +799,7 @@ const int SceneSky = 0, SceneCloud = 32, SceneHaze = 40, SceneStar = 41, SceneMo
 const int TapeFont[30] = int[30](5, 5, 2, 5, 5, 0, 0, 7, 0, 0, 7, 4, 4, 4, 7, 7, 5, 5, 5, 7, 5, 7, 7, 5, 5, 0, 0, 0, 0, 0);
 const int TapeText[7] = int[7](0, 1, 2, 3, 4, 5, 5);
 const int TapeTextLength = 7;
-
+)", R"(
 uint table(int row, uint color) { return texelFetch(uTables, row * 256 + int(color)).r; }
 uint scene(int index) { return texelFetch(uTables, SceneRow * 256 + index).r; }
 // A terrain colour so many shades darker within its group, no further than its group's darkest: down the palette's ramp, but
@@ -1054,7 +1057,7 @@ float lightShare(int row, vec3 light, vec3 point, float facing, vec3 rayTo)
 	if (uLightMapSide > 0 && row >= 0) return lightMapShadow(row, light, point, facing);
 	return shadowed(point, rayTo) ? 1.0 : 0.0;
 }
-
+)", R"(
 float pointLight(vec3 point, vec3 normal, bool shadows)
 {
 	float light = 0.0;
@@ -1354,7 +1357,7 @@ uint rockColor(float alongU, float alongV, int face, float span, int pixelX, int
 	int shades = min(darkest, lit + int(mottle * float(RockMottleShades) + dither(pixelX, pixelY)));
 	return hazeColor(shadeColor(rock, shades), terrainHaze(span), pixelX + 2, pixelY + 1);
 }
-
+)", R"(
 uint airlessSkyColor(vec3 rayDirection, int pixelX, int pixelY)
 {
 	float daylight = 1.0 - uNight;
@@ -1621,7 +1624,7 @@ bool mirrorUnit(vec3 origin, vec3 direction, float reach, out vec3 rgb)
 	}
 	return shown;
 }
-
+)", R"(
 #endif
 uint colorOutsideMap(vec3 rayOrigin, vec3 rayDirection, float tExit, int exitAxis, int pixelX, int pixelY, out float depth, out bool wet)
 {
@@ -1877,7 +1880,7 @@ uint paintedDonor = 0u;
 ivec3 paintedVoxel = ivec3(0);
 
 const ivec2 NearbyRows[9] = ivec2[9](ivec2(0, 0), ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1), ivec2(-2, 0), ivec2(2, 0), ivec2(-3, 0), ivec2(3, 0));
-
+)", R"(
 // (set by mirroredColor: the colour it gave is for the outer skin of one of our own crafts; see lookAt)
 bool mirrorOwnSkin = false;
 uint mirroredColor(Hit hit, int hitTile, int axis, bool skinOnly, bool nextFrame)
@@ -2205,7 +2208,7 @@ float filledAt(ivec3 world)
 	if (now.x == 0u && now.y == 0u) return 0.0;
 	return filledIn(uint[4](now.x & 0xFFFFu, now.x >> 16, now.y & 0xFFFFu, now.y >> 16), ivec3(world.x % 16, world.y % 16, world.z % 24));
 }
-
+)", R"(
 /**
  * How closed in a point on a face is, 0 (open) to 1: the share of sixteen places round it, out
  * from the face and to its sides, a ring near and a ring further, that hold a voxel. The foot
@@ -2415,7 +2418,7 @@ FaceLook faceLook(inout Hit hit, int hitTile, uint parts[4], uint nextParts[4], 
 	if (shownColor != 0u && !look.ownAllRound) look.color = shownColor;
 	return look;
 }
-
+)", R"(
 #ifdef REFLECTIONS
 /**
  * What a mirror shows one way (setting "Reflections": the sea, still water, a liquid screen, window glass, metal): a ray from
@@ -2665,7 +2668,7 @@ uint shadeHit(inout Hit hit, int hitTile, vec3 rayOrigin, vec3 rayDirection, int
 			onPond = onScreen;
 			glassScreen = (info.x & 256u) != 0u;
 		}
-		else if (!hit.ghost && (look.from == 4 || (look.from == 2 && !ownColorAllRound && paintedDonor != 0u)))
+)", R"(		else if (!hit.ghost && (look.from == 4 || (look.from == 2 && !ownColorAllRound && paintedDonor != 0u)))
 		{
 			// Only the borrowed screen pixels get the donor's reflection (#272, #353).
 			uvec4 donorInfo = texelFetch(uModelInfo, int(paintedDonor));
@@ -2801,7 +2804,7 @@ uint shadeHit(inout Hit hit, int hitTile, vec3 rayOrigin, vec3 rayDirection, int
 			sunRays = 0;
 #endif
 			blocked = sunRaysBlocked(surfacePoint, pixelX, pixelY, sunRays, blocked);
-
+)", R"(
 #ifdef ISO_KEPT
 			if (isoKept.x != 0u) isoKept.y = (isoKept.y & ~(15u << 13)) | 1u << 13 | uint(blocked * 4.0 + 0.5) << 14;
 #endif
@@ -3100,7 +3103,7 @@ const float ShaftReach = 320.0;   // ... over this far at most (voxels; FirstPer
 const float ShaftSmoke = 0.001;   // how much of the light a voxel of smoke throws towards the eye, for each of a tile's units of smoke
 const float ShaftMost = 0.45;     // the most the air's light adds to a pixel, of full white
 const float ShaftThickSmoke = 6.0; // smoke this thick (a tile's units, blended) takes two places as one (see lightShafts)
-
+)", R"(
 // The smoke at a point: blended between the four tiles round it on its level, so a cloud's light has no tile's edges.
 float smokeAt(vec3 point)
 {
@@ -3390,7 +3393,7 @@ float isoFlareLight(vec3 point)
 	}
 	return 0.0;
 }
-
+)", R"(
 // The check's numbers for an art pixel: its tile and part, that it's the art's (1 << 11), no marks on it (1 << 3: past the
 // map's box; see putResult); none: nothing met.
 uvec4 isoArtResult(bool found, IsoArt art, float markDepth, bool noMarks)
@@ -3662,7 +3665,7 @@ void shadeRay(vec2 offset, bool first, out uint rayColor, out float rayDepth, ou
 #endif
 #ifdef WALKED
 	uvec4 walked = uWalked != 0 && first ? texelFetch(uWalkedHit, rayPixel, 0) : uvec4(0u);
-	bool takeWalked = (walked.y >> 31) != 0u;
+)", R"(	bool takeWalked = (walked.y >> 31) != 0u;
 #else
 	const bool takeWalked = false;
 #endif
@@ -3867,7 +3870,7 @@ int foveaStep(ivec2 at)
 	float away = length(cell * float(uPixelSize) - uEyePlane.xy) / (float(uViewSize.x) * 0.5);
 	return away < uFovea.x ? 1 : away < uFovea.y ? 2 : 4;
 }
-
+)", R"(
 #if !defined(MIRROR_WALK) && !defined(LEAN_LIGHT)
 void main()
 {
@@ -4129,7 +4132,7 @@ void main()
 #endif
 }
 #endif
-)";
+)" };
 
 /**
  * Setting "VR foveation": the rays' pictures made whole. Away from the eye's view axis only the first pixel of each
@@ -4747,7 +4750,7 @@ void main()
 			uint ownColours = (flags & 4) != 0 ? 1u : 0u;
 			int shade = int(head.z);
 			int pixelOpacity = (flags & 16) == 0 ? SeeThroughLevels
-				: opacityAt >= 0 ? int(float(texelFetch(uBytes, opacityAt + spriteAt).r) * t8.z + 0.5) : int(float(SeeThroughLevels) * t8.z + 0.5);
+)" R"(				: opacityAt >= 0 ? int(float(texelFetch(uBytes, opacityAt + spriteAt).r) * t8.z + 0.5) : int(float(SeeThroughLevels) * t8.z + 0.5);
 			int smokeCap = (flags & 16) == 0 ? 0 : int(t8.w);
 			if (pixelOpacity < SeeThroughLevels || smokeCap > 0)
 			{
