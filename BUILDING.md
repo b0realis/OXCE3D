@@ -55,7 +55,9 @@ Open [Actions → Build](https://github.com/b0realis/OXCE3D/actions/workflows/bu
 | `linux-release` | Portable x86-64 tarball and AppImage | Rocky Linux 9, Ubuntu 22.04, Debian 12, Fedora and Arch |
 | `steamdeck-release` | Zen 2 ZIP with `play-deck.sh` and Steam Input layouts | Arch Linux with a temporary Steam profile |
 
-The [workflow](.github/workflows/build.yml) uses Release optimization and link-time optimization for the game. Only the Deck build targets Zen 2. Desktop packages keep their portable CPU baselines. Each package must report the workflow commit at startup. The Deck check also verifies template installation, custom bindings and profile separation. Physical controls and frame rates still need a real Deck.
+The [workflow](.github/workflows/build.yml) uses Release optimization (`-O3`) for the game. Windows and macOS also use link-time optimization. Linux and Deck keep separate object files so their math calls stay compatible with glibc 2.34. Only the Deck build targets Zen 2. Desktop packages keep their portable CPU baselines.
+
+Each package must report the workflow commit at startup. The Deck check also verifies template installation, custom bindings and profile separation. Physical controls and frame rates still need a real Deck.
 
 Branch pushes, pull requests and **Run workflow** build test artifacts for 30 days. Pushing a `v*` tag also prepares a draft release once all checks pass. Review the five downloads before publishing. Rerunning a tag build adds only missing files to an existing release.
 

@@ -33,11 +33,13 @@ cc -O2 $FLAGS -c "$P/glibc_compat.c" -o "$B/portable/glibc_compat.o"
 # the build's own game finds the same libraries as a release (bin/../lib)
 ln -sfn "$PREFIX/lib" "$B/lib"
 cd "$B"
+# GCC partitions LTO output across objects, separating libm calls from their
+# .symver directives in glibc_pins.h. Keep Release -O3 and the glibc 2.34 ABI.
 # (-U: forget the system's SDL libraries found before; pkg-config sees only the bundled ones)
 PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" cmake .. \
 	-U 'PKG_SDL*' -U 'pkgcfg_lib_PKG_*' -U '__pkg_config_checked_PKG_*' -U 'PKG_ZLIB*' \
 	-DCMAKE_BUILD_TYPE=Release -DDEV_BUILD=OFF -DBUILD_PACKAGE=OFF \
-	-DCMAKE_POLICY_DEFAULT_CMP0069=NEW -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON \
+	-DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=OFF \
 	-DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" \
 	-DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ $B/portable/glibc_compat.o -Wl,--disable-new-dtags -Wl,-rpath,'\$ORIGIN/../lib'" > /dev/null
 grep -q "portable/prefix/lib.*-lSDL_gfx" CMakeCache.txt || { echo "the build didn't take the bundled libraries"; exit 1; }
