@@ -61,10 +61,24 @@ jobs:
           if ($game.ExitCode -ne 0 -or $version -notmatch "OpenXcom3D build $env:GITHUB_SHA") { throw "Unexpected build or startup failure" }
 
   linux:
-    name: Linux release
+    name: ${{ matrix.label }} release
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container: ubuntu:26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux
+            label: Linux
+            build: build
+            files: |
+              release/*.tar.gz
+              release/*.AppImage
+          - target: steamdeck
+            label: Steam Deck (Zen 2)
+            build: build-steamdeck
+            files: release/*-steamdeck-x86_64.zip
     steps:
       # The build tools, and the X11 and ALSA headers SDL2 is built with (the releases' SDL2 has
       # those backends: sdl2_features.sh checks it got the same, no more, no fewer)
@@ -82,19 +96,35 @@ jobs:
       - name: SDL2 has the releases' features
         run: sh tools/ci/sdl2_features.sh build/portable/prefix/include/SDL2/SDL_config.h tools/ci/sdl2_linux_features.txt
       - name: Game
-        run: sh tools/portable/configure.sh && make -C build -j4
-      - name: Tarball and AppImage
+        run: |
+          sh tools/portable/configure.sh ${{ matrix.target }}
+          make -C ${{ matrix.build }} -j4
+      - name: Package ${{ matrix.label }}
         run: |
           # The host runner owns the checkout. Trust only this path for the export.
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
-          sh tools/make_release.sh
+          sh tools/make_release.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-release
-          path: |
-            release/*.tar.gz
-            release/*.AppImage
+          name: ${{ matrix.target }}-release
+          path: ${{ matrix.files }}
+          if-no-files-found: error
           retention-days: 30
+
+  steamdeck-run:
+    name: Steam Deck ZIP and Steam Input on Arch Linux
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm libglvnd mesa unzip diffutils
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: steamdeck-release
+          path: dl
+      - run: sh tools/ci/steamdeck_release_check.sh dl/*.zip
 
   linux-run:
     name: Linux release on ${{ matrix.image }}
@@ -155,6 +185,7 @@ jobs:
         with:
           name: windows-release
           path: release/*.zip
+          if-no-files-found: error
           retention-days: 30
 
   windows-run:
@@ -191,16 +222,19 @@ jobs:
       # The game starts (its Apple silicon half here, its Intel half under Rosetta), and the
       # app's starter, with no game data anywhere, says where it goes after setting up the profile
       - name: The game and its starter
+        shell: bash
         run: |
-          APP=$(ls -d release/OpenXcom3D-*-macos/OpenXcom3D.app)
-          "$APP/Contents/MacOS/openxcom" -version
+          ditto -x -k release/*-macos.zip "$RUNNER_TEMP/unpacked"
+          APP=$(ls -d "$RUNNER_TEMP"/unpacked/OpenXcom3D-*-macos/OpenXcom3D.app)
+          "$APP/Contents/MacOS/openxcom" -version | grep -F "OpenXcom3D build $GITHUB_SHA"
           /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license > /dev/null
-          arch -x86_64 "$APP/Contents/MacOS/openxcom" -version
+          arch -x86_64 "$APP/Contents/MacOS/openxcom" -version | grep -F "OpenXcom3D build $GITHUB_SHA"
           set +e
           out=$(OPENXCOM3D_NO_DIALOG=1 "$APP/Contents/MacOS/openxcom3d" 2>&1); code=$?
           set -e
           echo "$out"
-          [ $code = 1 ] && echo "$out" | grep -q "needs the data of the original game"
+          test "$code" = 1
+          echo "$out" | grep -q "needs the data of the original game"
           test -f "$HOME/Library/Application Support/OpenXcom3D/mods/OpenXcom3D/metadata.yml"
           test -f "$HOME/Library/Application Support/OpenXcom3D/options.cfg"
           echo "the starter set up the profile and said where the game data goes"
@@ -216,12 +250,13 @@ jobs:
         with:
           name: macos-release
           path: release/*.zip
+          if-no-files-found: error
           retention-days: 30
 
   draft-release:
     name: Draft release (tags)
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [checks, visual-studio, linux-run, windows-run, macos]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [checks, visual-studio, linux-run, steamdeck-run, windows-run, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -231,17 +266,18 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dl
+          pattern: '*-release'
           merge-multiple: true
-      # A draft only, and only when the tag has no release yet: a person reads it over and
-      # publishes it. Its text is docs/releases/<tag>.md when there is one. When the release is
-      # there already (its Linux and Windows downloads made and checked by hand, the owner: the
-      # automatic build should add its own), only what it lacks is added: the macOS app, which
-      # only these builds make.
+      # New tags get a draft for review. A rerun only fills missing downloads.
       - name: Draft release with the downloads
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          version=$(sed -n 's/^version: *//p' mod/OpenXcom3D/metadata.yml)
+          for suffix in windows-x86_64.zip macos.zip linux-x86_64.tar.gz x86_64.AppImage steamdeck-x86_64.zip; do
+            test -s "dl/OpenXcom3D-$version-$suffix" || { echo "Missing $suffix"; exit 1; }
+          done
           if gh release view "$TAG" > /dev/null 2>&1; then
             have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
             for download in dl/*; do

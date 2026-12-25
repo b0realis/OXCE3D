@@ -25,6 +25,10 @@ tar xzf "$TARBALL" -C "$work"
 R=$(ls -d "$work"/OpenXcom3D-*-linux-x86_64)
 out=$(LD_BIND_NOW=1 "$R/bin/openxcom" -version 2>&1); code=$?
 check $code "the game loads and says its version: $out"
+if [ -n "${GITHUB_SHA:-}" ]; then
+	echo "$out" | grep -qF "OpenXcom3D build $GITHUB_SHA"
+	check $? "the game reports the workflow revision"
+fi
 out=$(env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME HOME="$work/userhome" sh "$R/play.sh" 2>&1); code=$?
 [ $code = 1 ] && echo "$out" | grep -q "needs the data of the original game"
 check $? "play.sh without game data says where it goes (exit $code)"

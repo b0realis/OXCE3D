@@ -15,6 +15,7 @@ FLAGS="-ffile-prefix-map=$ROOT/="
 # static ones need in their turn)
 PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" cmake -S "$ROOT" -B "$B" \
 	-DCMAKE_BUILD_TYPE=Release -DDEV_BUILD=OFF -DBUILD_PACKAGE=OFF -DCREATE_BUNDLE=OFF -DPKG_CONFIG_ARGN=--static \
+	-DCMAKE_POLICY_DEFAULT_CMP0069=NEW -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON \
 	"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
 	-DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" > /dev/null
 grep -q "build-macos/deps/prefix/lib" "$B/CMakeCache.txt" || { echo "the build didn't take the libraries build_libs.sh made"; exit 1; }
