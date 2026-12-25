@@ -472,8 +472,10 @@ if ( OXCE_FIRSTPERSON )
       endforeach()
     endif()
   endif()
-  set_property(SOURCE FirstPerson/FirstPersonApi.cpp Engine/Options.cpp APPEND PROPERTY
-               COMPILE_DEFINITIONS "OX3D_REVISION=\"${ox3d_revision}\"")
+  # A per-source definition changes flags.make for the entire executable.
+  # A generated header rebuilds only the two files that display the revision.
+  file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/Oxce3DRevision.h"
+       CONTENT "#define OX3D_REVISION \"${ox3d_revision}\"\n")
   set ( firstperson_src
     FirstPerson/ControllerKeyboardState.cpp
     FirstPerson/FirstPersonController.cpp

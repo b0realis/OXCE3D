@@ -47,6 +47,9 @@
  * and its 3D VIEW options tab.
  */
 #include "FirstPersonApi.h"
+#ifndef OX3D_REVISION
+#include "Oxce3DRevision.h"
+#endif
 #include "FirstPersonController.h"
 #include "FirstPersonParticles.h"
 #include "FirstPersonGpu.h"

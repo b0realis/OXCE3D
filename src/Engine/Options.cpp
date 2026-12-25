@@ -19,6 +19,9 @@
 
 #include "Options.h"
 #include "../FirstPerson/FirstPersonApi.h"
+#if !defined(OXCE_NO_FIRSTPERSON) && !defined(OX3D_REVISION)
+#include "Oxce3DRevision.h"
+#endif
 #include "../version.h"
 #include "../md5.h"
 #include <SDL.h>
