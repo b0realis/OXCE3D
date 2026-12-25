@@ -97,6 +97,7 @@ struct RuleDamageType;
 class SavedBattleGame;
 class Surface;
 class Tile;
+struct BlastTile;
 class VoxelUnits;
 class Text;
 class TextButton;
@@ -226,12 +227,12 @@ public:
 	static bool eachPellet(BattlescapeState *state);
 	/// The scale a stat bar is drawn at, on the map or in 3D (setting "Stat bars").
 	static double statBarScale(BattlescapeState *state, int maximum, int barWidth);
-	/// A shotgun's pellet landed (see FirstPerson::pelletLanded): heard, a few to a volley, and marked in the 3D view.
-	static void pelletLanded(BattlescapeState *state, const Position &at, const Position &from, int impact, const BattleItem *weapon, const BattleItem *ammo, bool heard);
+	/// Draw a direct pellet impact in the active 3D view.
+	static void pelletLanded(BattlescapeState *state, const Position &at, const Position &from, int impact, const BattleItem *weapon, const BattleItem *ammo);
 	/// A round (or a thrown item) took a step (see FirstPerson::roundPassed): glass in a window's opening there breaks in the 3D view.
 	static void roundPassed(BattlescapeState *state, const Position &voxel, const Position &from);
 	/// A blast reached these tiles (see FirstPerson::blastReached): the glass in their windows' openings breaks in the 3D view.
-	static void blastReached(BattlescapeState *state, const Position &center, const std::map<Tile*, int> &tiles);
+	static void blastReached(BattlescapeState *state, const Position &center, const std::map<Tile*, BlastTile> &tiles);
 	/// Setting "Obliteration": a unit beyond the game's overkill bursts in the 3D view (see FirstPerson::unitHitLanded).
 	static void unitObliterated(BattlescapeState *state, BattleUnit *unit, const Position &relative, const RuleDamageType *type);
 	/// Soft impacts leave survivors or a recoverable body and preserve the normal fall and sound.
@@ -1404,7 +1405,6 @@ private:
 	std::vector<SquadState> _squadStates;         // how each squad member is
 	std::vector<Surface*> _squadIcons;            // the icon on each button (for the fallen and the turned)
 	std::vector<size_t> _squadSlots;              // the slots with a button, in order
-	Uint32 _pelletSoundsFrom = 0; int _pelletSounds = 0; // pellets heard in the last moment (see pelletLanded): when it began, how many
 	int _squadScroll = 0, _squadWindow = 10;      // the buttons shown at once (ten, more on a wide screen); the rest scroll
 	const BattleUnit *_squadScrolledTo = nullptr; // the selected soldier the window last followed
 	Uint8 _squadColor = 0;                        // the buttons' own colour

@@ -1708,6 +1708,7 @@ void FirstPersonView::gatherColouredLights(float lights[][8], int &count, int mo
 	if (_map->getPartnerProjectile()) addShot(_partnerHead, _partnerTrail, _partnerColor, _partnerCalibre);
 	for (const Explosion *explosion : *_map->getExplosions())
 	{
+		if (!_map->isImpactVisible(explosion)) continue;
 		const int step = explosion->getCurrentFrame();
 		if (step < 0) continue;
 		const Position at = shownAt(explosion); // (a burst unit's own blast where it burst, see shiftExplosion)

@@ -69,6 +69,24 @@ struct UnitWalkingOffset
  */
 class Map : public InteractiveSurface
 {
+public:
+	enum class SparkType { Entry, Exit, Breach, Puncture };
+	// Short flashes never enter the explosion queue or move the camera.
+	static constexpr Uint32 SparkFrameMs = 32;
+	struct Spark
+	{
+		Position point, travel;
+		Uint32 start = 0;
+		static constexpr int WallFrames = 6;
+		int frame = WallFrames; // inactive until the first contact
+		SparkType type = SparkType::Entry;
+		int dx = 0, dy = 0; // exit direction in eighths of a screen pixel
+		int duration() const { return type == SparkType::Entry ? 4 : WallFrames; }
+		void draw(Surface *surface, Position pos) const;
+		bool active() const { return frame < duration(); }
+	};
+	static constexpr int MaxSparks = 16;
+	const auto &piercingSparks() const { return _sparks; }
 private:
 	Surface *_maskTarget = nullptr; // (OpenXcom3D: see setMaskTarget)
 	bool _maskItems = false;
@@ -106,6 +124,9 @@ private:
 	int _nvColor;
 	std::function<int(const Position&)> _soundListener;
 	bool _nightVisionHoldBlocked = false; // the first-person view has the key for something else
+	Spark _sparks[MaxSparks];
+	int _nextSpark = 0;
+	void drawWall(Surface *surface, Tile *tile, Position origin, TilePart face, int obstacleShade, bool half);
 	Game *_game;
 	SavedBattleGame *_save;
 	bool _isTFTD;
@@ -208,7 +229,8 @@ public:
 	void setPartnerProjectile(Projectile *projectile) { _partnerProjectile = projectile; }
 	Projectile *getPartnerProjectile() const { return _partnerProjectile; }
 	/// A shotgun's pellets in flight (first-person view): flying beside the projectile, owned by its state.
-	void setPellets(const std::vector<Projectile*> &pellets) { _pellets = pellets; }
+	void clearPellets() { _pellets.clear(); }
+	void addPellet(Projectile *round) { _pellets.push_back(round); }
 	const std::vector<Projectile*> &getPellets() const { return _pellets; }
 	/// The projectile landed before the rest of its shot (first-person view, "Each pellet on its own"):
 	/// no longer drawn, though its shot goes on. A new projectile is flying again.
@@ -246,6 +268,10 @@ public:
 	bool isCtrlPressed() const { return _isCtrlPressed; }
 	/// Add new vapor particle.
 	void addVaporParticle(Position pos, Particle particle);
+	/// Small hits in a volley can be on opposite sides of the visibility boundary.
+	bool isImpactVisible(const Explosion *effect) const;
+	/// Queue a visible entry or exit flash. Returns false outside squad sight.
+	bool addPiercingSpark(Position point, SparkType type, Position travel = {});
 	/// Get all vapor for tile.
 	Collections::Range<const Particle*> getVaporParticle(const Tile* tile, int topLayer) const;
 	/// Gets explosion set.

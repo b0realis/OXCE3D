@@ -18,6 +18,7 @@
  */
 
 #include "ExplosionBState.h"
+#include <limits>
 #include "BattlescapeState.h"
 #include "Explosion.h"
 #include "TileEngine.h"
@@ -55,6 +56,15 @@ ExplosionBState::ExplosionBState(BattlescapeGame *parent, LastPositions center, 
 
 }
 
+// A volley has already applied its direct hits and blasts. Only the normal
+// end-of-shot work remains, including any terrain chain reactions.
+ExplosionBState::ExplosionBState(BattlescapeGame *parent, BattleActionAttack attack, bool lowerWeapon, ShotgunAftermath shell)
+	: ExplosionBState(parent, Position(), attack, nullptr, lowerWeapon)
+{
+	_shell = std::move(shell);
+	_damageType = attack.damage_item->getRules()->getDamageType();
+}
+
 /**
  * Deletes the ExplosionBState.
  */
@@ -83,6 +93,12 @@ void ExplosionBState::optValue(int& oldValue, int newValue) const
  */
 void ExplosionBState::init()
 {
+	if (_shell)
+	{
+		const auto *ammo = _attack.damage_item->getRules();
+		_parent->setStateInterval(pelletFrameInterval(ammo->getExplosionSpeed()));
+		return;
+	}
 	BattleType type = BT_NONE;
 	BattleActionType action = _attack.type;
 	const RuleItem* itemRule = 0;
@@ -90,12 +106,20 @@ void ExplosionBState::init()
 	if (_attack.damage_item)
 	{
 		itemRule = _attack.damage_item->getRules();
+		if (_pierceExit)
+		{
+			_damageType = itemRule->getDamageType();
+			return; // still process casualties, terrain and lowering the weapon
+		}
 		type = itemRule->getBattleType();
 
-		_power = 0;
 		_hit = action == BA_HIT;
 		_psi = type == BT_PSIAMP && action != BA_USE && !_hit;
-		if (_hit && type != BT_MELEE)
+		if (_pierceResolved)
+		{
+			_damageType = itemRule->getDamageType(); // use the remaining impact power
+		}
+		else if (_hit && type != BT_MELEE)
 		{
 			_power += itemRule->getMeleeBonus(_attack);
 
@@ -285,7 +309,8 @@ void ExplosionBState::init()
 	else
 	// create a bullet hit
 	{
-		_parent->getSave()->getTileEngine()->hit(_attack, _center, _power, _damageType, range, _terrainMeleeTilePart);
+		if (!_pierceResolved)
+			_parent->getSave()->getTileEngine()->hit(_attack, _center, _power, _damageType, range, _terrainMeleeTilePart);
 
 		int interval = std::max(1, ((BattlescapeState::DEFAULT_ANIM_SPEED/2) - (10 * itemRule->getExplosionSpeed())));
 		if (FirstPerson::fastShots(_parent->getSave()->getBattleState(), _attack.attacker))
@@ -399,28 +424,32 @@ void ExplosionBState::init()
  */
 void ExplosionBState::think()
 {
-	if (!_parent->getMap()->getBlastFlash())
-	{
-		if (_parent->getMap()->getExplosions()->empty())
-			explode();
+	auto *map = _parent->getMap();
+	if (map->getBlastFlash())
+		return;
+	animateImpacts(map);
+	if (map->getExplosions()->empty())
+		explode();
+}
 
-		for (auto iter = _parent->getMap()->getExplosions()->begin(); iter != _parent->getMap()->getExplosions()->end();)
+// Both states use the same interval. Widen before multiplying a mod's speed.
+int ExplosionBState::pelletFrameInterval(int speed)
+{
+	const auto ms = BattlescapeState::DEFAULT_ANIM_SPEED / 2 - 10LL * speed;
+	return std::clamp<long long>(ms, 1, std::numeric_limits<int>::max());
+}
+
+void ExplosionBState::animateImpacts(Map *map)
+{
+	auto &effects = *map->getExplosions();
+	for (auto it = effects.begin(); it != effects.end();)
+	{
+		if ((*it)->animate())
+			++it;
+		else
 		{
-			Explosion* explosion = (*iter);
-			if (!explosion->animate())
-			{
-				delete explosion;
-				iter = _parent->getMap()->getExplosions()->erase(iter);
-				if (_parent->getMap()->getExplosions()->empty())
-				{
-					explode();
-					return;
-				}
-			}
-			else
-			{
-				++iter;
-			}
+			delete *it;
+			it = effects.erase(it);
 		}
 	}
 }
@@ -472,7 +501,7 @@ void ExplosionBState::explode()
 	}
 
 	// now check for new casualties
-	_parent->checkForCasualties(_attack.damage_item ? _damageType : nullptr, _attack, false, terrainExplosion);
+	_parent->checkForCasualties(_attack.damage_item ? _damageType : nullptr, _attack, false, terrainExplosion, _shell ? &*_shell : nullptr);
 	// revive units if damage could give hp or reduce stun
 	_parent->getSave()->reviveUnconsciousUnits(true);
 	// if any unit get infected turn it to zombie
@@ -493,6 +522,8 @@ void ExplosionBState::explode()
 	{
 		return; // (OpenXcom3D: a link settled in place is on no state list; settleChain goes on with the chain)
 	}
+	if (_pierceExit)
+		_attack.damage_item = nullptr; // no spawn beyond the map
 	_parent->popState();
 
 	// check for terrain explosions
@@ -504,16 +535,20 @@ void ExplosionBState::explode()
 		_parent->statePushFront(new ExplosionBState(_parent, p, BattleActionAttack{ BA_NONE, _attack.attacker, }, t, false, 0, _explosionCounter + 1));
 	}
 
-	// Spawn a unit if the item does that
+	// Defer every pellet's spawn until all sibling hits and blasts are over.
+	// Use OXCE's usual placement, faction and chance rules for each attempt.
 	if (_attack.damage_item)
 	{
-		_parent->spawnNewUnit(_attack, _before.toTile());
-	}
-
-	// Spawn a item if the weapon does that
-	if (_attack.damage_item)
-	{
-		_parent->spawnNewItem(_attack, _before.toTile());
+		auto spawn = [&](Position tile, const BattleActionAttack &attack)
+		{
+			_parent->spawnNewUnit(attack, tile);
+			_parent->spawnNewItem(attack, tile);
+		};
+		if (!_shell)
+			spawn(_before.toTile(), _attack);
+		else
+			for (const auto &payload : _shell->spawns)
+				spawn(payload.tile, payload.attack);
 	}
 }
 

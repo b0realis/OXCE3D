@@ -350,7 +350,9 @@ void RuleItem::load(const YAML::YamlNodeReader& node, Mod *mod, const ModScript&
 	mod->loadSpriteOffset(_type, _floorSprite, reader["floorSprite"], "FLOOROB.PCK");
 	mod->loadSpriteOffset(_type, _handSprite, reader["handSprite"], "HANDOB.PCK");
 	// Projectiles: 0-384 entries ((105*33) / (3*3)) (35 sprites per projectile(0-34), 11 projectiles (0-10))
-	mod->loadSpriteOffset(_type, _bulletSprite, reader["bulletSprite"], "Projectiles", 35);
+	constexpr int trailFrames = 35;
+	mod->loadSpriteOffset(_type, _bulletSprite, reader["bulletSprite"], "Projectiles", trailFrames);
+	mod->loadSpriteOffset(_type, _shotgunPelletSprite, reader["shotgunPelletSprite"], "Projectiles", trailFrames);
 	mod->loadSpriteOffset(_type, _specialIconSprite, reader["specialIconSprite"], "SPICONS.DAT");
 
 	mod->loadSoundOffset(_type, _reloadSound, reader["reloadSound"], "BATTLE.CAT");
@@ -358,6 +360,7 @@ void RuleItem::load(const YAML::YamlNodeReader& node, Mod *mod, const ModScript&
 	mod->loadSoundOffset(_type, _unprimeSound, reader["unprimeSound"], "BATTLE.CAT");
 	mod->loadSoundOffset(_type, _fireSound, reader["fireSound"], "BATTLE.CAT");
 	mod->loadSoundOffset(_type, _hitSound, reader["hitSound"], "BATTLE.CAT");
+	mod->loadSoundOffset(_type, _shotgunPelletSound, reader["shotgunPelletSound"], "BATTLE.CAT");
 	mod->loadSoundOffset(_type, _hitMissSound, reader["hitMissSound"], "BATTLE.CAT");
 	mod->loadSoundOffset(_type, _meleeSound, reader["meleeSound"], "BATTLE.CAT");
 	mod->loadSoundOffset(_type, _meleeHitSound, reader["meleeHitSound"], "BATTLE.CAT");
@@ -367,6 +370,12 @@ void RuleItem::load(const YAML::YamlNodeReader& node, Mod *mod, const ModScript&
 	mod->loadSoundOffset(_type, _explosionHitSound, reader["explosionHitSound"], "BATTLE.CAT");
 
 	mod->loadSpriteOffset(_type, _hitAnimation, reader["hitAnimation"], "SMOKE.PCK");
+	if (const auto hitFrame = reader["shotgunPelletHitAnimation"])
+	{
+		int frame = Mod::NO_SURFACE;
+		mod->loadSpriteOffset(_type, frame, hitFrame, "SMOKE.PCK");
+		_shotgunPelletHitAnimation.setValue(frame);
+	}
 	mod->loadSpriteOffset(_type, _hitMissAnimation, reader["hitMissAnimation"], "SMOKE.PCK");
 	mod->loadSpriteOffset(_type, _meleeAnimation, reader["meleeAnimation"], "HIT.PCK");
 	mod->loadSpriteOffset(_type, _meleeMissAnimation, reader["meleeMissAnimation"], "HIT.PCK");
@@ -475,6 +484,32 @@ void RuleItem::load(const YAML::YamlNodeReader& node, Mod *mod, const ModScript&
 	reader.tryRead("powerForAnimation", _powerForAnimation);
 	reader.tryRead("hidePower", _hidePower);
 	reader.tryRead("ignoreAmmoPower", _ignoreAmmoPower);
+
+	// Optional piercing, inspired by pWWWa. Omit these keys for stock flight.
+	// Ammo (or a self-powered weapon), in ruleset shorthand:
+	//   {pierceType: 1, pierceKeepWalls: true} punch through ordinary walls
+	//   {pierceType: 2, pierceKeepWalls: true} scorch them instead of breaching
+	//   {pierceType: 1, pierceKeepWalls: true, pierceWallBreakChance: 20}
+	//     One chance in five per eligible panel to try normal destruction.
+	//     Omit the chance to keep every panel. Set 0 to clear an inherited chance.
+	// Omit pierceKeepWalls for normal destruction, or set false to undo inheritance.
+	//   {power: 90, pierceType: 1}                       kinetic, weaker after each hit
+	//   {power: 60, pierceType: 2, piercePowerCap: 180} beam, retains power at range
+	//   {damageType: 3, pierceType: 1, pierceAOEDamageType: 1} AP entry, HE at stop
+	// With the shotgun patch: {shotgunPellets: 8, shotgunSpecialPellets: 2,
+	//   pierceType: 1} gives two independent penetrators and six ordinary pellets.
+	// A zero cap starts with the firing power. Set pierceType: 0 to undo inheritance.
+	reader.tryRead("pierceType", _pierceType);
+	reader.tryRead("pierceKeepWalls", _pierceKeepWalls);
+	reader.tryRead("pierceWallBreakChance", _pierceWallBreakChance);
+	_pierceWallBreakChance = std::clamp(_pierceWallBreakChance, 0, 100);
+	reader.tryRead("piercePowerCap", _piercePowerCap);
+	reader.tryRead("pierceAOEDamageType", _pierceAOEDamageType);
+	if (_pierceType < 0 || _pierceType > 2)
+		_pierceType = 0;
+	_piercePowerCap = std::max(0, std::min(1000, _piercePowerCap));
+	if (_pierceAOEDamageType <= DT_NONE || _pierceAOEDamageType >= DAMAGE_TYPES)
+		_pierceAOEDamageType = DT_AP;
 	reader.tryRead("painKillerActionName", _painKillerActionName);
 	reader.tryRead("stimulantActionName", _stimulantActionName);
 	reader.tryRead("healActionName", _healActionName);
@@ -620,10 +655,42 @@ void RuleItem::load(const YAML::YamlNodeReader& node, Mod *mod, const ModScript&
 	reader.tryRead("bulletSpeed", _bulletSpeed);
 	reader.tryRead("explosionSpeed", _explosionSpeed);
 	reader.tryRead("autoShots", _confAuto.shots);
+	// Yankes's special pellet count includes the aimed pellet. Examples on ammo:
+	//   {shotgunPellets: 7}                            all seven carry the payload
+	//   {shotgunPellets: 7, shotgunSpecialPellets: 1}  only the aimed pellet
+	//   {shotgunPellets: 7, shotgunSpecialPellets: 0}  fixed, direct buckshot
+	// Add shotgunFollowThrough: true to let a later special pellet use a breach.
+	// Crossing its own hit requires pierceType, independently of follow-through.
 	reader.tryRead("shotgunPellets", _shotgunPellets);
+	// Each pellet owns a full voxel path. Reject typos before reserving
+	// the shell, without silently changing a mod's damage or spawn count.
+	if (_shotgunPellets < 0 || _shotgunPellets > 4096)
+		throw Exception("Invalid shotgunPellets for " + _type + " (expected 0 to 4096)");
+	reader.tryRead("shotgunSpecialPellets", _shotgunSpecialPellets);
+	reader.tryRead("shotgunFollowThrough", _shotgunFollowThrough);
+	// For three HE charges and seven weaker AP hits, use explosive ammo with
+	//   shotgunPellets: 10, shotgunSpecialPellets: 3,
+	//   shotgunNormalDamageType: 1, shotgunNormalPower: 12.
+	// Omit either override to inherit the ammo's type (including damageAlter)
+	// or power. -1 clears that field when a parent item already set it.
+	if (const auto& ordinaryType = reader["shotgunNormalDamageType"])
+	{
+		const int id = ordinaryType.readVal<int>();
+		if (id < -1 || id >= DAMAGE_TYPES)
+			throw Exception("Invalid shotgunNormalDamageType for " + _type);
+		_shotgunNormalDamageType = id == -1 ? nullptr : mod->getDamageType(static_cast<ItemDamageType>(id));
+	}
+	reader.tryRead("shotgunNormalPower", _shotgunNormalPower);
+	if (_shotgunNormalPower < -1)
+		throw Exception("Invalid shotgunNormalPower for " + _type);
 	reader.tryRead("shotgunBehavior", _shotgunBehaviorType);
 	reader.tryRead("shotgunSpread", _shotgunSpread);
 	reader.tryRead("shotgunChoke", _shotgunChoke);
+	reader.tryRead("shotgunPelletVolume", _shotgunPelletVolume);
+	reader.tryRead("shotgunPelletSoundLimit", _shotgunPelletSoundLimit);
+	_shotgunPelletVolume = std::clamp(_shotgunPelletVolume, 0, 100);
+	// OXCE has eleven unreserved channels. Leave room for gunfire and the final hit.
+	_shotgunPelletSoundLimit = std::clamp(_shotgunPelletSoundLimit, 0, 8);
 
 	mod->loadUnorderedNamesToNames(_type, _zombieUnitByArmorMale, reader["zombieUnitByArmorMale"]);
 	mod->loadUnorderedNamesToNames(_type, _zombieUnitByArmorFemale, reader["zombieUnitByArmorFemale"]);
@@ -706,13 +773,16 @@ void RuleItem::afterLoad(const Mod* mod)
 	mod->verifySpriteOffset(_type, _floorSprite, "FLOOROB.PCK");
 	mod->verifySpriteOffset(_type, _handSprite, "HANDOB.PCK");
 	// Projectiles: this will check only if first one is correct
-	if (!isWaterOnly()) mod->verifySpriteOffset(_type, _bulletSprite, "Projectiles");
-	if (isWaterOnly()) mod->verifySpriteOffset(_type, _bulletSprite, "UnderwaterProjectiles");
+	const auto *projectiles = isWaterOnly() ? "UnderwaterProjectiles" : "Projectiles";
+	mod->verifySpriteOffset(_type, _bulletSprite, projectiles);
+	if (_shotgunPelletSprite != Mod::NO_SURFACE)
+		mod->verifySpriteOffset(_type, _shotgunPelletSprite, projectiles);
 	mod->verifySpriteOffset(_type, _specialIconSprite, "SPICONS.DAT");
 
 	mod->verifySoundOffset(_type, _reloadSound, "BATTLE.CAT");
 	mod->verifySoundOffset(_type, _fireSound, "BATTLE.CAT");
 	mod->verifySoundOffset(_type, _hitSound, "BATTLE.CAT");
+	mod->verifySoundOffset(_type, _shotgunPelletSound, "BATTLE.CAT");
 	mod->verifySoundOffset(_type, _hitMissSound, "BATTLE.CAT");
 	mod->verifySoundOffset(_type, _meleeSound, "BATTLE.CAT");
 	mod->verifySoundOffset(_type, _meleeHitSound, "BATTLE.CAT");
@@ -722,6 +792,8 @@ void RuleItem::afterLoad(const Mod* mod)
 	mod->verifySoundOffset(_type, _explosionHitSound, "BATTLE.CAT");
 
 	mod->verifySpriteOffset(_type, _hitAnimation, _damageType.FixRadius ? "X1.PCK" : "SMOKE.PCK");
+	if (_shotgunPelletHitAnimation.isValue())
+		mod->verifySpriteOffset(_type, getShotgunPelletHitAnimation(), "SMOKE.PCK");
 	mod->verifySpriteOffset(_type, _hitMissAnimation, _damageType.FixRadius ? "X1.PCK" : "SMOKE.PCK");
 	mod->verifySpriteOffset(_type, _meleeAnimation, "HIT.PCK");
 	mod->verifySpriteOffset(_type, _meleeMissAnimation, "HIT.PCK");
@@ -2454,6 +2526,15 @@ int RuleItem::getShotgunPellets() const
 	return _shotgunPellets;
 }
 
+int RuleItem::getShotgunPelletSound(bool blast, bool last, int fallback) const
+{
+	const auto &normal = blast ? _explosionHitSound : _hitSound;
+	const auto &sounds = last || _shotgunPelletSound.empty() ? normal : _shotgunPelletSound;
+	if (sounds.empty())
+		return fallback;
+	return sounds.size() == 1 ? sounds.front() : sounds[RNG::seedless(0, sounds.size() - 1)];
+}
+
 /**
 * Gets the shotgun behavior type. This is an attribute of shotgun ammo.
 * @return 0 = cone-like spread (vanilla), 1 = grouping.
@@ -2606,6 +2687,11 @@ bool RuleItem::isManaRequired() const
 int RuleItem::getPowerBonus(BattleActionAttack::ReadOnly attack) const
 {
 	return _damageBonus.getBonus(attack, _power);
+}
+
+int RuleItem::getShotgunNormalPowerBonus(BattleActionAttack::ReadOnly attack) const
+{
+	return _damageBonus.getBonus(attack, getShotgunNormalPower());
 }
 
 /**

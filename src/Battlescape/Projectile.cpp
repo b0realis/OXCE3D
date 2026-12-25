@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Projectile.h"
+#include <climits>
 #include "TileEngine.h"
 #include "Map.h"
 #include "Camera.h"
@@ -55,6 +56,9 @@ Projectile::Projectile(Mod *mod, SavedBattleGame *save, BattleAction action, Pos
 		if (_action.type != BA_THROW)
 		{
 			assert(_ammo && "missing ammo for Projectile");
+			// The optional pellet scheduler arms only the eligible paths.
+			if (_ammo->getRules()->getPierceType() && !_ammo->getRules()->getShotgunPellets())
+				piercing = std::make_unique<ProjectilePenetration>();
 
 			// try to get all the required info from the ammo
 			_bulletSprite = _ammo->getRules()->getBulletSprite();
@@ -228,7 +232,9 @@ int Projectile::calculateTrajectory(double accuracy, const Position& originVoxel
 	}
 
 	// finally do a line calculation and store this trajectory.
-	return _save->getTileEngine()->calculateLineVoxel(originVoxel, _targetVoxel, true, &_trajectory, bu);
+	if (piercing)
+		piercing->beginLeg(_save->geometryRevision());
+	return _save->getTileEngine()->calculateLineVoxel(originVoxel, _targetVoxel, true, &_trajectory, bu, nullptr, false, nullptr, piercing.get());
 }
 
 /**
@@ -321,6 +327,12 @@ int Projectile::calculateThrow(double accuracy)
 	}
 	if (!forced && test == V_OUTOFBOUNDS) return test; //no line of fire
 
+	// Ctrl sets the target above. Stock then reports a synthetic object hit.
+	// Independent pellets need the actual contact for damage and kill credit,
+	// including a miss or a unit hit on the far side of a wall.
+	if (_pelletFlight)
+		forced = false;
+
 	test = V_OUTOFBOUNDS;
 	int tries = 0;
 	// finally do a line calculation and store this trajectory, make sure it's valid.
@@ -338,11 +350,17 @@ int Projectile::calculateThrow(double accuracy)
 		else
 		{
 			applyAccuracy(originVoxel, &targetVoxel, accuracy, true, false); //arcing shot deviation
+			_pelletTarget = targetVoxel;
+			_pelletCurvature = curvature;
 			deltas = Position(0,0,0);
 		}
 
 
-		test = _save->getTileEngine()->calculateParabolaVoxel(originVoxel, targetVoxel, true, &_trajectory, _action.actor, curvature, deltas);
+		if (piercing)
+			piercing->beginLeg(_save->geometryRevision());
+		test = _save->getTileEngine()->calculateParabolaVoxel(originVoxel, targetVoxel, true, &_trajectory, _action.actor, curvature, deltas, piercing.get());
+		if (piercing && !_pelletFlight && !_trajectory.empty())
+			measureArc();
 		if (_trajectory.empty())
 		{
 			// (OpenXcom3D: blocked at its very first step, from against a wall, the deviated arc
@@ -353,8 +371,8 @@ int Projectile::calculateThrow(double accuracy)
 		// (OpenXcom3D: a forced arc that leaves the map is tried again, another deviation, as an
 		// unforced one is, and refused if none stays in; taken as a hit where it left, it burst in
 		// the open air: GitHub issue #72)
-		if (forced && test != V_OUTOFBOUNDS) return O_OBJECT; //fake hit
-		if (forced) continue;
+		if (forced && !piercing && test != V_OUTOFBOUNDS) return O_OBJECT; //fake hit
+		if (forced && !piercing) continue;
 		Position endPoint = getPositionFromEnd(_trajectory, ItemDropVoxelOffset).toTile();
 		Tile *endTile = _save->getTile(endPoint);
 		// check if the item would land on a tile with a blocking object
@@ -527,6 +545,15 @@ void Projectile::applyAccuracy(Position origin, Position *target, double accurac
 	}
 }
 
+// Keep OXCE's range calculation, including the length of diagonal steps.
+float Projectile::getPathLength() const
+{
+	float distance = 0;
+	for (size_t i = 1; i < _trajectory.size(); ++i)
+		distance += TileEngine::trajectoryStepSize(_trajectory, i);
+	return distance;
+}
+
 /**
  * Moves further in the trajectory.
  * @return false if the trajectory is finished - no new position exists in the trajectory.
@@ -542,26 +569,72 @@ bool Projectile::move(RNG::RandomState &vaporSource)
 		}
 	}
 
-	for (int i = 0; i < _speed; ++i)
-	{
-		_position++;
-		if (_position == _trajectory.size())
-		{
-			_position--;
-			return false;
-		}
+	// The same flight can span several contacts and guided waypoints.
+	// Skip playback, keeping every collision check in travel order.
+	_stepsLeft = piercing && piercing->skipping() ? INT_MAX : _speed;
+	return moveRemaining(vaporSource);
+}
 
+bool Projectile::moveRemaining(RNG::RandomState &vaporSource)
+{
+	if (piercing)
+		piercing->recheck(*this);
+	while (_stepsLeft > 0)
+	{
+		if (_position + 1 >= _trajectory.size())
+			return false;
+		++_position;
+		--_stepsLeft;
+		if (piercing)
+		{
+			// A direct hit ends with the impact voxel twice. Process both
+			// samples for range and vapour, but charge only one movement step.
+			if (_position + 2 == _trajectory.size() && _trajectory[_position] == _trajectory.back())
+				++_stepsLeft;
+		}
 		_distance += TileEngine::trajectoryStepSize(_trajectory, _position);
 		// (OpenXcom3D: glass in a window's opening, in the 3D view, shatters as it goes through; from
 		// a few steps back, its way)
 		FirstPerson::roundPassed(_save->getBattleState(), _trajectory[_position], getPositionFromStart(_trajectory, (int)_position - 8));
 
-		if (_vaporColor != -1 && _ammo && _action.type != BA_THROW)
+		if (_vaporColor != -1 && _ammo && _action.type != BA_THROW && _vaporDensity >= 0)
 		{
 			addVaporCloud(vaporSource);
 		}
+		if (piercing && _position + 1 == _trajectory.size())
+			return false;
 	}
 	return true;
+}
+
+// Move only the trail. The simulation reads the endpoint even if playback skips it.
+void Projectile::advancePellet(double distanceSq)
+{
+	const bool atImpact = distanceSq >= contactDistanceSq();
+	if (atImpact && _vaporColor == -1 && !_save->getBattleState())
+	{
+		_position = _trajectory.size() - 1;
+		return;
+	}
+	if (_vaporColor != -1 && _position == 0)
+		_distanceMax = _arcLength > 0 ? _arcLength : getPathLength();
+	while (_position + 1 < _trajectory.size())
+	{
+		// Distance from the muzzle can decrease on a descending arc. Walk
+		// the same path length used to schedule its impact instead.
+		const auto next = _position + 1;
+		const bool trackLength = _arcLength > 0 || _vaporColor != -1;
+		const float travelled = trackLength ? _distance + TileEngine::trajectoryStepSize(_trajectory, next) : 0;
+		const double stepSq = _arcLength > 0 ? double(travelled) * travelled
+			: Position::distanceSq(_trajectory.front(), _trajectory[next]);
+		if (!atImpact && stepSq > distanceSq)
+			break;
+		_position = next;
+		_distance = travelled;
+		FirstPerson::roundPassed(_save->getBattleState(), _trajectory[next], getPosition(-8));
+		if (_vaporColor != -1 && _vaporDensity >= 0)
+			addVaporCloud(RNG::globalRandomState());
+	}
 }
 
 /**
@@ -632,6 +705,8 @@ BattleItem *Projectile::getItem() const
  */
 void Projectile::skipTrajectory()
 {
+	if (piercing)
+		piercing->skipFlight();
 	while (move());
 }
 
@@ -680,12 +755,18 @@ bool Projectile::isReversed() const
  */
 void Projectile::addVaporCloud(RNG::RandomState &source)
 {
-	RNG::RandomState rng = source.subSequence();
+	// Even the carrier trail before a guided split must leave aim rolls alone.
+	auto rng = (_pelletFlight || piercing) ? RNG::RandomState(RNG::seedless(1, 0x7ffffffe)) : source.subSequence();
 	if (rng.percent(_vaporProbability) == false)
 	{
 		return;
 	}
 
+	emitVapor(rng);
+}
+
+void Projectile::emitVapor(RNG::RandomState &rng)
+{
 	Position subvoxelForwardDirection;
 	Position subvoxelRightDirection;
 	Position subvoxelUpDirection;
@@ -734,7 +815,7 @@ void Projectile::addVaporCloud(RNG::RandomState &source)
 	};
 
 	auto tilePos = voxelPos.toTile();
-	for (int i = 0; i != _vaporDensity; ++i)
+	for (int i = 0; i < _vaporDensity; ++i)
 	{
 		ModScript::VaporParticleAmmo::Output arg = {
 			_vaporColor, // "vapor_color",

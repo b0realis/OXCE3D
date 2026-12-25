@@ -147,6 +147,7 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 	int mapsize_z = reader["height"].readVal(_mapsize_z);
 	initMap(mapsize_x, mapsize_y, mapsize_z);
 
+	reader.tryRead("wallMarks", _wallMarks);
 	reader.tryRead("missionType", _missionType);
 	reader.tryRead("strTarget", _strTarget);
 	reader.tryRead("strCraftOrBase", _strCraftOrBase);
@@ -485,6 +486,23 @@ void SavedBattleGame::loadMapResources(Mod *mod)
 		}
 	}
 
+	// Only now are the wall faces bound. Replay valid marks through the
+	// same deduplication and per-face limit as a live shot.
+	decltype(_wallMarks) savedMarks;
+	savedMarks.swap(_wallMarks);
+	for (const auto &[key, marks] : savedMarks)
+	{
+		const auto face = static_cast<TilePart>(key % O_MAX);
+		if ((face != O_WESTWALL && face != O_NORTHWALL) || key / O_MAX >= getMapSizeXYZ())
+			continue;
+		const auto &tile = _tiles[key / O_MAX];
+		if (!tile.getMapData(face))
+			continue;
+		for (const auto &[voxel, beam] : marks)
+			if (voxel.x >= 0 && voxel.y >= 0 && voxel.z >= 0 && voxel.toTile() == tile.getPosition())
+				markWall(voxel, face, beam);
+	}
+
 	initUtilities(mod);
 	// matches up tiles and units
 	resetUnitTiles();
@@ -611,6 +629,8 @@ void SavedBattleGame::save(YAML::YamlNodeWriter writer) const
 	free(tileData);
 #endif
 
+	if (!_wallMarks.empty())
+		writer.write("wallMarks", _wallMarks);
 	writer.write("nodes", _nodes,
 		[](YAML::YamlNodeWriter& w, Node* n)
 		{ n->save(w.write()); });
@@ -651,6 +671,36 @@ void SavedBattleGame::save(YAML::YamlNodeWriter writer) const
 	_scriptValues.save(writer, _rule->getScriptGlobal());
 }
 
+// Marks never alter the shared terrain sprites, lofts, or binary tile format.
+void SavedBattleGame::markWall(Position voxel, TilePart face, bool beam)
+{
+	auto &marks = _wallMarks[getTileIndex(voxel.toTile()) * O_MAX + face];
+	const auto mark = std::make_pair(voxel, beam);
+	// One rim per voxel. A fresh strike replaces its style and renews its age.
+	if (!marks.empty() && marks.back() == mark)
+		return;
+	auto prior = std::find_if(marks.begin(), marks.end(), [&](const auto &m) { return m.first == voxel; });
+	if (prior != marks.end())
+		marks.erase(prior);
+	else if (marks.size() >= 16) // keep even sustained fire bounded
+		marks.erase(marks.begin());
+	marks.push_back(mark);
+}
+
+const SavedBattleGame::WallMarks *SavedBattleGame::getWallMarks(Position tile, TilePart face) const
+{
+	if (_wallMarks.empty())
+		return nullptr;
+	auto it = _wallMarks.find(getTileIndex(tile) * O_MAX + face);
+	return it == _wallMarks.end() ? nullptr : &it->second;
+}
+
+void SavedBattleGame::clearWallMarks(Position tile, TilePart face)
+{
+	if (!_wallMarks.empty())
+		_wallMarks.erase(getTileIndex(tile) * O_MAX + face);
+}
+
 /**
  * Initializes the array of tiles and creates a pathfinding object.
  * @param mapsize_x
@@ -677,6 +727,7 @@ void SavedBattleGame::initMap(int mapsize_x, int mapsize_y, int mapsize_z, bool 
 	_mapsize_y = mapsize_y;
 	_mapsize_z = mapsize_z;
 
+	_wallMarks.clear();
 	_tiles.clear();
 	_brokenGlass.clear(); // (OpenXcom3D: a new map, its windows whole)
 	_blood.clear(); // (OpenXcom3D: a new map, no blood on it)

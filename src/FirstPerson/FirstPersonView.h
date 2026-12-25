@@ -81,6 +81,7 @@ class SavedBattleGame;
 class MapData;
 class BattleUnit;
 class Tile;
+struct BlastTile;
 class Explosion;
 class Projectile;
 class RuleItem;
@@ -950,7 +951,7 @@ public:
 	/// breaks (see breakGlassAt); with `effects`, its shards fly and it's heard. True if it broke.
 	bool breakGlassAt(const Position &voxel, const float way[3], bool effects);
 	/// A blast reached these tiles (with the damage it does each): the glass in their windows' openings breaks (see blastGlass).
-	void blastGlass(const Position &center, const std::map<Tile*, int> &tiles, bool effects);
+	void blastGlass(const Position &center, const std::map<Tile*, BlastTile> &tiles, bool effects);
 	/// Setting "Obliteration": a unit beyond the game's overkill (it leaves no corpse) bursts into the pieces of its body,
 	/// thrown `away`, charred by `burn` (the map's, 0..16), glowing (`hot`) from fire and beams (see obliterateUnit); with
 	/// `effects` (the 3D view shows) the pieces fly. It isn't drawn again either way.
@@ -2538,6 +2539,7 @@ private:
 	void advanceShot(Projectile *projectile);
 	/// Draws the flying projectile (or thrown item) and the explosions.
 	void drawProjectilesAndExplosions();
+	void drawPiercingSparks(Uint32 now);
 	/// Draws the fireballs of a chain of explosions rippling through (setting "Instant chain explosions").
 	void drawChainFireballs();
 	/// The voxel model of an item's kind, made from its inventory picture the first time.

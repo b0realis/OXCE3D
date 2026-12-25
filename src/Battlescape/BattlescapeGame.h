@@ -40,6 +40,14 @@ class InfoboxOKState;
 class SoldierDiary;
 class RuleSkill;
 
+/// Effects that wait for every pellet. A fresh record belongs to each shell in a burst.
+struct ShotgunAftermath
+{
+	struct Spawn { Position tile; BattleActionAttack attack; };
+	std::vector<Spawn> spawns;
+	std::vector<std::pair<const BattleUnit*, const RuleDamageType*>> kills; // May differ between hands.
+};
+
 enum BattleActionMove : char { BAM_NORMAL = 0, BAM_RUN = 1, BAM_STRAFE = 2, BAM_SNEAK = 3, BAM_MISSILE = 4 };
 
 struct BattleActionCost : RuleItemUseCost
@@ -198,7 +206,7 @@ public:
 	/// Sets state think interval.
 	void setStateInterval(Uint32 interval);
 	/// Checks for casualties in battle.
-	void checkForCasualties(const RuleDamageType *damageType, BattleActionAttack attack, bool hiddenExplosion = false, bool terrainExplosion = false);
+	void checkForCasualties(const RuleDamageType *damageType, BattleActionAttack attack, bool hiddenExplosion = false, bool terrainExplosion = false, const ShotgunAftermath *shell = nullptr);
 	/// Price a player's chosen reserve, with the same mode fallbacks as movement.
 	BattleActionCost playerReserve(BattleUnit *unit, int *kneelCost = nullptr) const;
 	/// Checks reserved tu and energy.
@@ -290,8 +298,8 @@ public:
 	void cleanupDeleted();
 	/// Get the depth of the saved game.
 	int getDepth() const;
-	/// Play sound on battlefield (with direction).
-	void playSound(int sound, const Position &pos);
+	/// Directional sound with optional extra attenuation (0 to 255) for overlapping impacts.
+	void playSound(int sound, const Position &pos, int distance = 0);
 	/// Play sound on battlefield.
 	void playSound(int sound);
 	/// Play unit response sound on battlefield.

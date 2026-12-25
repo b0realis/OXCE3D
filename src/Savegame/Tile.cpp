@@ -216,6 +216,13 @@ void Tile::saveBinary(Uint8** buffer) const
 	serializeInt(buffer, serializationKey.boolFields, boolFields);
 }
 
+void Tile::setUnit(BattleUnit *unit)
+{
+	if (_save && _unit != unit)
+		_save->geometryChanged();
+	_unit = unit;
+}
+
 /**
  * Set the MapData references of part 0 to 3.
  * @param dat pointer to the data object
@@ -226,6 +233,10 @@ void Tile::saveBinary(Uint8** buffer) const
 void Tile::setMapData(MapData *dat, int mapDataID, int mapDataSetID, TilePart part)
 {
 	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
+	// Only replacement of an existing face removes its marks. Loading a
+	// saved map binds each wall for the first time and must keep them.
+	if (_save && (part == O_WESTWALL || part == O_NORTHWALL) && _objects[part] && _objects[part] != dat)
+		_save->clearWallMarks(_pos, part);
 	_objects[part] = dat;
 	_mapData->ID[part] = mapDataID;
 	_mapData->SetID[part] = mapDataSetID;
@@ -273,6 +284,8 @@ void Tile::setMapData(MapData *dat, int mapDataID, int mapDataSetID, TilePart pa
 		_cache.isLadderOnWest = _objects[O_WESTWALL] && _objects[O_WESTWALL]->isGravLift();
 	}
 	updateSprite(part);
+	if (_save)
+		_save->geometryChanged();
 }
 
 /**
@@ -401,6 +414,7 @@ int Tile::openDoor(TilePart part, BattleUnit *unit, BattleActionType reserve, bo
 	{
 		if (unit && cost.Time && !cost.haveTU())
 			return 4;
+		_save->geometryChanged();
 		_objectsCache[part].currentFrame = 1; // start opening door
 		updateSprite((TilePart)part);
 		return 1;
@@ -421,6 +435,7 @@ int Tile::closeUfoDoor()
 	{
 		if (isUfoDoorOpen((TilePart)part))
 		{
+			_save->geometryChanged();
 			_objectsCache[part].currentFrame = 0;
 			retval = 1;
 			updateSprite((TilePart)part);

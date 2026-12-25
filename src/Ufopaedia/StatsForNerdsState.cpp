@@ -1896,6 +1896,15 @@ void StatsForNerdsState::initItemList()
 	addInteger(ss, itemRule->getSprayWaypoints(), "sprayWaypoints");
 
 	addInteger(ss, itemRule->getShotgunPellets(), "shotgunPellets");
+	if (itemRule->getShotgunPellets() > 0)
+	{
+		addInteger(ss, itemRule->getShotgunSpecialPellets(), "shotgunSpecialPellets", -1);
+		addBoolean(ss, itemRule->getShotgunFollowThrough(), "shotgunFollowThrough", false);
+		const auto *normal = itemRule->getShotgunNormalDamageType();
+		addDamageType(ss, normal->ResistType, "shotgunNormalDamageType",
+			normal == itemRule->getDamageType() ? normal->ResistType : DAMAGE_TYPES);
+		addInteger(ss, itemRule->getShotgunNormalPower(), "shotgunNormalPower", itemRule->getPower());
+	}
 	addInteger(ss, itemRule->getShotgunBehaviorType(), "shotgunBehavior", 0, false, "STR_SHOTGUN_BEHAVIOR_OXCE", 1);
 	addIntegerPercent(ss, itemRule->getShotgunSpread(), "shotgunSpread", 100);
 	addIntegerPercent(ss, itemRule->getShotgunChoke(), "shotgunChoke", 100);
@@ -1934,6 +1943,11 @@ void StatsForNerdsState::initItemList()
 
 	addInteger(ss, itemRule->getMinRange(), "minRange");
 	addInteger(ss, itemRule->getMaxRange(), "maxRange", 200);
+	addBoolean(ss, itemRule->getPierceKeepWalls(), "pierceKeepWalls");
+	addInteger(ss, itemRule->getPierceWallBreakChance(), "pierceWallBreakChance", 0);
+	addInteger(ss, itemRule->getPierceType(), "pierceType", 0);
+	addInteger(ss, itemRule->getPiercePowerCap(), "piercePowerCap", 0);
+	addInteger(ss, itemRule->getPierceAOEDamageType(), "pierceAOEDamageType", DT_AP);
 	int aimRangeDefault = itemBattleType == BT_PSIAMP ? 0 : 200;
 	addInteger(ss, itemRule->getAimRange(), "aimRange", aimRangeDefault);
 	addInteger(ss, itemRule->getAutoRange(), "autoRange", 7);
@@ -2390,6 +2404,7 @@ void StatsForNerdsState::initItemList()
 		addInteger(ss, itemRule->getSpecialIconSprite(), "specialIconSprite", -1);
 		addSpriteResourcePath(ss, mod, "SPICONS.DAT", itemRule->getSpecialIconSprite());
 		addInteger(ss, itemRule->getBulletSprite(), "bulletSprite", -1);
+		addInteger(ss, itemRule->getShotgunPelletSprite(), "shotgunPelletSprite", -1);
 		addSingleString(ss, itemRule->getMediKitCustomBackground(), "medikitBackground");
 
 		addSection("{Sounds}", "", _white);
@@ -2403,6 +2418,10 @@ void StatsForNerdsState::initItemList()
 		addSoundVectorResourcePaths(ss, mod, "BATTLE.CAT", itemRule->getFireSoundRaw());
 		addVectorOfIntegers(ss, itemRule->getHitSoundRaw(), "hitSound");
 		addSoundVectorResourcePaths(ss, mod, "BATTLE.CAT", itemRule->getHitSoundRaw());
+		addVectorOfIntegers(ss, itemRule->getShotgunPelletSoundRaw(), "shotgunPelletSound");
+		addSoundVectorResourcePaths(ss, mod, "BATTLE.CAT", itemRule->getShotgunPelletSoundRaw());
+		addIntegerPercent(ss, itemRule->getShotgunPelletVolume(), "shotgunPelletVolume", 50);
+		addInteger(ss, itemRule->getShotgunPelletSoundLimit(), "shotgunPelletSoundLimit", 4);
 		addVectorOfIntegers(ss, itemRule->getHitMissSoundRaw(), "hitMissSound");
 		addSoundVectorResourcePaths(ss, mod, "BATTLE.CAT", itemRule->getHitMissSoundRaw());
 		addVectorOfIntegers(ss, itemRule->getMeleeSoundRaw(), "meleeSound");
@@ -2420,6 +2439,7 @@ void StatsForNerdsState::initItemList()
 
 		addSection("{Animations}", "", _white);
 		addInteger(ss, itemRule->getHitAnimation(), "hitAnimation");
+		addInteger(ss, itemRule->getShotgunPelletHitAnimation(), "shotgunPelletHitAnimation", itemRule->getHitAnimation());
 		addInteger(ss, itemRule->getHitAnimationFrames(), "hitAnimFrames", -1);
 		addInteger(ss, itemRule->getHitMissAnimation(), "hitMissAnimation", -1);
 		addInteger(ss, itemRule->getHitMissAnimationFrames(), "hitMissAnimFrames", -1);

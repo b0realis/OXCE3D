@@ -410,7 +410,7 @@ void FirstPersonView::spawnExplosionEffects()
 		for (const Explosion *explosion : *_map->getExplosions())
 		{
 			currentExplosions.insert(explosion);
-			if (_seenExplosions.count(explosion))
+			if (_seenExplosions.count(explosion) || !_map->isImpactVisible(explosion))
 			{
 				continue;
 			}

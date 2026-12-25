@@ -294,6 +294,22 @@ void Map::think()
 	_scrollKeyTimer->think(0, this);
 	_fadeTimer->think(0, this);
 	_obstacleTimer->think(0, this);
+
+	// The terrain timer can tick immediately after contact. Age each flash
+	// from its own impact instead, including while the last shot settles.
+	const Uint32 now = SDL_GetTicks();
+	for (auto &spark : _sparks)
+	{
+		if (!spark.active())
+			continue;
+		const Uint32 elapsed = now - spark.start;
+		const int frame = std::min<int>(spark.duration(), elapsed / SparkFrameMs);
+		if (spark.frame != frame)
+		{
+			spark.frame = frame;
+			invalidate();
+		}
+	}
 }
 
 /**
@@ -319,24 +335,8 @@ void Map::draw()
 			_projectileInFOV = true;
 		}
 	}
-	_explosionInFOV = _save->getDebugMode();
-	if (!_explosions.empty())
-	{
-		for (auto* explosion : _explosions)
-		{
-			if (explosion->isBig())
-			{
-				_explosionInFOV = true;
-				break;
-			}
-			t = _save->getTile(explosion->getPosition().toTile());
-			if (t && t->getVisible())
-			{
-				_explosionInFOV = true;
-				break;
-			}
-		}
-	}
+	_explosionInFOV = std::any_of(_explosions.begin(), _explosions.end(),
+		[this](const Explosion *effect) { return isImpactVisible(effect); });
 
 	// (OpenXcom3D: the hidden movement screen made easy on the eyes. A burst from an alien out of sight flipped the whole
 	// screen between the map and the hidden movement screen with every round, and a unit seen for a moment flashed the map,
@@ -458,13 +458,16 @@ bool Map::seenInAliensTurn() const
 		const Tile *tile = _save->getTile(_projectile->getPosition(0).toTile());
 		if (tile && tile->getVisible()) return true;
 	}
-	for (const auto *explosion : _explosions)
-	{
-		if (explosion->isBig()) return true;
-		const Tile *tile = _save->getTile(explosion->getPosition().toTile());
-		if (tile && tile->getVisible()) return true;
-	}
-	return false;
+	return std::any_of(_explosions.begin(), _explosions.end(),
+		[this](const Explosion *effect) { return isImpactVisible(effect); });
+}
+
+bool Map::isImpactVisible(const Explosion *effect) const
+{
+	if (effect->isBig() || _save->getDebugMode())
+		return true;
+	const Tile *tile = _save->getTile(effect->getPosition().toTile());
+	return tile && tile->getVisible();
 }
 
 /**
@@ -1414,25 +1417,10 @@ void Map::drawTerrain(Surface *surface)
 
 					// Draw walls
 					{
-						// Draw west wall
-						tmpSurface = tile->getSprite(O_WESTWALL); if (_maskPass) tmpSurface = {}; // (OpenXcom3D: no terrain in the mask, see setMaskTarget)
-						if (tmpSurface)
+						if (!_maskPass)
 						{
-							int wallShade = getWallShade(O_WESTWALL, tile);
-							if (tile->getObstacle(O_WESTWALL))
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_WESTWALL), obstacleShade, false, _nvColor);
-							else
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_WESTWALL), wallShade, false, _nvColor);
-						}
-						// Draw north wall
-						tmpSurface = tile->getSprite(O_NORTHWALL); if (_maskPass) tmpSurface = {}; // (OpenXcom3D: no terrain in the mask, see setMaskTarget)
-						if (tmpSurface)
-						{
-							int wallShade = getWallShade(O_NORTHWALL, tile);
-							if (tile->getObstacle(O_NORTHWALL))
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_NORTHWALL), obstacleShade, bool(tile->getSprite(O_WESTWALL)), _nvColor);
-							else
-								Surface::blitRaw(surface, tmpSurface, screenPosition.x, screenPosition.y - tile->getYOffset(O_NORTHWALL), wallShade, bool(tile->getSprite(O_WESTWALL)), _nvColor);
+							drawWall(surface, tile, screenPosition, O_WESTWALL, obstacleShade, false);
+							drawWall(surface, tile, screenPosition, O_NORTHWALL, obstacleShade, bool(tile->getSprite(O_WESTWALL)));
 						}
 						// Draw object
 						tmpSurface = tile->getSprite(O_OBJECT); if (_maskPass) tmpSurface = {}; // (OpenXcom3D: no terrain in the mask, see setMaskTarget)
@@ -2024,6 +2012,7 @@ void Map::drawTerrain(Surface *surface)
 		{
 			for (const auto* explosion : _explosions)
 			{
+				if (!isImpactVisible(explosion)) continue;
 				_camera->convertVoxelToScreen(explosion->getPosition(), &bulletPositionScreen);
 				if (explosion->isBig())
 				{
@@ -2047,9 +2036,185 @@ void Map::drawTerrain(Surface *surface)
 		}
 	}
 
+	if (!_maskPass || (_maskPass == 3 && !_overlayNoShots))
+	{
+		// Recheck sight on redraw, even while a flash is fading.
+		for (const auto &spark : _sparks)
+		{
+			if (!spark.active() || spark.point.toTile().z != _camera->getViewLevel())
+				continue;
+			const auto *sparkTile = _save->getTile(spark.point.toTile());
+			if (!sparkTile || !sparkTile->getVisible())
+				continue;
+			Position pos;
+			_camera->convertVoxelToScreen(spark.point, &pos);
+			spark.draw(surface, pos);
+		}
+	}
 	FirstPerson::drawMapDamageNumbers(_save->getBattleState(), surface, _camera); // (OpenXcom3D: setting "Damage numbers")
 
 	surface->unlock();
+}
+
+// Paint marks as part of the wall, behind foreground objects, units and
+// smoke. Never edit the shared terrain sprite.
+void Map::drawWall(Surface *surface, Tile *tile, Position origin, TilePart face, int obstacleShade, bool half)
+{
+	const auto sprite = tile->getSprite(face);
+	if (!sprite)
+		return;
+	const int shade = tile->getObstacle(face) ? obstacleShade : getWallShade(face, tile);
+	const int top = origin.y - tile->getYOffset(face);
+	Surface::blitRaw(surface, sprite, origin.x, top, shade, half, _nvColor);
+	if (!tile->getVisible() || shade >= 15)
+		return;
+	const auto *marks = _save->getWallMarks(tile->getPosition(), face);
+	if (!marks)
+		return;
+
+	// Stay inside the painted face, including cutouts and half walls.
+	auto dot = [&](int x, int y, int delta)
+	{
+		const int u = x - origin.x, v = y - top;
+		if (u < (half ? sprite.getWidth() / 2 : 0) || u >= sprite.getWidth()
+			|| v < 0 || v >= sprite.getHeight() || !sprite.getBuffer()[v * sprite.getPitch() + u])
+			return;
+		const int color = surface->getPixel(x, y);
+		const int intensity = std::clamp((color & 15) + delta, 1, 15);
+		surface->setPixel(x, y, (color & 0xf0) + intensity);
+	};
+	for (const auto &[voxel, beam] : *marks)
+	{
+		if (voxel.toTile() != tile->getPosition())
+			continue;
+		Position pos;
+		_camera->convertVoxelToScreen(voxel, &pos);
+		// A slug chips one bright edge. A beam chars the whole rim.
+		dot(pos.x, pos.y, 15);
+		dot(pos.x - 1, pos.y, beam ? 5 : -3);
+		dot(pos.x, pos.y + 1, beam ? 6 : 3);
+		if (beam)
+		{
+			dot(pos.x + 1, pos.y, 4);
+			dot(pos.x, pos.y - 1, 5);
+		}
+	}
+}
+
+void Map::Spark::draw(Surface *surface, Position pos) const
+{
+	// Use only the original yellow-to-brown palette ramp. No combat RNG.
+	auto dot = [&](int x, int y, int shade)
+	{
+		surface->setPixel(pos.x + x, pos.y + y, Palette::blockOffset(1) + shade);
+	};
+	if (type == SparkType::Entry)
+	{
+		// Keep unit and floor hits small.
+		dot(0, 0, 1 + frame * 3);
+		if (!frame)
+		{
+			dot(-1, 0, 4);
+			dot(0, -1, 4);
+		}
+		return;
+	}
+	// Hold the gold highlights for the first half, then cool to ochre.
+	constexpr int fade[WallFrames] = {0, 0, 0, 1, 3, 6};
+	const int shadeOffset = fade[frame];
+	if (type == SparkType::Exit)
+	{
+		// Rotate three short streaks into the outgoing shot's direction.
+		auto fleck = [&](int along, int across, int shade)
+		{
+			dot((along * dx - across * dy) / 8, (along * dy + across * dx) / 8, shadeOffset + shade);
+		};
+		const int reach = 2 + 2 * frame;
+		fleck(reach, 0, 0);
+		fleck(reach - 1, 0, 3);
+		fleck(reach - 2, -2 - frame, 4);
+		fleck(reach - 1, -2 - frame, 1);
+		fleck(1 + frame, 2 + frame, 0);
+		fleck(1 + frame, 1 + frame, 4);
+		if (!frame)
+			dot(0, 0, 1);
+		return;
+	}
+
+	// Rotate a quarter of the rim. Digits are palette shades, spaces let
+	// the wall show through as the hot centre opens into broken arcs.
+	static constexpr char rim[WallFrames][7][8] = {
+		{"0013", "013", "131", "3"},
+		{"0 013", "  02", "003", "12", "3"},
+		{"   01", "  502", "  21", " 01  2", "1    4"},
+		{"    20", "    10", "   41", "   2", " 02", "1"},
+		{"     2", "     01", "    20", "", " 4  1", " 01"},
+		{"", "      3", "      1", "", "    2", " 4", " 01"}
+	};
+	for (int y = 0; y < 7; ++y)
+	{
+		const char *row = rim[frame][y];
+		for (int x = 0; row[x]; ++x)
+		{
+			if (row[x] == ' ')
+				continue;
+			const int shade = shadeOffset + (row[x] - '0');
+			dot(x, y, shade);
+			dot(-y, x, shade);
+			dot(-x, -y, shade);
+			dot(y, -x, shade);
+		}
+	}
+	if (type == SparkType::Breach)
+	{
+		// A broken panel throws larger fragments in falling arcs.
+		const int spread = 2 + 2 * frame;
+		const int fall = frame * (frame - 1) / 2;
+		for (int side : {-1, 1})
+		{
+			const int y = fall - 2 + side * frame / 2;
+			dot(side * spread, y, shadeOffset + 1);
+			dot(side * (spread - 1), y + 1, shadeOffset + 4);
+			dot(side * spread, y + 1, shadeOffset + 9);
+			dot(side * (frame + 2), 3 + fall, shadeOffset + 1);
+			dot(side * (frame + 3), 3 + fall, shadeOffset + 5);
+			dot(side * (frame + 2), 4 + fall, shadeOffset + 8);
+		}
+		if (!frame)
+			dot(0, 0, 1);
+	}
+}
+
+bool Map::addPiercingSpark(Position point, SparkType type, Position travel)
+{
+	const auto *tile = _save->getTile(point.toTile());
+	if (!tile || !tile->getVisible())
+		return false;
+
+	// Cluster nearby pellet flashes without restarting their clocks. Never
+	// combine across tiles, where visibility can change independently.
+	const Uint32 now = SDL_GetTicks();
+	for (const auto &spark : _sparks)
+	{
+		if (spark.type == type && spark.active() && now - spark.start < 2 * SparkFrameMs
+			&& spark.point.toTile() == point.toTile() && Position::distanceSq(spark.point, point) <= 16)
+			return true;
+	}
+
+	auto &spark = _sparks[_nextSpark];
+	spark = {point, travel, now, 0, type};
+	if (type == SparkType::Exit)
+	{
+		// Project the flight vector once using the map's 2:1 isometric axes.
+		const int x = 2 * (travel.x - travel.y);
+		const int y = travel.x + travel.y - 2 * travel.z;
+		const int length = std::max(std::abs(x), std::abs(y));
+		spark.dx = length ? 8 * x / length : 0;
+		spark.dy = length ? 8 * y / length : -8;
+	}
+	_nextSpark = (_nextSpark + 1) % MaxSparks;
+	invalidate();
+	return true;
 }
 
 /**

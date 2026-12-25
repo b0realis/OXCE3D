@@ -117,6 +117,7 @@ set ( battlescape_src
   Battlescape/Position.cpp
   Battlescape/PrimeGrenadeState.cpp
   Battlescape/Projectile.cpp
+  Battlescape/ProjectilePenetration.cpp
   Battlescape/ProjectileFlyBState.cpp
   Battlescape/PromotionsState.cpp
   Battlescape/PsiAttackBState.cpp

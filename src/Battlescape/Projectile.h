@@ -17,10 +17,12 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include <memory>
 #include <vector>
 #include "../Engine/RNG.h"
 #include "Position.h"
 #include "BattlescapeGame.h"
+#include "ProjectilePenetration.h"
 
 namespace OpenXcom
 {
@@ -32,7 +34,7 @@ class Tile;
 class Mod;
 
 /**
- * A class that represents a projectile. Map is the owner of an instance of this class during its short life.
+ * A projectile belongs to its flight state. The map borrows it for drawing.
  * It calculates its own trajectory and then moves along this pre-calculated trajectory in voxel space.
  */
 class Projectile
@@ -41,12 +43,19 @@ public:
 	/// Offset of voxel path where item should be drop.
 	static const int ItemDropVoxelOffset = -2;
 
+	/// Continue across a pierced obstacle using only the unused part of this tick.
+	bool moveRemaining(RNG::RandomState &vaporSource = RNG::globalRandomState());
+	friend class ProjectilePenetration;
+	std::unique_ptr<ProjectilePenetration> piercing;
+
 	/// Get Position at offset from start from trajectory vector.
 	static Position getPositionFromStart(const std::vector<Position>& trajectory, int pos);
 	/// Get Position at offset from end from trajectory vector.
 	static Position getPositionFromEnd(const std::vector<Position>& trajectory, int pos);
 
 private:
+	int _stepsLeft = 0;
+	void emitVapor(RNG::RandomState &rng);
 	Mod *_mod;
 	SavedBattleGame *_save;
 	BattleAction _action;
@@ -56,6 +65,10 @@ private:
 	size_t _position;
 	float _distance;
 	float _distanceMax;
+	bool _pelletFlight = false;
+	float _arcLength = 0; // cached only for arcing pellets
+	double _pelletCurvature = 0;
+	Position _pelletTarget;
 	int _speed;
 	int _bulletSprite;
 	bool _reversed;
@@ -73,17 +86,33 @@ public:
 	int calculateTrajectory(double accuracy, const Position& originVoxel, bool excludeUnit = true);
 	/// Calculates the trajectory for a curved path.
 	int calculateThrow(double accuracy);
-	/// Active projectiles retain OXCE's roll order. The map supplies a separate
+	/// Ordinary single shots retain OXCE's roll order. The map supplies a separate
 	/// stream for bubble trails after the shot has finished resolving.
 	bool move(RNG::RandomState &vaporSource = RNG::globalRandomState());
 	/// Gets the current position in voxel space.
 	Position getPosition(int offset = 0) const;
-	/// Gets a position counted from the end of its path, in voxel space (where getPosition would be at the end).
+	/// Select the shell's collision and trail rules before rolling aim.
+	void usePelletFlight() { _pelletFlight = true; }
+	/// All paths in a shell use the same distance clock, independent of display speed.
+	int getSpeed() const { return _speed; }
+	double contactDistanceSq() const
+	{
+		return _arcLength > 0 ? double(_arcLength) * _arcLength : Position::distanceSq(_trajectory.front(), _trajectory.back());
+	}
+	void measureArc() { _arcLength = getPathLength(); }
+	/// Damage uses the complete voxel path, independently of the animation cursor.
+	float getPathLength() const;
+	void advancePellet(double distanceSq);
+	/// A closer obstacle always wins. Only explicit follow-through can extend a path.
+	void recheckTerrain(int &impact, double passedSq, bool follow = false);
+	/// Read the aim point without advancing the projectile or emitting vapour.
 	Position getEndPosition(int offset = 0) const { return getPositionFromEnd(_trajectory, offset); }
 	/// Gets the two last position in voxel space.
 	LastPositions getLastPositions(int offset = 0) const { return LastPositions(getPosition(offset), getPosition(offset + ItemDropVoxelOffset)); }
 	/// Gets a particle from the particle array.
 	int getParticle(int i) const;
+	/// Set the first frame of this path's trail before it enters the map.
+	void setBulletSprite(int sprite) { _bulletSprite = sprite; }
 	/// Gets the item.
 	BattleItem *getItem() const;
 	/// Gets the ammo it was fired with (still known when the clip is empty now).

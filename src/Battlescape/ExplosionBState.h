@@ -19,6 +19,7 @@
  */
 #include "BattleState.h"
 #include "Position.h"
+#include <optional>
 
 namespace OpenXcom
 {
@@ -27,6 +28,7 @@ class BattlescapeGame;
 class BattleUnit;
 class BattleItem;
 class Tile;
+class Map;
 struct RuleDamageType;
 
 /**
@@ -36,6 +38,7 @@ struct RuleDamageType;
 class ExplosionBState : public BattleState
 {
 private:
+	bool _pierceResolved = false, _pierceExit = false;
 	int _explosionCounter;
 	int _terrainMeleeTilePart;
 	BattleActionAttack _attack;
@@ -48,6 +51,7 @@ private:
 	int _range;
 	bool _areaOfEffect, _lowerWeapon, _hit, _psi;
 	bool _settledInPlace = false; // (OpenXcom3D: a link of a chain settled at once under the blast that set it off, see settleChain)
+	std::optional<ShotgunAftermath> _shell;
 
 	/// Calculates the effects of the explosion.
 	void explode();
@@ -58,6 +62,11 @@ private:
 public:
 	/// Creates a new ExplosionBState class.
 	ExplosionBState(BattlescapeGame *parent, LastPositions center, BattleActionAttack attack, Tile *tile = 0, bool lowerWeapon = false, int range = 0, int explosionCounter = 0, int terrainMeleeTilePart = 0);
+	/// Finish casualties and spawning once for a shell whose impacts have already resolved.
+	ExplosionBState(BattlescapeGame *parent, BattleActionAttack attack, bool lowerWeapon, ShotgunAftermath shell);
+	/// Advance the same animations during flight and after the last impact.
+	static int pelletFrameInterval(int speed);
+	static void animateImpacts(Map *map);
 	/// Cleans up the ExplosionBState.
 	~ExplosionBState();
 	/// Initializes the state.
@@ -66,6 +75,14 @@ public:
 	void cancel() override;
 	/// Runs state functionality every cycle.
 	void think() override;
+	/// Direct contacts were resolved in flight. A map exit has no payload.
+	void finishPiercing(bool exited, int power, int radius)
+	{
+		_pierceResolved = true;
+		_pierceExit = exited;
+		_power = power;
+		_radius = radius;
+	}
 
 };
 

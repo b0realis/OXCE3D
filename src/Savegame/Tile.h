@@ -47,6 +47,13 @@ enum TileUnitOverlapping : int
 	TUO_ALWAYS = 0,
 };
 
+/// Maximum terrain damage and unrolled blast strength at one tile.
+struct BlastTile
+{
+	int terrainDamage = 0;
+	int peak = 0;
+};
+
 /**
  * Basic element of which a battle map is build.
  * @sa http://www.ufopaedia.org/index.php?title=MAPS
@@ -337,10 +344,7 @@ public:
 	/**
 	 * Set a unit on this tile.
 	 */
-	void setUnit(BattleUnit *unit)
-	{
-		_unit = unit;
-	}
+	void setUnit(BattleUnit *unit);
 
 	/**
 	 * Get the (alive) unit on this tile.

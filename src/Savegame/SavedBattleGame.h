@@ -77,12 +77,16 @@ private:
 	std::vector<MapDataSet*> _mapDataSets;
 	std::vector<Tile> _tiles;
 	std::vector<Uint32> _tileChangeCounts; // (OpenXcom3D: its tiles' change counts, see Tile::noteChange)
+	// Sparse by tile and wall face. Entries hold the impact voxel and beam flag.
+	using WallMarks = std::vector<std::pair<Position, bool>>;
+	std::map<int, WallMarks> _wallMarks;
 	BattleUnit *_selectedUnit, *_undoUnit, *_lastSelectedUnit;
 	std::vector<Node*> _nodes;
 	std::vector<BattleUnit*> _units;
 	std::vector<BattleItem*> _items, _deleted;
 	Pathfinding *_pathfinding;
 	TileEngine *_tileEngine;
+	unsigned _geometryRevision = 0; // flight cache invalidation only, never saved
 	std::string _missionType, _strTarget, _strCraftOrBase, _alienCustomDeploy, _alienCustomMission;
 	std::string _lastUsedMapScript;
 	int _alienItemLevel = 0;
@@ -272,6 +276,12 @@ public:
 		return pos.z * _mapsize_y * _mapsize_x + pos.y * _mapsize_x + pos.x;
 	}
 
+	void markWall(Position voxel, TilePart face, bool beam);
+	void clearWallMarks(Position tile, TilePart face);
+	const WallMarks *getWallMarks(Position tile, TilePart face) const;
+	/// Sparse set of pierced faces for the 3D views.
+	const auto &wallMarks() const { return _wallMarks; }
+
 	/// Converts a tile index to its coordinates.
 	Position getTileCoords(int index) const;
 
@@ -404,6 +414,8 @@ public:
 	Pathfinding *getPathfinding() const;
 	/// Gets a pointer to the tile engine.
 	TileEngine *getTileEngine() const;
+	void geometryChanged() { ++_geometryRevision; }
+	unsigned geometryRevision() const { return _geometryRevision; }
 	/// Gets the playing side.
 	UnitFaction getSide() const;
 	/// Can unit use that weapon?

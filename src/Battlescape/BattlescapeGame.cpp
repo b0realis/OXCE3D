@@ -732,7 +732,7 @@ void BattlescapeGame::endTurn()
  * @param hiddenExplosion Set to true for the explosions of UFO Power sources at start of battlescape.
  * @param terrainExplosion Set to true for the explosions of terrain.
  */
-void BattlescapeGame::checkForCasualties(const RuleDamageType *damageType, BattleActionAttack attack, bool hiddenExplosion, bool terrainExplosion)
+void BattlescapeGame::checkForCasualties(const RuleDamageType *damageType, BattleActionAttack attack, bool hiddenExplosion, bool terrainExplosion, const ShotgunAftermath *shell)
 {
 	BattleUnit* origMurderer = attack.attacker;
 	// If the victim was killed by the murderer's death explosion, fetch who killed the murderer and make HIM the murderer!
@@ -933,14 +933,22 @@ void BattlescapeGame::checkForCasualties(const RuleDamageType *damageType, Battl
 				}
 				if (damageType)
 				{
+					// An AP pellet can kill a survivor of the same shell's HE blast.
+					// Play the death for the killing hit, once, at shell completion.
+					const auto *fatalType = damageType;
+					if (shell)
+					{
+						for (const auto &kill : shell->kills)
+							if (kill.first == victim) fatalType = kill.second;
+					}
 					// #358. Direct reactions interrupt the active unit on foot as well as in flight.
 					// Skip only the pre-collapse turn. UnitDieBState still owns the fall and sound.
 					const bool reactionAction = attack.type == BA_SNAPSHOT || attack.type == BA_AIMEDSHOT
 						|| attack.type == BA_AUTOSHOT || attack.type == BA_HIT;
-					const bool interrupted = reactionAction && damageType->isDirect() && attack.attacker
+					const bool interrupted = reactionAction && fatalType->isDirect() && attack.attacker
 						&& attack.attacker->getFaction() != _save->getSide() && victim->getFaction() == _save->getSide()
 						&& FirstPerson::hasOptionsTab(getMod());
-					statePushNext(new UnitDieBState(this, victim, damageType, noSound, interrupted));
+					statePushNext(new UnitDieBState(this, victim, fatalType, noSound, interrupted));
 				}
 				else
 				{
@@ -3376,11 +3384,11 @@ int BattlescapeGame::getDepth() const
 /**
  * Play sound on battlefield (with direction).
  */
-void BattlescapeGame::playSound(int sound, const Position &pos)
+void BattlescapeGame::playSound(int sound, const Position &pos, int distance)
 {
 	if (sound != Mod::NO_SOUND)
 	{
-		const int channel = _parentState->getGame()->getMod()->getSoundByDepth(_save->getDepth(), sound)->play(-1, _parentState->getMap()->getSoundAngle(pos));
+		const int channel = _parentState->getGame()->getMod()->getSoundByDepth(_save->getDepth(), sound)->play(-1, _parentState->getMap()->getSoundAngle(pos), distance);
 		FirstPerson::battleSoundPlayed(_parentState, channel); // (OpenXcom3D: setting "Burst sound freeze", the blow's sound that burst the soldier looked through)
 	}
 }

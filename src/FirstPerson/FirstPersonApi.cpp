@@ -3521,19 +3521,10 @@ bool shotKeepsFacing(BattlescapeState *state, const BattleAction &action)
 	return FirstPersonMode::shotKeepsFacing(state, action);
 }
 
-/**
- * A shotgun's pellet landed: heard, and marked in the 3D view (see FirstPersonMode::pelletLanded).
- * @param state The battlescape screen.
- * @param at Where it struck, in voxels.
- * @param from A point further back on its path, for its direction.
- * @param impact What it struck (a VoxelType; V_OUTOFBOUNDS: nothing).
- * @param weapon The weapon that fired it.
- * @param ammo Its ammo.
- * @param heard Whether it's heard (not one whose hit the explosion state brings, with its own sound).
- */
-void pelletLanded(BattlescapeState *state, const Position &at, const Position &from, int impact, const BattleItem *weapon, const BattleItem *ammo, bool heard)
+/// Mark a direct pellet impact in 3D. ProjectileFlyBState handles audio for the entire volley.
+void pelletLanded(BattlescapeState *state, const Position &at, const Position &from, int impact, const BattleItem *weapon, const BattleItem *ammo)
 {
-	FirstPersonMode::pelletLanded(state, at, from, impact, weapon, ammo, heard);
+	FirstPersonMode::pelletLanded(state, at, from, impact, weapon, ammo);
 }
 
 /**
@@ -3555,7 +3546,7 @@ void roundPassed(BattlescapeState *state, const Position &voxel, const Position 
  * @param center Where it went off, in voxels.
  * @param tiles The tiles it reached, with the damage it does to each.
  */
-void blastReached(BattlescapeState *state, const Position &center, const std::map<Tile*, int> &tiles)
+void blastReached(BattlescapeState *state, const Position &center, const std::map<Tile*, BlastTile> &tiles)
 {
 	FirstPersonMode::blastReached(state, center, tiles);
 }

@@ -97,16 +97,8 @@ const int IsoTurnButtonW = 14; // 3DIso: the top bar's two turn buttons after FR
 /// Squad buttons shown at once (more scroll; more on a screen with room for them at their full
 /// width, see layoutTopBar), the least width of one and the full width.
 const int SquadWindow = 10, SquadMinW = 13, SquadFullW = 18;
-/// A shotgun's pellets landing are each heard (the owner: "all pellets should impact, play sound and
-/// show bulletholes"), but at most this many within PelletSoundWindow ms: the mixer has 16 channels,
-/// and two shotguns' sixteen pellets at once would take them all (see FirstPersonMode::pelletLanded).
-const int PelletSoundsAtOnce = 4;
+/// Kill camera groups overlapping burst sounds within this many milliseconds.
 const Uint32 PelletSoundWindow = 60;
-/// ... and the pellets heard with a volley's round share this much of one sound's loudness between them (the round sounds as
-/// the game plays it): the same sound started at once, each at full volume, adds up, so a toxigun's five at point blank
-/// were five times as loud as one shot (a player, GitHub issue #300: "Harshly loud"). Now a volley is at most 1 +
-/// PelletVolleyShare times as loud as a single round, however many pellets it has.
-const float PelletVolleyShare = 0.5f;
 /// The info panel, bottom left, and the width of a line of text in it.
 const int PanelW = 150, PanelH = 54, PanelLineW = PanelW - 6;
 /// The info panel's mana bar (a mod's mana, GitHub issue #77): a thin bar across both stat columns, in the gap between the

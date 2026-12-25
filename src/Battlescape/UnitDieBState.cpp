@@ -52,6 +52,10 @@ namespace OpenXcom
 UnitDieBState::UnitDieBState(BattlescapeGame *parent, BattleUnit *unit, const RuleDamageType* damageType, bool noSound, bool skipDeathTurn) : BattleState(parent),
 	_unit(unit), _damageType(damageType), _noSound(noSound), _extraFrame(0), _overKill(unit->getOverKillDamage()), _quick(false)
 {
+	// A penetrating explosive can kill one unit by impact and another by blast.
+	if (const auto *entry = _unit->takeEntryKill())
+		_damageType = entry;
+
 	// (OpenXcom3D: setting "Quick deaths": a unit killed or knocked out by a direct hit goes down
 	// at once too, like one blasted with explosives, so a burst fires on and several fall at once;
 	// its fall plays on its own, in 3D and on the map, see FirstPerson::noteQuickFall. Not a unit

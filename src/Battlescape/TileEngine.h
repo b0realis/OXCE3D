@@ -28,6 +28,7 @@ namespace OpenXcom
 
 class SavedBattleGame;
 class BattleUnit;
+class ProjectilePenetration;
 class BattleItem;
 class Tile;
 class RuleSkill;
@@ -118,6 +119,9 @@ private:
 	Tile *_cacheTile;
 	Tile *_cacheTileBelow;
 	Position _cacheTilePos;
+	// The initial trace and a mid-flight recheck need the same sprite context.
+	friend class Projectile;
+	struct LineTrace;
 	Position _lineOrigin = invalid;    // OpenXcom3D: where the line being walked starts (a unit's picture faces it: setting "Realistic hitboxes")
 	Position _lineTarget = invalid;    // OpenXcom3D: and where it goes (a unit's picture is hit where the line crosses it)
 	unsigned _lineSerial = 0, _linesWalked = 0; // OpenXcom3D: the line being walked, by number (its pictures are worked out once for it)
@@ -201,7 +205,9 @@ public:
 	/// Handles bullet/weapon hits.
 	void hit(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, bool rangeAtack = true, int terrainMeleeTilePart = 0);
 	/// Handles explosions.
-	void explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius, bool rangeAtack = true);
+	enum class BlastHits { PerTile, PerUnit };
+	void explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius,
+	             bool rangeAtack = true, BlastHits hits = BlastHits::PerTile);
 	/// Checks if a destroyed tile starts an explosion.
 	Tile *checkForTerrainExplosions();
 	/// Unit opens door?
@@ -211,9 +217,9 @@ public:
 	/// Calculates a line trajectory in tile space.
 	int calculateLineTile(Position origin, Position target, std::vector<Position> &trajectory);
 	/// Calculates a line trajectory in voxel space.
-	VoxelType calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut = 0, bool onlyVisible = false, const BattleUnit *movingUnit = nullptr);
+	VoxelType calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut = 0, bool onlyVisible = false, const BattleUnit *movingUnit = nullptr, ProjectilePenetration *pass = nullptr);
 	/// Calculates a parabola trajectory.
-	int calculateParabolaVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, double curvature, const Position delta);
+	int calculateParabolaVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, double curvature, const Position delta, ProjectilePenetration *pass = nullptr);
 	/// Gets the origin voxel of a unit's eyesight.
 	Position getSightOriginVoxel(BattleUnit *currentUnit);
 	/// Checks visibility of a unit on this tile.
@@ -281,7 +287,7 @@ public:
 	/// Checks the visibility of a given voxel.
 	bool isVoxelVisible(Position voxel);
 	/// Checks what type of voxel occupies this space.
-	VoxelType voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits = false, bool onlyVisible = false, BattleUnit *excludeAllBut = 0, bool impact = false, const BattleUnit *movingUnit = nullptr);
+	VoxelType voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits = false, bool onlyVisible = false, BattleUnit *excludeAllBut = 0, bool impact = false, const BattleUnit *movingUnit = nullptr, const ProjectilePenetration *pass = nullptr);
 	/// Flushes cache of voxel check
 	void voxelCheckFlush();
 	/// Blows this tile up.

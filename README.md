@@ -32,9 +32,9 @@ Please send pull requests to **b0realis/OXCE3D**. Choose the base branch for the
 - `main` carries regular engine, rendering and gameplay changes.
 - `Oxce3D-boxce` is the starting point for community work on Brutal AI.
 - `Oxce3D-RTC` is the starting point for real-time combat experiments.
-- `Oxce3D-Juice` is the starting point for collaborative [shotgun and piercing work](https://github.com/b0realis/OXCEjuice).
+- `Oxce3D-Juice` integrates [shotguns and piercing](docs/JUICE.md) in classic ISO, 3DIso and first person. The [standalone OXCE patches](https://github.com/b0realis/OXCEjuice) remain available for other forks.
 
-The experimental branches start from the same tested source as `main`. Their names describe intended work.
+The experimental branches share the engine from `main`. Each can be built directly from its own source tree.
 
 The developer notes explain [how the AI checks cover and ambush positions](docs/AI-SIGHT.md) and [why bubble trails could change a later combat roll](docs/PROJECTILE-RANDOMNESS.md).
 

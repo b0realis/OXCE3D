@@ -17,6 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -405,6 +406,9 @@ private:
 	int _power, _powerForAnimation;
 	bool _hidePower;
 	bool _ignoreAmmoPower;
+	bool _pierceKeepWalls = false;
+	int _pierceWallBreakChance = 0;
+	int _pierceType = 0, _piercePowerCap = 0, _pierceAOEDamageType = DT_AP;
 	float _powerRangeReduction;
 	float _powerRangeThreshold;
 	std::vector<std::vector<std::string>> _compatibleAmmoNames = std::vector<std::vector<std::string>>(AmmoSlotMax);
@@ -459,6 +463,16 @@ private:
 	int _loadOrder;
 	int _listOrder, _maxRange, _minRange, _dropoff, _bulletSpeed, _explosionSpeed, _shotgunPellets;
 	int _shotgunBehaviorType, _shotgunSpread, _shotgunChoke;
+	int _shotgunSpecialPellets = -1; // -1 inherits the entire shell, including modded pellet counts.
+	bool _shotgunFollowThrough = false;
+	// Unset values follow the final ammo rule, including refNode overrides.
+	const RuleDamageType *_shotgunNormalDamageType = nullptr;
+	int _shotgunNormalPower = -1;
+	int _shotgunPelletSprite = -1;
+	std::vector<int> _shotgunPelletSound;
+	int _shotgunPelletVolume = 50;
+	int _shotgunPelletSoundLimit = 4;
+	NullableValue<int> _shotgunPelletHitAnimation;
 
 	std::map<std::string, std::string> _zombieUnitByArmorMale, _zombieUnitByArmorFemale, _zombieUnitByType;
 	std::string _zombieUnit, _spawnUnitName, _spawnItemName;
@@ -686,6 +700,12 @@ public:
 
 	/// Get additional power from unit statistics
 	int getPowerBonus(BattleActionAttack::ReadOnly attack) const;
+	/// Optional projectile piercing, configured on the damage item.
+	bool getPierceKeepWalls() const { return _pierceKeepWalls; }
+	int getPierceWallBreakChance() const { return _pierceWallBreakChance; }
+	int getPierceType() const { return _pierceType; }
+	int getPiercePowerCap() const { return _piercePowerCap; }
+	ItemDamageType getPierceAOEDamageType() const { return static_cast<ItemDamageType>(_pierceAOEDamageType); }
 	const RuleStatBonus *getDamageBonusRaw() const { return &_damageBonus; }
 
 	/// Get additional power for melee attack in range weapon from unit statistics.
@@ -971,6 +991,34 @@ public:
 	int calculateLimits(int& upperLimit, int& lowerLimit, int depth, BattleActionType type) const;
 	/// Get the number of projectiles to trace.
 	int getShotgunPellets() const;
+	/// Special roles are assigned at launch. A miss cannot transfer a payload to another pellet.
+	int getShotgunSpecialPellets() const
+	{
+		return _shotgunSpecialPellets < 0 ? _shotgunPellets : std::min(_shotgunSpecialPellets, _shotgunPellets);
+	}
+	/// Only special pellets may use a breach made earlier in this shell.
+	bool getShotgunFollowThrough() const { return _shotgunFollowThrough; }
+	/// Ordinary pellets hit one voxel. Omit the type to keep the ammo's damageAlter too.
+	const RuleDamageType *getShotgunNormalDamageType() const
+	{
+		return _shotgunNormalDamageType ? _shotgunNormalDamageType : getDamageType();
+	}
+	/// Base power only. Keep the existing damage bonus and range rules.
+	int getShotgunNormalPower() const { return _shotgunNormalPower < 0 ? _power : _shotgunNormalPower; }
+	int getShotgunNormalPowerBonus(BattleActionAttack::ReadOnly attack) const;
+	/// Optional trail for the extra paths. -1 keeps the normal ammo or weapon sprite.
+	int getShotgunPelletSprite() const { return _shotgunPelletSprite; }
+	/// The final hit uses the normal ammo sound. Variants consume cosmetic RNG only.
+	int getShotgunPelletSound(bool blast, bool last, int fallback) const;
+	const std::vector<int> &getShotgunPelletSoundRaw() const { return _shotgunPelletSound; }
+	/// Combined percentage shared by early impacts, and the per-shell sound cap.
+	int getShotgunPelletVolume() const { return _shotgunPelletVolume; }
+	int getShotgunPelletSoundLimit() const { return _shotgunPelletSoundLimit; }
+	/// Bullet frames live in SMOKE.PCK. Never interpret an X1.PCK blast index as one.
+	int getShotgunPelletHitAnimation() const
+	{
+		return _shotgunPelletHitAnimation.getValueOr(_damageType.isDirect() ? _hitAnimation : -1);
+	}
 	/// Get the shotgun behavior type.
 	int getShotgunBehaviorType() const;
 	/// Get the spread of shotgun projectiles.

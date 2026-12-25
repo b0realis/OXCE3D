@@ -147,6 +147,8 @@ private:
 	int _mindControllerID;	// used to credit the mind controller with the kills of the mind controllee
 	UnitSide _fatalShotSide;
 	UnitBodyPart _fatalShotBodyPart;
+	// Transient. Death resolution waits for the projectile's final stop.
+	const RuleDamageType *_entryKillType = nullptr;
 	std::string _murdererWeapon, _murdererWeaponAmmo;
 
 	// static data
@@ -844,6 +846,14 @@ public:
 	int getMurdererId() const;
 	/// Set information on the unit's fatal shot.
 	void setFatalShotInfo(UnitSide side, UnitBodyPart bodypart);
+	/// Remember a lethal entry hit separately from the round's final explosion.
+	void recordEntryKill(const RuleDamageType *type) { _entryKillType = type; }
+	const RuleDamageType *takeEntryKill()
+	{
+		const auto *type = _entryKillType;
+		_entryKillType = nullptr;
+		return type;
+	}
 	/// Get information on the unit's fatal shot's side.
 	UnitSide getFatalShotSide() const;
 	/// Get information on the unit's fatal shot's body part.

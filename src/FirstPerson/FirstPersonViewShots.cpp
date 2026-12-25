@@ -370,6 +370,46 @@ bool FirstPersonView::burnsInFlight(const BattleItem *item)
 		&& rule->getDamageType() && rule->getDamageType()->ResistType == DT_IN;
 }
 
+// Use the map's timed contacts in every camera. Each streak starts just
+// outside the face and is depth-tested, so a kept wall hides its exit flash.
+void FirstPersonView::drawPiercingSparks(Uint32 now)
+{
+	for (const auto &spark : _map->piercingSparks())
+	{
+		if (!spark.active()) continue;
+		const float age = float(now - spark.start) / (Map::SparkFrameMs * spark.duration());
+		if (age >= 1.0f) continue;
+		const Position pos = spark.point.toTile();
+		const Tile *tile = _save->getTile(pos);
+		if (!tile || !tile->getVisible() || ((_iso || _isoTurned) && pos.z > _isoViewLevel)) continue;
+
+		// A small back-spray on entry, a longer jet along the outgoing round.
+		// Fixed directions keep the same pattern in both eyes without RNG.
+		const bool exit = spark.type == Map::SparkType::Exit;
+		const bool breach = spark.type == Map::SparkType::Breach;
+		const float reach = breach ? 5.2f : spark.type == Map::SparkType::Entry ? 1.6f : 3.8f;
+		const float length = std::max(1.0f, std::hypot(float(spark.travel.x), float(spark.travel.y)));
+		const float dx = spark.travel.x / length, dy = spark.travel.y / length;
+		const float offset = exit ? 0.6f : -1.2f;
+		const float centre[] = {spark.point.x + 0.5f + offset*dx, spark.point.y + 0.5f + offset*dy, spark.point.z + 0.5f};
+		if (age < 0.45f)
+			drawLine3D(centre, centre, _colors.spark, 6, 1.0f - age*2, 0.7f);
+		static constexpr float rays[][2] = {{1,0.2f}, {-0.9f,-0.4f}, {0.4f,-0.8f}, {-0.5f,1}, {0.5f,0.7f}, {-1,0.4f}};
+		for (const auto &ray : rays)
+		{
+			const float jet = exit ? 1.4f : -0.5f;
+			const float dir[] = {jet*dx - ray[0]*dy, jet*dy + ray[0]*dx, ray[1] - age*0.4f};
+			float from[3], to[3];
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				from[axis] = centre[axis] + reach * dir[axis] * age;
+				to[axis] = centre[axis] + reach * dir[axis] * (0.6f + age*0.6f);
+			}
+			drawLine3D(from, to, _colors.fire[1 + int(age*3)], 3, 1.0f-age, 0.32f);
+		}
+	}
+}
+
 /**
  * Draws what flies and what explodes, as sprites and dots in the world: a thrown item (its own
  * sprite, at the game's position), the head of a shot in flight (a dot, blob or flame with its
@@ -421,6 +461,7 @@ void FirstPersonView::drawProjectilesAndExplosions()
 	// next over the time frames have been lasting. First forget the clocks of explosions that
 	// are over.
 	const Uint32 now = SDL_GetTicks();
+	drawPiercingSparks(now);
 	for (auto entry = _explosionClocks.begin(); entry != _explosionClocks.end(); )
 	{
 		const auto &explosions = *_map->getExplosions();
@@ -430,9 +471,9 @@ void FirstPersonView::drawProjectilesAndExplosions()
 	for (const Explosion *explosion : *_map->getExplosions())
 	{
 		const int frame = explosion->getCurrentFrame();
-		if (frame < 0)
+		if (frame < 0 || !_map->isImpactVisible(explosion))
 		{
-			continue; // not started yet
+			continue;
 		}
 		// (a hit that burst a body, setting "Obliteration", shows its hit animation too, with the body's blood's cloud round
 		// it: a player, GitHub issue #291, "id revert the removed impact"; the owner: "Bring it back, along with blood cloud")
@@ -877,6 +918,28 @@ void FirstPersonView::drawDecals()
 			drawMark(world, gore[at + 4] / 8.0, 1, 0, (Uint8)gore[at + 3]);
 		}
 	}
+	// The pierced voxel is inside the wall. Paint the near face of its
+	// model so the puncture is visible from either side after a reload.
+	for (const auto &[key, marks] : _save->wallMarks())
+	{
+		if (marks.empty()) continue;
+		const Position pos = marks.front().first.toTile();
+		const Tile *tile = _save->getTile(pos);
+		if (!tile || !tile->getVisible() || ((_iso || _isoTurned) && pos.z > _isoViewLevel)) continue;
+		const auto face = static_cast<TilePart>(key % O_MAX);
+		const MapData *wall = tile->getMapData(face);
+		if (!wall || tile->isUfoDoorOpen(face)) continue;
+		const VoxelModel *model = getModel(wall);
+		const int axis = face == O_WESTWALL ? 0 : 1;
+		const int origin = (axis ? pos.y : pos.x) * 16;
+		const double front = origin + model->min[axis], back = origin + model->max[axis] + 1;
+		for (const auto &[point, beam] : marks)
+		{
+			double world[] = { point.x + 0.5, point.y + 0.5, point.z + 0.5 };
+			world[axis] = _eye[axis] < (front + back) * 0.5 ? front : back;
+			drawMark(world, beam ? 1.1 : 0.55, BulletHoleCoreShades, beam ? 5 : 3, 0);
+		}
+	}
 	// A bullet hole's core is darker than its edge (it shows on busy textures such as sand); a scorch is even all over.
 	for (const auto &decal : _decals)
 	{
@@ -977,7 +1040,7 @@ bool FirstPersonView::breakGlassAt(const Position &voxel, const float way[3], bo
  * @param tiles The tiles it reached, with the damage it does to each.
  * @param effects Shards fly and it's heard (the 3D view shows).
  */
-void FirstPersonView::blastGlass(const Position &center, const std::map<Tile*, int> &tiles, bool effects)
+void FirstPersonView::blastGlass(const Position &center, const std::map<Tile*, BlastTile> &tiles, bool effects)
 {
 	if (!_save)
 	{
@@ -985,7 +1048,7 @@ void FirstPersonView::blastGlass(const Position &center, const std::map<Tile*, i
 	}
 	for (const auto &reached : tiles)
 	{
-		if (reached.second <= 0) continue;
+		if (reached.second.terrainDamage <= 0) continue;
 		const Position at = reached.first->getPosition();
 		const std::pair<Position, int> sides[4] = { { at, O_WESTWALL }, { at, O_NORTHWALL }, { at + Position(1, 0, 0), O_WESTWALL }, { at + Position(0, 1, 0), O_NORTHWALL } };
 		for (const auto &side : sides)

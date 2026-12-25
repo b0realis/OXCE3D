@@ -70,6 +70,7 @@ struct BattleActionAttack;
 class BattleItem;
 class BattlescapeState;
 class BattleUnit;
+class ProjectilePenetration;
 class Camera;
 class Explosion;
 class FirstPersonMode;
@@ -83,6 +84,7 @@ class State;
 class Text;
 class Surface;
 class Tile;
+struct BlastTile;
 
 namespace FirstPerson
 {
@@ -342,7 +344,7 @@ bool spriteHitboxes(BattlescapeState *state);
 /// card, as the 3D view draws it, on a solid pixel; any unit's that reaches the line, not only the
 /// one on the voxel's tile (see FirstPersonSpriteHits.cpp). Null for none.
 BattleUnit *spriteHitAt(SavedBattleGame *save, const Position &voxel, const Position &origin, const Position &target, unsigned serial,
-	const BattleUnit *excludeUnit, bool onlyVisible, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit);
+	const BattleUnit *excludeUnit, bool onlyVisible, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit, const ProjectilePenetration *pass);
 /// Setting "Realistic hitboxes": where the game counts a round that met a unit's picture as
 /// stopping: the voxel, or the nearest of the unit's own tiles' (a picture reaching over a
 /// neighbouring tile, or above its level, was hit there; the hit is worked out on the unit's tile).
@@ -618,10 +620,8 @@ int shieldPoints(BattlescapeState *state, const BattleUnit *unit);
 /// Setting "Damage numbers": draws the numbers rising over the units hit on the isometric map, over
 /// all of it (Map::drawTerrain, last).
 void drawMapDamageNumbers(BattlescapeState *state, Surface *surface, const Camera *camera);
-/// A shotgun's pellet landed (ProjectileFlyBState::pelletLands), in either view: it's heard (a few
-/// to a volley; not one whose hit the explosion state brings, which sounds its own) and the 3D view
-/// marks where it struck (sparks, a bullet hole), as it does the round.
-void pelletLanded(BattlescapeState *state, const Position &at, const Position &from, int impact, const BattleItem *weapon, const BattleItem *ammo, bool heard = true);
+/// Draw a direct pellet impact in the active 3D view.
+void pelletLanded(BattlescapeState *state, const Position &at, const Position &from, int impact, const BattleItem *weapon, const BattleItem *ammo);
 /// A round (or a thrown item) took a step along its path (Projectile::move: `voxel` where it is now,
 /// `from` a few steps back), in either view: glass the 3D view fills into a window's opening there
 /// (the game's rounds go through the opening) shatters, for the rest of the battle; its shards and
@@ -629,7 +629,7 @@ void pelletLanded(BattlescapeState *state, const Position &at, const Position &f
 void roundPassed(BattlescapeState *state, const Position &voxel, const Position &from);
 /// A blast that harms terrain reached these tiles (TileEngine::explode, the damage it does each), in
 /// either view: the glass in the openings of their windows shatters, as roundPassed's.
-void blastReached(BattlescapeState *state, const Position &center, const std::map<Tile*, int> &tiles);
+void blastReached(BattlescapeState *state, const Position &center, const std::map<Tile*, BlastTile> &tiles);
 /// The bullet sprite for shotgun ammo that has none (Projectile): the one the mod's other ammo of
 /// its damage type uses most, so the map can draw its round and pellets in flight.
 int shotgunBulletSprite(const Mod *mod, const RuleItem *ammo);
@@ -772,9 +772,9 @@ inline std::string hitLogDetail(BattlescapeState *, const BattleUnit *, int, int
 inline int armorPoints(const BattleUnit *) { return 0; }
 inline int shieldPoints(BattlescapeState *, const BattleUnit *) { return 0; }
 inline void drawMapDamageNumbers(BattlescapeState *, Surface *, const Camera *) { }
-inline void pelletLanded(BattlescapeState *, const Position &, const Position &, int, const BattleItem *, const BattleItem *, bool = true) { }
+inline void pelletLanded(BattlescapeState *, const Position &, const Position &, int, const BattleItem *, const BattleItem *) { }
 inline void roundPassed(BattlescapeState *, const Position &, const Position &) { }
-inline void blastReached(BattlescapeState *, const Position &, const std::map<Tile*, int> &) { }
+inline void blastReached(BattlescapeState *, const Position &, const std::map<Tile*, BlastTile> &) { }
 inline int shotgunBulletSprite(const Mod *, const RuleItem *) { return -1; } // (Mod::NO_SURFACE)
 inline bool breakdown(BattlescapeState *, BattleUnit *) { return false; }
 inline void closeQuartersDeflected(BattlescapeState *, const BattleUnit *, const Position &) { }
@@ -788,7 +788,7 @@ inline bool noclipFloats(BattlescapeState *, const BattleUnit *) { return false;
 inline bool isoNoclipMove(BattlescapeState *, const Position &) { return false; }
 inline bool tacticalMap(BattlescapeState *) { return false; }
 inline bool spriteHitboxes(BattlescapeState *) { return false; }
-inline BattleUnit *spriteHitAt(SavedBattleGame *, const Position &, const Position &, const Position &, unsigned, const BattleUnit *, bool, const BattleUnit *, const BattleUnit *) { return nullptr; }
+inline BattleUnit *spriteHitAt(SavedBattleGame *, const Position &, const Position &, const Position &, unsigned, const BattleUnit *, bool, const BattleUnit *, const BattleUnit *, const ProjectilePenetration *) { return nullptr; }
 inline Position spriteImpact(SavedBattleGame *, const BattleUnit *, const Position &voxel) { return voxel; }
 inline Position spriteHitRelative(const Position &relative, const BattleUnit *, const BattleUnit *) { return relative; }
 class ArcLines

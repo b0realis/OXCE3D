@@ -54,6 +54,7 @@
  * and turned as the view draws it; a body has no card (nor an outline, see viewCard).
  */
 #include "FirstPersonApi.h"
+#include "../Battlescape/ProjectilePenetration.h"
 #include "FirstPersonSpriteHits.h"
 #include <algorithm>
 #include <cmath>
@@ -785,7 +786,7 @@ ArcFacing &arcFacing()
  * @param movingUnit The old body omitted from an AI movement probe.
  * @param excludeAllBut The only unit it tests (or null: all).
  */
-void prepareLine(SavedBattleGame *save, const Position &origin, const Position &target, unsigned serial, const BattleUnit *excludeUnit, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit)
+void prepareLine(SavedBattleGame *save, const Position &origin, const Position &target, unsigned serial, const BattleUnit *excludeUnit, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit, const ProjectilePenetration *pass)
 {
 	LineContext &line = lineContext();
 	line.save = save;
@@ -832,7 +833,7 @@ void prepareLine(SavedBattleGame *save, const Position &origin, const Position &
 	{
 		const Position at = unit->getPosition();
 		if (at.x * 16.0 < boxLow[0] || at.x * 16.0 > boxHigh[0] || at.y * 16.0 < boxLow[1] || at.y * 16.0 > boxHigh[1] || at.z * 24.0 < boxLow[2] || at.z * 24.0 > boxHigh[2]) continue;
-		if (unit->isOut() || unit == excludeUnit || unit == movingUnit || (excludeAllBut && unit != excludeAllBut) || !unit->getTile()) continue;
+		if (unit->isOut() || unit == excludeUnit || unit == movingUnit || (pass && pass->crossed(unit)) || (excludeAllBut && unit != excludeAllBut) || !unit->getTile()) continue;
 		const int size = unit->getArmor()->getSize();
 		double anchor[3];
 		pictureAnchor(save, unit, anchor);
@@ -916,12 +917,12 @@ bool spriteHitboxes(BattlescapeState *state)
  * @return The unit hit, or null.
  */
 BattleUnit *spriteHitAt(SavedBattleGame *save, const Position &voxel, const Position &origin, const Position &target, unsigned serial,
-	const BattleUnit *excludeUnit, bool onlyVisible, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit)
+	const BattleUnit *excludeUnit, bool onlyVisible, const BattleUnit *excludeAllBut, const BattleUnit *movingUnit, const ProjectilePenetration *pass)
 {
 	LineContext &line = lineContext();
 	if (line.save != save || line.serial != serial)
 	{
-		prepareLine(save, origin, target, serial, excludeUnit, excludeAllBut, movingUnit);
+		prepareLine(save, origin, target, serial, excludeUnit, excludeAllBut, movingUnit, pass);
 	}
 	const double middle[3] = { voxel.x + 0.5, voxel.y + 0.5, voxel.z + 0.5 };
 	const double fromStart[3] = { middle[0] - line.start[0], middle[1] - line.start[1], middle[2] - line.start[2] };

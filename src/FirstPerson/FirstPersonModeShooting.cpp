@@ -4557,53 +4557,14 @@ double FirstPersonMode::statBarScale(BattlescapeState *state, int maximum, int b
 	return 1.0;
 }
 
-/**
- * A shotgun's pellet landed (ProjectileFlyBState::pelletLands), in 3D or on the map (the owner:
- * "at least cosmetically all pellets should impact, play sound and show bulletholes"): its ammo's
- * hit sound where it struck (at most PelletSoundsAtOnce within PelletSoundWindow: a volley's
- * pellets land together, and the mixer's channels are few; each quieter the more the volley has,
- * see PelletVolleyShare), and, while the 3D view shows, sparks,
- * chunks and a bullet hole there, as for the round (none on a unit: it bleeds or sparks its own way).
- * @param state The battlescape screen.
- * @param at Where it struck, in voxels.
- * @param from A point further back on its path, for its direction.
- * @param impact What it struck (a VoxelType; V_OUTOFBOUNDS: nothing in the map).
- * @param weapon The weapon that fired it.
- * @param ammo Its ammo.
- * @param heard Whether it's heard (not one whose hit the explosion state brings, with its own sound).
- */
-void FirstPersonMode::pelletLanded(BattlescapeState *state, const Position &at, const Position &from, int impact, const BattleItem *weapon, const BattleItem *ammo, bool heard)
+/// Mark a direct pellet impact in 3D. ProjectileFlyBState handles audio for the entire volley.
+void FirstPersonMode::pelletLanded(BattlescapeState *state, const Position &at, const Position &from, int impact, const BattleItem *weapon, const BattleItem *ammo)
 {
 	FirstPersonMode *mode = state ? state->_firstPerson : nullptr;
 	if (!mode || impact == V_OUTOFBOUNDS || !ammo)
 	{
 		return;
 	}
-	// Heard: a few to a volley.
-	const Uint32 now = SDL_GetTicks();
-	if (now - mode->_pelletSoundsFrom > PelletSoundWindow)
-	{
-		mode->_pelletSoundsFrom = now;
-		mode->_pelletSounds = 0;
-	}
-	// (each of the volley's pellets heard at PelletVolleyShare over their number, by the mixer's distance, which takes a
-	// sound's loudness off linearly: 0 none, 255 all; on top of the distance it is heard from. Without the game's stereo
-	// sound the mixer's distance isn't set, and the round alone is heard, as the game has it.)
-	const int sound = ammo->getRules()->getHitSound();
-	if (heard && mode->_pelletSounds < PelletSoundsAtOnce && Options::StereoSound && sound != Mod::NO_SOUND)
-	{
-		++mode->_pelletSounds;
-		const int pellets = std::clamp(ammo->getRules()->getShotgunPellets() - 1, 1, PelletSoundsAtOnce);
-		const float share = PelletVolleyShare / pellets;
-		const int angle = state->_map->getSoundAngle(at.toTile());
-		const int distance = angle >= Sound::DistanceStep ? angle / Sound::DistanceStep - 1 : 0;
-		const int quieter = 255 - (int)std::lround((255 - distance) * share);
-		const Mod *mod = state->getGame()->getMod();
-		const int channel = mod->getSoundByDepth(state->_battleGame->getDepth(), sound)->play(-1, Sound::packDistance(angle % Sound::DistanceStep, quieter));
-		battleSoundPlayed(state, channel); // (setting "Burst sound freeze", as BattlescapeGame::playSound tells it)
-	}
-	// Marked in the 3D view, while it shows (as the round's mark: on the map its world may not even
-	// be built yet, a battle loaded there).
 	if (impact != V_UNIT && mode->isActive())
 	{
 		mode->_view->markPelletImpact(at, from, weapon, ammo);
@@ -4638,7 +4599,7 @@ void FirstPersonMode::roundPassed(BattlescapeState *state, const Position &voxel
  * @param center Where it went off, in voxels.
  * @param tiles The tiles it reached, with the damage it does to each.
  */
-void FirstPersonMode::blastReached(BattlescapeState *state, const Position &center, const std::map<Tile*, int> &tiles)
+void FirstPersonMode::blastReached(BattlescapeState *state, const Position &center, const std::map<Tile*, BlastTile> &tiles)
 {
 	FirstPersonMode *mode = state ? state->_firstPerson : nullptr;
 	if (mode && mode->isoShowsEffects()) { mode->_isoView->blastGlass(center, tiles, true); return; } // (3DIso research: its shards there)
@@ -4986,7 +4947,7 @@ bool FirstPersonMode::burstSeen(BattlescapeState *state, const BattleUnit *unit)
  * ONLY trigger this audio when in first person"): the game played a battle sound (BattlescapeGame::playSound: a hit's, a
  * blast's, a blow's, a grenade's pin...) on a mixer channel. The first one after the soldier looked through burst in the
  * 3D view (see unitObliterated), in the same frame, is the blow's that burst them: the game deals a shot's, a blast's or a
- * blow's damage and then plays its sound (ExplosionBState::init, ProjectileFlyBState::pelletLands). It hangs as a frozen
+ * blow's damage and then plays its sound (ExplosionBState::init, ProjectileFlyBState::playPelletSound). It hangs as a frozen
  * computer's sound does (see FirstPersonSounds::freeze, BurstSoundLoop). The same sound started again within
  * PelletSoundWindow of the burst (the rest of a shotgun's pellets landing with it, as a volley's do) is stopped at once;
  * later, or another sound, plays as ever. Each is noted among the frame's sounds: the same sound of the volley that

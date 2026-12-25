@@ -90,6 +90,7 @@ int Sound::packDistance(int angle, int distance)
 int Sound::play(int channel, int angle, int distance) const
  {
 	const bool trace = std::getenv("OXC3D_COMBAT_TRACE") != nullptr;
+	const int attenuation = distance;
 	if (angle >= DistanceStep)
 	{
 		// an angle with a distance packed in (see packDistance)
@@ -108,6 +109,14 @@ int Sound::play(int channel, int angle, int distance) const
 		if (chan == -1)
 		{
 			Log(LOG_WARNING) << Mix_GetError();
+		}
+		else if (!Options::StereoSound && attenuation != 0)
+		{
+			// Mono pellet impacts still need attenuation, without stereo panning.
+			if (!Mix_SetDistance(chan, attenuation))
+			{
+				Log(LOG_WARNING) << Mix_GetError();
+			}
 		}
 		else if (Options::StereoSound)
 		{

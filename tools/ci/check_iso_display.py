@@ -9,7 +9,7 @@ checks both rendered paths through a real SDL GL window (Xvfb with Mesa works).
 """
 import os
 from pathlib import Path
-import shlex
+from link_smoke import link_smoke
 import subprocess
 import sys
 import tempfile
@@ -24,40 +24,9 @@ build = Path(sys.argv[1]).resolve()
 source = build.parent
 work = build / "iso-display-test"
 work.mkdir(exist_ok=True)
-link = shlex.split((build / "src/CMakeFiles/openxcom.dir/link.txt").read_text())
-flags_text = (build / "src/CMakeFiles/openxcom.dir/flags.make").read_text()
-flags = {}
-for line in flags_text.splitlines():
-    if " = " in line:
-        key, value = line.split(" = ", 1)
-        flags[key] = shlex.split(value)
 presentation = sys.argv[2:] in (["--presentation"], ["--filters"])
 test = "presentation_smoke" if presentation else "iso_display_smoke"
-obj, binary = work / (test + ".o"), work / test
-run([link[0], *flags["CXX_FLAGS"], *flags["CXX_INCLUDES"],
-                "-I", str(source / "src"), "-c", str(root / "tools/ci" / (test + ".cpp")),
-                "-o", str(obj)])
-command = []
-at = 0
-while at < len(link):
-    arg = link[at]
-    if arg == "-o":
-        command += [arg, str(binary)]
-        at += 2
-        continue
-    if arg.endswith("/main.cpp.o") or arg.endswith("/apple/SDLMain.m.o") or arg == "-lSDLmain":
-        at += 1
-        continue
-    command.append(arg)
-    at += 1
-command.append(str(obj))
-run(command, cwd=build / "src")
-env = dict(os.environ)
-prefix = build / "deps/prefix/lib"
-if sys.platform == "darwin":
-    env["DYLD_LIBRARY_PATH"] = str(prefix)
-else:
-    env["LD_LIBRARY_PATH"] = str(build / "lib") + os.pathsep + str(prefix)
+binary, env = link_smoke(build, test, work)
 if presentation:
     mode = "frame" if sys.argv[2] == "--presentation" else "filters"
     for route in ["direct", "readback"]:

@@ -41,6 +41,7 @@
 #include "Pathfinding.h"
 #include "../Engine/Options.h"
 #include "ProjectileFlyBState.h"
+#include "ProjectilePenetration.h"
 #include "MeleeAttackBState.h"
 #include "../fmath.h"
 #include "../FirstPerson/FirstPersonApi.h"
@@ -3505,15 +3506,60 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
  * @param unit The unit that caused the explosion.
  * @param clipOrWeapon The clip or weapon that caused the explosion.
  */
-void TileEngine::explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius, bool rangeAtack)
+void TileEngine::explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius, bool rangeAtack, BlastHits hits)
 {
-	const Position centetTile = center.toTile();
+	const Position centerTile = center.toTile();
 	int hitSide = 0;
 	int diagonalWall = 0;
 	int power_;
-	std::map<Tile*, int> tilesAffected;
+	// Only the pellet path defers tile effects. Remember discovery order so
+	// damage rolls never depend on the addresses used as map keys.
+	std::map<Tile*, BlastTile> tilesAffected;
+	struct Exposure { Tile *tile; BattleUnit *unit; const BlastTile *cell; };
+	std::vector<Exposure> order;
 	std::vector<BattleItem*> toRemove;
-	std::pair<std::map<Tile*, int>::iterator, bool> ret;
+	auto applyBlast = [&](Tile *tile, BattleUnit *unit, int strength)
+	{
+		const int damage = type->getRandomDamage(strength);
+		toRemove.clear();
+		if (unit)
+		{
+			// Preserve OXCE's direct, ground-zero and directional hit rules.
+			const Position pos = tile->getPosition();
+			Position relative(0, 0, 0);
+			if (pos != centerTile)
+			{
+				const bool groundZero = (pos.z == centerTile.z && Position::distance2dSq(pos, centerTile) < 4)
+					|| pos.z > centerTile.z;
+				relative = groundZero ? Position(0, 0, -1) : centerTile + Position(0, 0, 5) - pos;
+			}
+			hitUnit(attack, unit, relative, damage, type, rangeAtack);
+
+			// Carried items share the unit's exposure. Floor items stay per tile.
+			const int overkill = unit->getOverKillDamage();
+			if (overkill > 0)
+			{
+				for (auto *item : *unit->getInventory())
+				{
+					if (!hitUnit(attack, item->getUnit(), Position(0, 0, 0), overkill, type, rangeAtack)
+						&& type->getItemFinalDamage(overkill) > item->getRules()->getArmor())
+						toRemove.push_back(item);
+				}
+			}
+		}
+		for (auto *item : *tile->getInventory())
+		{
+			if (!hitUnit(attack, item->getUnit(), Position(0, 0, 0), damage, type)
+				&& type->getItemFinalDamage(damage) > item->getRules()->getArmor())
+				toRemove.push_back(item);
+		}
+		for (auto *item : toRemove)
+		{
+			FirstPerson::itemBlasted(_save->getBattleState(), item, center, type, attack.type == BA_SELF_DESTRUCT ? attack.attacker : nullptr);
+			_save->removeItem(item);
+		}
+		hitTile(tile, damage, type);
+	};
 
 	if (type->FireBlastCalc)
 	{
@@ -3535,7 +3581,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 		vertdec = 0.5f * type->RadiusReduction;
 	}
 
-	Tile *origin = _save->getTile(Position(centetTile));
+	Tile *origin = _save->getTile(Position(centerTile));
 	Tile *dest = nullptr;
 	if (origin->isBigWall()) //pre-calculations for bigwall deflection
 	{
@@ -3556,7 +3602,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 			double sin_fi = sin(Deg2Rad(fi));
 			double cos_fi = cos(Deg2Rad(fi));
 
-			origin = _save->getTile(centetTile);
+			origin = _save->getTile(centerTile);
 			dest = origin;
 			double l = 0;
 			int tileX, tileY, tileZ;
@@ -3565,80 +3611,24 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 			{
 				if (power_ > 0)
 				{
-					ret = tilesAffected.insert(std::make_pair(dest, 0)); // check if we had this tile already affected
-
-					const int tileDmg = type->getTileFinalDamage(power_);
-					if (tileDmg > ret.first->second)
+					auto result = tilesAffected.try_emplace(dest);
+					auto &cell = result.first->second;
+					cell.terrainDamage = std::max(cell.terrainDamage, type->getTileFinalDamage(power_));
+					cell.peak = std::max(cell.peak, power_);
+					if (result.second)
 					{
-						ret.first->second = tileDmg;
-					}
-					if (ret.second)
-					{
-						const int damage = type->getRandomDamage(power_);
-						BattleUnit *bu = dest->getOverlappingUnit(_save);
-
-						toRemove.clear();
-						if (bu)
-						{
-							if (dest->getPosition() == centetTile)
-							{
-								// direct hit, similar to ground zero but AI will remember attacker, done for compatibility
-								hitUnit(attack, bu, Position(0, 0, 0), damage, type, rangeAtack);
-							}
-							else if (
-									(
-										Position::distance2dSq(dest->getPosition(), centetTile) < 4
-										&& dest->getPosition().z == centetTile.z
-									)
-									|| dest->getPosition().z > centetTile.z
-								)
-							{
-								// ground zero effect is in effect, or unit is above explosion
-								hitUnit(attack, bu, Position(0, 0, -1), damage, type, rangeAtack);
-							}
-							else
-							{
-								// directional damage relative to explosion position.
-								// units above the explosion will be hit in the legs, units lateral to or below will be hit in the torso
-								hitUnit(attack, bu, centetTile + Position(0, 0, 5) - dest->getPosition(), damage, type, rangeAtack);
-							}
-
-							// Affect all items and units in inventory
-							const int itemDamage = bu->getOverKillDamage();
-							if (itemDamage > 0)
-							{
-								for (auto* bi : *bu->getInventory())
-								{
-									if (!hitUnit(attack, bi->getUnit(), Position(0, 0, 0), itemDamage, type, rangeAtack) && type->getItemFinalDamage(itemDamage) > bi->getRules()->getArmor())
-									{
-										toRemove.push_back(bi);
-									}
-								}
-							}
-						}
-						// Affect all items and units on ground
-						for (auto* bi : *dest->getInventory())
-						{
-							if (!hitUnit(attack, bi->getUnit(), Position(0, 0, 0), damage, type) && type->getItemFinalDamage(damage) > bi->getRules()->getArmor())
-							{
-								toRemove.push_back(bi);
-							}
-						}
-						for (auto* bi : toRemove)
-						{
-							FirstPerson::itemBlasted(_save->getBattleState(), bi, center, type, attack.type == BA_SELF_DESTRUCT ? attack.attacker : nullptr); // (OpenXcom3D: setting "Obliteration", a body on the floor bursts in 3D)
-							_save->removeItem(bi);
-						}
-
-						hitTile(dest, damage, type);
+						if (hits == BlastHits::PerUnit)
+							order.push_back({dest, dest->getOverlappingUnit(_save), &cell});
+						else
+							applyBlast(dest, dest->getOverlappingUnit(_save), power_);
 					}
 				}
 
 				l += 1.0;
 
-				tileX = int(floor(centetTile.x + 0.5 + l * sin_te * cos_fi));
-				tileY = int(floor(centetTile.y + 0.5 + l * cos_te * cos_fi));
-				tileZ = int(floor(centetTile.z + 0.5 + l * sin_fi));
+				tileX = int(floor(centerTile.x + 0.5 + l * sin_te * cos_fi));
+				tileY = int(floor(centerTile.y + 0.5 + l * cos_te * cos_fi));
+				tileZ = int(floor(centerTile.z + 0.5 + l * sin_fi));
 
 				origin = dest;
 				dest = _save->getTile(Position(tileX, tileY, tileZ));
@@ -3688,13 +3678,34 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 		}
 	}
 
+	// One exposure per unit per explosive pellet, including units that
+	// protrude through a floor. Compare power after blockage, before rolling
+	// damage. Equal exposures keep the first tile reached by the blast.
+	if (hits == BlastHits::PerUnit)
+	{
+		std::map<BattleUnit*, const Exposure*> strongest;
+		for (const auto &hit : order)
+		{
+			if (!hit.unit)
+				continue;
+			auto &best = strongest[hit.unit];
+			if (!best || hit.cell->peak > best->cell->peak)
+				best = &hit;
+		}
+		for (const auto &hit : order)
+		{
+			const bool selected = hit.unit && strongest.at(hit.unit) == &hit;
+			applyBlast(hit.tile, selected ? hit.unit : nullptr, hit.cell->peak);
+		}
+	}
+
 	// now detonate the tiles affected by explosion
 	if (type->ToTile > 0.0f)
 	{
 		FirstPerson::blastReached(_save->getBattleState(), center, tilesAffected); // (OpenXcom3D: window glass in the 3D view shatters)
 		for (auto& pair : tilesAffected)
 		{
-			if (detonate(pair.first, pair.second))
+			if (detonate(pair.first, pair.second.terrainDamage))
 			{
 				_save->addDestroyedObjective();
 			}
@@ -3704,12 +3715,12 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 				applyGravity(j);
 		}
 	}
-	calculateLighting(LL_AMBIENT, centetTile, maxRadius + 1, true); // roofs could have been destroyed and fires could have been started
-	calculateFOV(centetTile, maxRadius + 1, true, true);
-	if (attack.attacker && Position::distance2d(centetTile, attack.attacker->getPosition()) > maxRadius + 1)
+	calculateLighting(LL_AMBIENT, centerTile, maxRadius + 1, true); // roofs could have been destroyed and fires could have been started
+	calculateFOV(centerTile, maxRadius + 1, true, true);
+	if (attack.attacker && Position::distance2d(centerTile, attack.attacker->getPosition()) > maxRadius + 1)
 	{
 		// unit is away from blast but its visibility can be affected by scripts.
-		calculateFOV(centetTile, 1, false);
+		calculateFOV(centerTile, 1, false);
 	}
 }
 
@@ -4494,6 +4505,107 @@ int TileEngine::calculateLineTile(Position origin, Position target, std::vector<
 	return hit ? 256 : 0;
 }
 
+// A line can trigger another line (e.g. an aiming preview). Restore the
+// outer context even when a collision ends the inner trace early.
+struct TileEngine::LineTrace
+{
+	TileEngine &engine;
+	Position origin, target;
+	unsigned serial;
+
+	LineTrace(TileEngine &e, Position from, Position to)
+		: engine(e), origin(e._lineOrigin), target(e._lineTarget), serial(e._lineSerial)
+	{
+		e._lineOrigin = from;
+		e._lineTarget = to;
+		e._lineSerial = ++e._linesWalked;
+	}
+
+	~LineTrace()
+	{
+		engine._lineOrigin = origin;
+		engine._lineTarget = target;
+		engine._lineSerial = serial;
+	}
+
+	Position impact(Position point, VoxelType part) const
+	{
+		return part == V_UNIT && engine._spriteHitUnit
+			? FirstPerson::spriteImpact(engine._save, engine._spriteHitUnit, point) : point;
+	}
+};
+
+// Replay the original aim with the same line and arc rasterizers as OXCE.
+// Ignore the travelled prefix, including diagonal side voxels. Recasting
+// from the current point instead would change the line's rounding.
+void Projectile::recheckTerrain(int &impact, double passedSq, bool follow)
+{
+	auto *engine = _save->getTileEngine();
+	engine->voxelCheckFlush();
+	if (follow && (impact < V_FLOOR || impact > V_OBJECT
+		|| engine->voxelCheck(_trajectory.back(), _action.actor) != V_EMPTY))
+		return;
+
+	const Position origin = _trajectory.front();
+	const double limit = contactDistanceSq();
+	std::vector<Position> path;
+	path.reserve(_trajectory.size());
+	float length = 0;
+	auto visit = [&](const TileEngine::LineTrace &line, Position point, bool drift)
+	{
+		path.push_back(point);
+		const float step = _pelletCurvature ? TileEngine::trajectoryStepSize(path, path.size() - 1) : 0;
+		const double distance = _pelletCurvature ? double(length + step) * (length + step)
+			: Position::distanceSq(origin, point);
+		if (!follow && distance > limit)
+			return true; // absent cover does not grant free passage
+		auto part = distance > passedSq ? engine->voxelCheck(point, _action.actor, false, false, nullptr, false, nullptr, piercing.get()) : V_EMPTY;
+		if (part != V_EMPTY)
+		{
+			const Position contact = line.impact(point, part);
+			if (contact == _trajectory.back())
+			{
+				impact = part; // the part may have changed without moving
+				return true;
+			}
+			if (drift)
+				path.back() = contact;
+			else
+				path.push_back(contact); // normal contacts have a repeated last sample
+			_trajectory.swap(path);
+			impact = part;
+			if (_pelletCurvature)
+				measureArc();
+			if (_vaporColor != -1)
+				_distanceMax = getPathLength();
+			return true;
+		}
+		if (drift)
+			path.pop_back();
+		else
+			length += step;
+		return false;
+	};
+
+	Position from = origin;
+	auto segment = [&](Position to)
+	{
+		const TileEngine::LineTrace line(*engine, from, to);
+		const bool hit = calculateLineHelper(from, to,
+			[&](Position point) { return (path.empty() || point != path.back()) && visit(line, point, false); },
+			[&](Position point) { return visit(line, point, true); });
+		from = to;
+		return hit;
+	};
+	if (_pelletCurvature)
+	{
+		const FirstPerson::ArcLines arcLines(_save, origin);
+		calculateParabolaHelper(origin, _pelletTarget, _pelletCurvature, Position(), segment);
+	}
+	else
+		segment(_targetVoxel);
+}
+
 /**
  * Calculates a line trajectory, using bresenham algorithm in 3D.
  * @param origin Origin in voxel.
@@ -4506,66 +4618,33 @@ int TileEngine::calculateLineTile(Position origin, Position target, std::vector<
  * @param movingUnit Ignore the old body of a unit testing a move, in addition to the shooter.
  * @return the objectnumber(0-3) or unit(4) or out of map (5) or -1(hit nothing).
  */
-VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible, const BattleUnit *movingUnit)
+VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, BattleUnit *excludeAllBut, bool onlyVisible, const BattleUnit *movingUnit, ProjectilePenetration *pass)
 {
 	VoxelType result;
-	// (OpenXcom3D: the line's start and end, and its number, for the units' pictures it meets while
-	// it's walked; see voxelCheck)
-	const Position outerLineOrigin = _lineOrigin, outerLineTarget = _lineTarget;
-	const unsigned outerLineSerial = _lineSerial;
-	_lineOrigin = origin;
-	_lineTarget = target;
-	_lineSerial = ++_linesWalked;
-	// (OpenXcom3D: a round that met a unit's picture stops on the unit's own tiles, see FirstPerson::spriteImpact)
-	auto impactAt = [&](const Position &point) { return result == V_UNIT && _spriteHitUnit ? FirstPerson::spriteImpact(_save, _spriteHitUnit, point) : point; };
-	bool excludeAllUnits = false;
-	if (_save->isBeforeGame())
+	const LineTrace line(*this, origin, target);
+	const bool excludeAllUnits = _save->isBeforeGame();
+	auto visit = [&](Position point, bool corner)
 	{
-		excludeAllUnits = true; // don't start unit spotting before pre-game inventory stuff (large units on the craftInventory tile will cause a crash if they're "spotted")
-	}
-
-	bool hit = calculateLineHelper(origin, target,
-		[&](Position point)
+		if (storeTrajectory && trajectory)
 		{
-			if (storeTrajectory && trajectory)
-			{
+			if (!corner)
 				trajectory->push_back(point);
-			}
-
-			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, false, movingUnit);
-			if (result != V_EMPTY)
-			{
-				if (trajectory)
-				{ // store the position of impact
-					trajectory->push_back(impactAt(point));
-				}
-				return true;
-			}
-			return false;
-		},
-		[&](Position point)
-		{
-			//check for xy diagonal intermediate voxel step
-			result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, false, movingUnit);
-			if (result != V_EMPTY)
-			{
-				if (trajectory != 0)
-				{ // store the position of impact
-					trajectory->push_back(impactAt(point));
-				}
-				return true;
-			}
-			return false;
+			if (pass && pass->alreadyPassed(trajectory->size()))
+				return false;
 		}
-	);
-	_lineOrigin = outerLineOrigin;
-	_lineTarget = outerLineTarget;
-	_lineSerial = outerLineSerial;
-	if (hit)
-	{
-		return result;
-	}
-	return V_EMPTY;
+		result = voxelCheck(point, excludeUnit, excludeAllUnits, onlyVisible, excludeAllBut, false, movingUnit, pass);
+		if (result == V_EMPTY)
+			return false;
+		// OXCE duplicates the final voxel for a normal hit. Sprite hits may
+		// map the last sample back to the tile occupied by the target.
+		if (trajectory)
+			trajectory->push_back(line.impact(point, result));
+		return true;
+	};
+	const bool hit = calculateLineHelper(origin, target,
+		[&](Position p) { return visit(p, false); },
+		[&](Position p) { return visit(p, true); });
+	return hit ? result : V_EMPTY;
 }
 
 /**
@@ -4579,7 +4658,7 @@ VoxelType TileEngine::calculateLineVoxel(Position origin, Position target, bool 
  * @param delta Is the deviation of the angles it should take into account, 0,0,0 is perfection.
  * @return The objectnumber(0-3) or unit(4) or out of map (5) or -1(hit nothing).
  */
-int TileEngine::calculateParabolaVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, double curvature, const Position delta)
+int TileEngine::calculateParabolaVoxel(Position origin, Position target, bool storeTrajectory, std::vector<Position> *trajectory, BattleUnit *excludeUnit, double curvature, const Position delta, ProjectilePenetration *pass)
 {
 	if (target == origin) return V_EMPTY;//just in case
 
@@ -4608,12 +4687,12 @@ int TileEngine::calculateParabolaVoxel(Position origin, Position target, bool st
 				//remove end point of previous trajectory part, because next one will add this point again
 				trajectory->pop_back();
 			}
-			result = calculateLineVoxel(lastPosition, nextPosition, storeTrajectory, storeTrajectory ? trajectory : nullptr, excludeUnit);
+			result = calculateLineVoxel(lastPosition, nextPosition, storeTrajectory, storeTrajectory ? trajectory : nullptr, excludeUnit, nullptr, false, nullptr, pass);
 			if (result != V_EMPTY)
 			{
 				if (!storeTrajectory && trajectory)
 				{
-					result = calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit); //pick the INSIDE position of impact
+					result = calculateLineVoxel(lastPosition, nextPosition, false, trajectory, excludeUnit, nullptr, false, nullptr, pass); //pick the INSIDE position of impact
 				}
 				return true;
 			}
@@ -4692,7 +4771,7 @@ bool TileEngine::isVoxelVisible(Position voxel)
  * @param movingUnit Unit being virtually relocated by the AI, if any.
  * @return The objectnumber(0-3) or unit(4) or out of map (5) or -1 (hit nothing).
  */
-VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut, bool impact, const BattleUnit *movingUnit)
+VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool excludeAllUnits, bool onlyVisible, BattleUnit *excludeAllBut, bool impact, const BattleUnit *movingUnit, const ProjectilePenetration *pass)
 {
 	if (voxel.x < 0 || voxel.y < 0 || voxel.z < 0) //preliminary out of map
 	{
@@ -4729,7 +4808,7 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 	{
 		if (spriteLine)
 		{
-			_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut, movingUnit);
+			_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut, movingUnit, pass);
 			return _spriteHitUnit ? V_UNIT : V_EMPTY;
 		}
 		return V_EMPTY;
@@ -4743,35 +4822,36 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 		}
 	}
 
-	// first we check terrain voxel data, not to allow 2x2 units stick through walls
+	// Test cover before units. A paid wall crossing skips just that panel,
+	// so other terrain and bodies in the same voxel still block the round.
+	const int bit = 1 << (15 - voxel.x % 16);
+	const int row = voxel.y % 16;
+	const int layer = (voxel.z % 24) / 2;
 	for (int i = V_FLOOR; i <= V_OBJECT; ++i)
 	{
-		TilePart tp = (TilePart)i;
-		MapData *mp = tile->getMapData(tp);
-		if (((tp == O_WESTWALL) || (tp == O_NORTHWALL)) && tile->isUfoDoorOpen(tp))
+		auto face = static_cast<TilePart>(i);
+		auto *part = tile->getMapData(face);
+		if (!part)
 			continue;
-		if (mp != 0)
-		{
-			int x = 15 - voxel.x%16;
-			int y = voxel.y%16;
-			int idx = (mp->getLoftID((voxel.z%24)/2)*16) + y;
-			if (_voxelData->at(idx) & (1 << x))
-			{
-				return (VoxelType)i;
-			}
-		}
+		if ((face == O_WESTWALL || face == O_NORTHWALL) && tile->isUfoDoorOpen(face))
+			continue;
+		if ((_voxelData->at(part->getLoftID(layer) * 16 + row) & bit)
+			&& !(pass && pass->crossesWall(tile, i, part)))
+			return static_cast<VoxelType>(i);
 	}
 
 	if (spriteLine)
 	{
-		_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut, movingUnit);
+		_spriteHitUnit = FirstPerson::spriteHitAt(_save, voxel, _lineOrigin, _lineTarget, _lineSerial, excludeUnit, onlyVisible, excludeAllBut, movingUnit, pass);
 		return _spriteHitUnit ? V_UNIT : V_EMPTY;
 	}
 	if (!excludeAllUnits)
 	{
 		BattleUnit *unit = tile->getOverlappingUnit(_save);
 
-		if (unit != 0 && !unit->isOut() && unit != excludeUnit && unit != movingUnit && (!excludeAllBut || unit == excludeAllBut) && (!onlyVisible || unit->getVisible() ) )
+		// All traces, including live rechecks, ignore a paid body as a whole.
+		if (unit && !unit->isOut() && unit != excludeUnit && unit != movingUnit && (!excludeAllBut || unit == excludeAllBut)
+			&& (!onlyVisible || unit->getVisible()) && !(pass && pass->crossed(unit)))
 		{
 			if (impact && !_gameShapesOnly && FirstPerson::spriteHitboxes(_save->getBattleState()))
 			{
@@ -4794,8 +4874,6 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 			int tz = unitpos.z*24 + unit->getFloatHeight() - terrainHeight; //bottom most voxel, terrain heights are negative, so we subtract.
 			if ((voxel.z > tz) && (voxel.z <= tz + unit->getHeight()) )
 			{
-				int x = 15 - voxel.x%16;
-				int y = voxel.y%16;
 				int part = 0;
 				if (unit->isBigUnit())
 				{
@@ -4803,8 +4881,8 @@ VoxelType TileEngine::voxelCheck(Position voxel, BattleUnit *excludeUnit, bool e
 					const static int parts[] = {1,0,3,2}; // Change order 0,1,2,3 -> 1,0,3,2  (read commit description)
 					part = parts[tilepos.x - unitpos.x + (tilepos.y - unitpos.y)*2];
 				}
-				int idx = (unit->getLoftemps(part) * 16) + y;
-				if (_voxelData->at(idx) & (1 << x))
+				int idx = (unit->getLoftemps(part) * 16) + row;
+				if (_voxelData->at(idx) & bit)
 				{
 					return V_UNIT;
 				}
