@@ -1589,7 +1589,7 @@ bool TileEngine::calculateUnitsInFOV(BattleUnit* unit, const Position eventPos, 
 							{
 								bu->setVisible(true);
 							}
-							if ((( bu->getFaction() == FACTION_HOSTILE && unit->getFaction() == FACTION_PLAYER )
+							if ((( bu->getFaction() == FACTION_HOSTILE && unit->getFaction() != FACTION_HOSTILE )
 								|| ( bu->getFaction() != FACTION_HOSTILE && unit->getFaction() == FACTION_HOSTILE ))
 								&& !unit->hasVisibleUnit(bu))
 							{
@@ -2303,19 +2303,17 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 
 	if (potentialUnit == excludeUnit) return false; //skip self
 
-	// (OpenXcom3D: setting "Realistic hitboxes": a big unit's picture stands in its middle, where
-	// its tiles meet, so the tile's middle can lie short of it, and lines aimed there never reach
-	// it: the scan aims at the unit's middle instead, and a hit on any of its tiles counts
-	// (GitHub issue #57). One-tile units have their middle there already.)
-	const bool spriteAim = !_gameShapesOnly && potentialUnit->getArmor()->getSize() > 1 && FirstPerson::spriteHitboxes(_save->getBattleState());
+	// An AI line-of-fire probe places the unit on the candidate tile. An actual
+	// target may occupy several tiles, any of which can be the tile we clicked.
+	const Position unitAt = hypothetical ? tile->getPosition() : potentialUnit->getPosition();
+	const int size = potentialUnit->getArmor()->getSize();
+	// Aim through the centre of a large sprite, accepting hits on any of its tiles (#57).
+	const bool spriteAim = !_gameShapesOnly && size > 1 && FirstPerson::spriteHitboxes(_save->getBattleState());
 	if (spriteAim)
 	{
-		const int bigSize = potentialUnit->getArmor()->getSize();
-		targetVoxel.x = potentialUnit->getPosition().x * 16 + 8 * bigSize;
-		targetVoxel.y = potentialUnit->getPosition().y * 16 + 8 * bigSize;
+		targetVoxel = unitAt.toVoxel() + Position(8, 8, 0) * size;
 	}
-	int targetMinHeight = targetVoxel.z - tile->getTerrainLevel();
-	targetMinHeight += potentialUnit->getFloatHeight();
+	const int targetMinHeight = targetVoxel.z + potentialUnit->getFloatHeight() - potentialUnit->getTerrainLevelAt(_save, unitAt);
 
 	int targetMaxHeight = targetMinHeight;
 	int targetCenterHeight;
@@ -2323,9 +2321,9 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 	int heightRange;
 
 	int unitRadius = potentialUnit->getLoftemps(); //width == loft in default loftemps set
-	int targetSize = potentialUnit->getArmor()->getSize() - 1;
-	int xOffset = potentialUnit->getPosition().x - tile->getPosition().x;
-	int yOffset = potentialUnit->getPosition().y - tile->getPosition().y;
+	int targetSize = size - 1;
+	int xOffset = unitAt.x - tile->getPosition().x;
+	int yOffset = unitAt.y - tile->getPosition().y;
 	if (targetSize > 0)
 	{
 		unitRadius = 3;
@@ -2368,7 +2366,7 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 			if (test == V_UNIT && spriteAim)
 			{
 				// (OpenXcom3D: on any of the big unit's tiles, see above)
-				const Position hitTile = _trajectory.at(0).toTile(), unitAt = potentialUnit->getPosition();
+				const Position hitTile = _trajectory.at(0).toTile();
 				if (hitTile.x >= unitAt.x && hitTile.x <= unitAt.x + targetSize && hitTile.y >= unitAt.y && hitTile.y <= unitAt.y + targetSize &&
 					_trajectory.at(0).z >= targetMinHeight && _trajectory.at(0).z <= targetMaxHeight)
 				{
@@ -2751,6 +2749,12 @@ std::vector<TileEngine::ReactionScore> TileEngine::getSpottingUnits(BattleUnit* 
 						unit->setVisible(true);
 					}
 					bu->addToVisibleUnits(unit);
+					unit->setTurnsSinceSpottedByFaction(bu->getFaction(), 0);
+					unit->setTurnsLeftSpottedForSnipersByFaction(
+						bu->getFaction(),
+						std::max(bu->getSpotterDuration(), unit->getTurnsLeftSpottedForSnipersByFaction(bu->getFaction()))
+					); // defaults to 0 = no information given to snipers
+
 					ReactionScore rs = determineReactionType(bu, unit);
 					if (rs.attackType != BA_NONE)
 					{
@@ -3421,35 +3425,33 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
 	else if (part == V_UNIT)
 	{
 		BattleUnit *bu = tile->getOverlappingUnit(_save);
-		if (bu && bu->getHealth() <= 0) // (OpenXcom3D: setting "Gore", the pellets after the one that killed it count toward the shot's spray)
+		if (bu)
 		{
-			const int sz = bu->getArmor()->getSize() * 8;
-			FirstPerson::deadUnitHit(_save, bu, center - (bu->getPosition().toVoxel() + Position(sz, sz, bu->getFloatHeight() - tile->getTerrainLevel())), damage, type, attack);
-		}
-		if (bu && bu->getHealth() > 0)
-		{
-			int verticaloffset = 0;
-			if (bu != tile->getUnit())
+			// The footprint already accounts for units projecting into the next level.
+			const Position target = bu->getPositionVexels() + Position(0, 0, bu->getFloatHeight() - bu->getTerrainLevel(_save));
+			Position relative = center - target;
+			if (bu->getHealth() <= 0)
 			{
-				verticaloffset = 24;
+				// Pellets after the killing shot still contribute to the blood spray.
+				FirstPerson::deadUnitHit(_save, bu, relative, damage, type, attack);
 			}
-			const int sz = bu->getArmor()->getSize() * 8;
-			const Position target = bu->getPosition().toVoxel() + Position(sz,sz, bu->getFloatHeight() - tile->getTerrainLevel());
-			Position relative = (center - target) - Position(0,0,verticaloffset);
-			// (OpenXcom3D: setting "Realistic hitboxes": a round met the unit's picture, a card
-			// through its middle, so where it struck says little about the side it came from: the
-			// point is pushed out towards the shooter, see FirstPerson::spriteHitRelative.)
-			if (rangeAtack && attack.attacker && attack.attacker != bu && FirstPerson::spriteHitboxes(_save->getBattleState()))
+			else
 			{
-				relative = FirstPerson::spriteHitRelative(relative, bu, attack.attacker);
-			}
+				// (OpenXcom3D: setting "Realistic hitboxes": a round met the unit's picture, a card
+				// through its middle, so where it struck says little about the side it came from: the
+				// point is pushed out towards the shooter, see FirstPerson::spriteHitRelative.)
+				if (rangeAtack && attack.attacker && attack.attacker != bu && FirstPerson::spriteHitboxes(_save->getBattleState()))
+				{
+					relative = FirstPerson::spriteHitRelative(relative, bu, attack.attacker);
+				}
 
-			const int healthBefore = bu->getHealth(), stunBefore = bu->getStunlevel();
-			hitUnit(attack, bu, relative, damage, type, rangeAtack);
-			FirstPerson::unitStruck(_save->getBattleState(), bu, healthBefore, stunBefore); // (OpenXcom3D: a strike that did no harm marks the crosshair)
-			if (bu->getFire())
-			{
-				effectGenerated = 2;
+				const int healthBefore = bu->getHealth(), stunBefore = bu->getStunlevel();
+				hitUnit(attack, bu, relative, damage, type, rangeAtack);
+				FirstPerson::unitStruck(_save->getBattleState(), bu, healthBefore, stunBefore); // (OpenXcom3D: a strike that did no harm marks the crosshair)
+				if (bu->getFire())
+				{
+					effectGenerated = 2;
+				}
 			}
 		}
 	}
@@ -5545,7 +5547,7 @@ bool TileEngine::validMeleeRange(Position pos, int direction, BattleUnit *attack
 				{
 					targetTile = aboveTargetTile;
 				}
-				else if (belowTargetTile && targetTile->hasNoFloor(_save) && !targetTile->getUnit() && belowTargetTile->getTerrainLevel() <= -16)
+				else if (belowTargetTile && targetTile->hasNoFloor(_save) && !targetTile->getUnit() && belowTargetTile->getUnit() && belowTargetTile->getUnit()->getTerrainLevel(_save) <= -16) // Due to how size 2 units are elevated over uneven terrain, we need to use the new function for it.
 				{
 					targetTile = belowTargetTile;
 				}

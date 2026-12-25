@@ -37,7 +37,7 @@ The experimental branches start from the same tested source as `main`. Their nam
 
 ## Origins and credits
 
-The base is [OpenXcom Extended 8.7.1 at f0134ef](https://github.com/MeridianOXC/OpenXcom/commit/f0134ef8065799c7723953d64b565f7832bfd782). The first integration commit preserves the engine changes and mod from [OpenXcom3D at 51d67dc](https://github.com/b0realis/OpenXcom3D/commit/51d67dc9a45cc74d809fd8fdc4056b865c3af8f3). The [original project](https://github.com/b0realis/OpenXcom3D) hosts the development history, player reports, stable downloads, screenshots and guide.
+The base is [OpenXcom Extended 8.7.2 at b98e252da](https://github.com/MeridianOXC/OpenXcom/commit/b98e252dac417ffed339aa76c0c2211a26bfe962). The first integration commit preserves the engine changes and mod from [OpenXcom3D at 51d67dc](https://github.com/b0realis/OpenXcom3D/commit/51d67dc9a45cc74d809fd8fdc4056b865c3af8f3). The [original project](https://github.com/b0realis/OpenXcom3D) hosts the development history, player reports, stable downloads, screenshots and guide.
 
 Thanks to the OpenXcom and OpenXcom Extended developers, the mod authors and everyone who has contributed reports and ideas. See the [upstream README](docs/README-OXCE.md) and [GPL licence](LICENSE.txt).
 

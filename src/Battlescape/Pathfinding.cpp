@@ -224,6 +224,8 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 		currentNode->setChecked();
 		if (currentPos == endPosition) // We found our target.
 		{
+			_totalTUCost = currentNode->getTUCost(missile);
+
 			_path.clear();
 			PathfindingNode *pf = currentNode;
 			while (pf->getPrevNode())
@@ -909,8 +911,7 @@ bool Pathfinding::isBlocked(const BattleUnit *unit, const Tile *tile, const int 
 					return true; // player know all visible units
 				if (unit->getFaction() == u->getFaction())
 					return true;
-				if (unit->getFaction() == FACTION_HOSTILE &&
-					std::find(unit->getUnitsSpottedThisTurn().begin(), unit->getUnitsSpottedThisTurn().end(), u) != unit->getUnitsSpottedThisTurn().end())
+				if (u->getTurnsSinceSpottedByFaction(unit->getFaction()) == 0)
 					return true;
 			}
 		}

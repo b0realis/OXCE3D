@@ -92,8 +92,8 @@ VERSION = mod_version()
 # Upstream provenance for the installer and the optional patch exporter.
 BASE_REPO = "https://github.com/MeridianOXC/OpenXcom.git"
 BASE_BRANCH = "oxce-plus"
-BASE_COMMIT = "f0134ef8065799c7723953d64b565f7832bfd782"
-BASE_VERSION = "OpenXcom Extended 8.7.1 (v2026-09-19)"
+BASE_COMMIT = "b98e252dac417ffed339aa76c0c2211a26bfe962"
+BASE_VERSION = "OpenXcom Extended 8.7.2 (v2026-12-09)"
 RELEASE_NAME = "OpenXcom3D-%s-linux-x86_64" % VERSION
 
 # The folder this script is in (a release, or a copy of the repository).

@@ -319,10 +319,9 @@ void standingAnchor(SavedBattleGame *save, const BattleUnit *unit, const FirstPe
 	const int size = unit->getArmor()->getSize();
 	// The middle of a unit's tiles at a position, on the floor (by the tile's terrain level).
 	auto place = [&](const Position &at, double out[3]) {
-		const Tile *tile = save->getTile(at);
 		out[0] = at.x * 16.0 + 8.0 * size;
 		out[1] = at.y * 16.0 + 8.0 * size;
-		out[2] = at.z * 24.0 - (tile ? tile->getTerrainLevel() : 0);
+		out[2] = at.z * 24.0 - unit->getTerrainLevelAt(save, at);
 	};
 	if (unit->getStatus() == STATUS_WALKING || unit->getStatus() == STATUS_FLYING)
 	{

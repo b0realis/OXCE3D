@@ -601,10 +601,9 @@ void FirstPersonView::spawnBurningUnitFlames(float elapsedSeconds)
 		else
 		{
 			const Position tilePosition = unit->getPosition();
-			const Tile *tile = _save->getTile(tilePosition);
 			feet[0] = tilePosition.x * 16 + 8.0f * unitSize;
 			feet[1] = tilePosition.y * 16 + 8.0f * unitSize;
-			feet[2] = tilePosition.z * 24 - (tile ? tile->getTerrainLevel() : 0);
+			feet[2] = tilePosition.z * 24 - unit->getTerrainLevelAt(_save, tilePosition);
 		}
 		const float far = std::max(std::abs(feet[0] - (float)_eye[0]), std::abs(feet[1] - (float)_eye[1]));
 		if ((far > std::max(_maxDistance, FlamesNear) && !isoNoDistanceCull()) || !isoLevelShown(feet[2] + 1.0))

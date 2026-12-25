@@ -55,6 +55,6 @@ The [build workflow](.github/workflows/build.yml) also documents the portable Li
 
 ## Upstream and contributions
 
-The first engine import is based on `f0134ef8065799c7723953d64b565f7832bfd782`. Use `git diff f0134ef HEAD -- src/Battlescape` to review tactical changes, or specify an individual file. For a standalone binary-safe diff, run `sh tools/engine_patch.sh > build-dev/openxcom3d.patch` after creating the output directory. This exports committed engine and mod changes. Run `sh tools/ci/check_export.sh` to verify it against the pinned base.
+The first engine import is based on `f0134ef8065799c7723953d64b565f7832bfd782`. The current upstream base is `b98e252dac417ffed339aa76c0c2211a26bfe962`. Use `git diff b98e252da HEAD -- src/Battlescape` to review tactical changes, or specify an individual file. For a standalone binary-safe diff, run `sh tools/engine_patch.sh > build-dev/openxcom3d.patch` after creating the output directory. This exports committed engine and mod changes. Run `sh tools/ci/check_export.sh` to verify it against the pinned base.
 
 For a pull request, branch from the intended OXCE3D branch. In GitHub’s **compare across forks** view, check that the base repository is **b0realis/OXCE3D** and choose the matching branch. Commit source changes directly. Include a short explanation and the tests you ran.

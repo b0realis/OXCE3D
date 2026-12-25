@@ -3194,10 +3194,9 @@ void FirstPersonView::bodyPieces(const BattleUnit *unit, int wanted, std::vector
 	else
 	{
 		const Position at = unit->getPosition();
-		const Tile *tile = _save->getTile(at);
 		feet[0] = at.x * 16.0 + 8.0 * size;
 		feet[1] = at.y * 16.0 + 8.0 * size;
-		feet[2] = at.z * 24.0 - (tile ? tile->getTerrainLevel() : 0);
+		feet[2] = at.z * 24.0 - unit->getTerrainLevelAt(_save, at);
 	}
 	feet[2] = (_iso ? feet[2] : standingHeight(feet)) + lift;
 	pieces.reserve(pieces.size() + wanted);
@@ -4001,10 +4000,9 @@ void FirstPersonView::drawUnits()
 		// by the tile's terrain level, such as rubble or a slope).
 		double feet[3];
 		auto place = [&](Position tilePosition, double out[3]) {
-			const Tile *tile = _save->getTile(tilePosition);
 			out[0] = tilePosition.x * 16.0 + 8.0 * unitSize;
 			out[1] = tilePosition.y * 16.0 + 8.0 * unitSize;
-			out[2] = tilePosition.z * 24.0 - (tile ? tile->getTerrainLevel() : 0);
+			out[2] = tilePosition.z * 24.0 - unit->getTerrainLevelAt(_save, tilePosition);
 		};
 		if (unit->getStatus() == STATUS_WALKING || unit->getStatus() == STATUS_FLYING)
 		{
