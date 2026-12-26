@@ -12,7 +12,7 @@
 
 **This is the development repository for OpenXcom3D 1.21.** It contains the complete OpenXcom Extended engine, 3D renderer, controls and mod in one checkout. You can play the original isometric battlescape, switch to a rotating 3D map or look through a soldier’s eyes in the same battle.
 
-[Download the stable game](https://github.com/b0realis/OpenXcom3D/releases/latest) · [Play guide](https://b0realis.github.io/OpenXcom3D/play.html) · [Manual](OpenXcom3D_manual.md) · [Report a problem](https://github.com/b0realis/OpenXcom3D/issues)
+[Download the stable game](https://github.com/b0realis/OpenXcom3D/releases/latest) · [1.21 release notes](https://github.com/b0realis/OpenXcom3D/releases/tag/v1.21) · [Play guide](https://b0realis.github.io/OpenXcom3D/play.html) · [Manual](OpenXcom3D_manual.md) · [Report a problem](https://github.com/b0realis/OpenXcom3D/issues)
 
 You need your own copy of UFO: Enemy Unknown or X-COM: Terror from the Deep to play. Always unpack a release into an empty folder.
 
@@ -22,7 +22,7 @@ For a new profile, transfer campaign saves and reinstall matching third-party mo
 
 [Build and debug in Visual Studio, on Linux or on macOS](BUILDING.md). A normal checkout includes the source. CMake does not fetch another engine or apply a patch.
 
-[Test builds for Windows, macOS, Linux and Steam Deck](BUILDING.md#automated-builds) are available from GitHub Actions. The Deck ZIP includes a native launcher and Steam Input layouts.
+[Test builds for Windows, macOS, Linux and Steam Deck](BUILDING.md#automated-builds) are available from GitHub Actions. The stable [Steam Deck ZIP](https://github.com/b0realis/OpenXcom3D/releases/download/v1.21/OpenXcom3D-1.21-steamdeck-x86_64.zip) is tuned for Zen 2. Run `play-deck.sh` with Proton off. See the [Deck guide](docs/CONTROLLERS.md#steam-deck) for Steam Input layouts and the F7 renderer check.
 
 | Start here | What you will find |
 | --- | --- |

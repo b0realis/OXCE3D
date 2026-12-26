@@ -26,6 +26,7 @@ mkdir -p "$templates" "$game/user/UFO"
 cp "$game/user/options.cfg" "$work/desktop.cfg"
 out=$("$game/play-deck.sh" -version)
 echo "$out"
+echo "$out" | grep -F "OpenXcom3D Steam Deck 1280x800"
 echo "$out" | grep -F "OpenXcom3D build $expected"
 test -s "$game/user/steamdeck/options.cfg"
 cmp "$root/steamdeck/$template" "$templates/$template"
