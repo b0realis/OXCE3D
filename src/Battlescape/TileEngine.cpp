@@ -1595,7 +1595,9 @@ bool TileEngine::calculateUnitsInFOV(BattleUnit* unit, const Position eventPos, 
 								&& !unit->hasVisibleUnit(bu))
 							{
 								unit->addToVisibleUnits(bu);
-								unit->addToVisibleTiles(bu->getTile());
+								// Tile visibility belongs to the player. Enemy sight is kept
+								// separately in the observer's visible-unit list.
+								if (unit->getFaction() == FACTION_PLAYER) unit->addToVisibleTiles(bu->getTile());
 							}
 
 							if (unit->getFaction() != bu->getFaction())
@@ -1705,8 +1707,9 @@ void TileEngine::calculateTilesInFOV(BattleUnit *unit, const Position eventPos, 
 		if (visited[index]) return;
 		visited[index] = 1;
 		Tile *tile = _save->getTile(index);
-		if (!unit->addToVisibleTiles(tile)) return;
-		tile->setVisible(+1);
+		// addToVisibleTiles owns the single reference that clearVisibleTiles
+		// releases. A second increment leaves the tile visible permanently.
+		if (!unit->addToVisibleTiles(tile) && tile->isDiscovered(O_FLOOR)) return;
 		tile->setDiscovered(true, O_FLOOR);
 
 		// Walls to the east and south are visible from this tile too.

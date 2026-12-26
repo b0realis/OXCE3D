@@ -593,7 +593,8 @@ int Map::getWallShade(TilePart part, Tile* tileFrot)
 	}
 	if (part)
 	{
-		if ((tileFrot->isDoor(part) || tileFrot->isUfoDoor(part)) && tileFrot->isDiscovered(part))
+		const MapData *wall = tileFrot->displayPart(part);
+		if (wall && (wall->isDoor() || wall->isUFODoor()) && tileFrot->isDiscovered(part))
 		{
 			Position offset =
 				part == O_NORTHWALL ? Position(1,0,0) :

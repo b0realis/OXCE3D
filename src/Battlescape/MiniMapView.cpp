@@ -103,7 +103,7 @@ void MiniMapView::draw()
 				}
 				for (int i = O_FLOOR; i < O_MAX; i++)
 				{
-					MapData *data = t->getMapData((TilePart)i);
+					MapData *data = t->displayPart((TilePart)i);
 
 					if (data && data->getMiniMapIndex())
 					{

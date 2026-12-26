@@ -1047,6 +1047,7 @@ void scanModDir(const std::string& dirname, const std::string& basename, bool pr
 		"Demigod_Difficulty_TFTD",
 		"Limit_Craft_Item_Capacities",
 		"Limit_Craft_Item_Capacities_TFTD",
+		"OpenXcom3D", // Portable releases keep their engine add-on out of the player's profile.
 		"OpenXCom_Unlimited_Waypoints",
 		"OpenXCom_Unlimited_Waypoints_TFTD",
 		"PSX_Static_Cydonia_Map",
@@ -1156,6 +1157,11 @@ void scanModDir(const std::string& dirname, const std::string& basename, bool pr
 		mrec->modInfo.load(reader);
 		auto mri = ModsAvailable.find(mrec->modInfo.getId());
 		if (mri != ModsAvailable.end()) {
+			if (mri->first == "OpenXcom3D") {
+				Log(LOG_WARNING) << "OpenXcom3D: using v" << mri->second->modInfo.getVersion()
+					<< ", ignoring duplicate v" << mrec->modInfo.getVersion() << " in " << basename;
+				continue;
+			}
 			Log(LOG_ERROR) << log_ctx << "modId " << mrec->modInfo.getId() << " already mapped in, skipping " << mp_basename;
 			continue;
 		}
