@@ -2,7 +2,7 @@
 
 **Oxce3D** is the official short name. Use **OpenXcom3D** when selecting the mod or looking for its folders.
 
-**Version 1.21 in development** · [Latest stable download](https://github.com/b0realis/OpenXcom3D/releases/latest) · [Tested mods and setup notes](docs/mods/README.md)
+**Version 1.21** · [Latest stable download](https://github.com/b0realis/OpenXcom3D/releases/latest) · [Tested mods and setup notes](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/mods/README.md)
 
 OpenXcom3D is **OpenXcom Extended (OXCE)** with a first-person 3D battlescape. An engine add-on (`src/FirstPerson/`, with small hooks in the core) provides the view and a data mod (`OpenXcom3D`) switches it on.
 
@@ -784,7 +784,7 @@ The flashlight and the tactical flares have no on/off setting: they are on their
 
 > **VR game design experimentation — not for gaming at the moment.**
 
-The 3D view in stereo for a VR headset, with head tracking and controllers. The headset build is the Meta Quest 3's (built from source and installed with adb: [quest3/README.md](quest3/README.md)); these settings are the Quest build's alone: a desktop lists neither them nor the VR heading (VR mode stays Off there; OPENXCOM3D_ALL_SETTINGS=1 lists them, for the desktop's preview). The section comes after the others, just before CHEATS.
+The 3D view in stereo for a VR headset, with head tracking and controllers. The headset build is the Meta Quest 3's (built from source and installed with adb: [quest3/README.md](https://github.com/b0realis/OpenXcom3D/blob/v1.21/quest3/README.md)); these settings are the Quest build's alone: a desktop lists neither them nor the VR heading (VR mode stays Off there; OPENXCOM3D_ALL_SETTINGS=1 lists them, for the desktop's preview). The section comes after the others, just before CHEATS.
 
 - **VR mode** (Off): **On** or **Preview**: the 3D view becomes two eye pictures side by side (on the headset, an immersive stereo view): the head only looks, the right controller holds the weapon, only turning (the right stick) turns the soldier, at the game's turning cost; the aliens' turn plays on the map. **Off**: nothing changes.
 - **VR eye picture** (360x390): each eye's size, 360x390, 460x500, 710x770, 1050x1140 or 1620x1760; sharper is slower, and the two biggest are meant for *Renderer* GPU (the Quest build starts at 460x500, and its own preset, set once, makes it 710x770).
@@ -1335,13 +1335,19 @@ What `FirstPersonView` draws:
 
 ## 11. Version history
 
-### 1.21 · In development
+### 1.21 (2026-12-26) · Through the sights
 
-The [battle gallery](docs/mods/README.md) records the games and mods tested in first person and rotated 3DIso, including the setup fix for UNEXCOM 1.5.2 and the asset notes for Bureau 11.
+[Release notes and downloads](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/releases/v1.21.md). Gun emplacements have eight first-person views. X-Piratez Imps and animated vents keep their shapes at eye level. 3DIso reuses smoke frames and handles quick floor changes more smoothly. Cameras and doors respect squad visibility.
+
+In the armour list, hover over a badge for details. The silver shield means normal armour. In X-Piratez a blue helmet marks sea equipment and a yellow shield warns of a replacement. A white wing indicates flight or floating.
+
+The AppImage includes the Steam Deck controller template. Use `--steam-deck` first in Steam Launch Options. If F7 shows CPU in battle, select GPU in **3D VIEW → Settings → Renderer**, save and restart from the same shortcut. See the [Deck guide](docs/CONTROLLERS.md#steam-deck) for profile locations.
+
+The [battle gallery](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/mods/README.md) records the games and mods tested in first person and rotated 3DIso, including the setup fix for UNEXCOM 1.5.2 and the asset notes for Bureau 11.
 
 ### 1.20 (2026-12-17) · Into the swarm
 
-[Changes since 1.19 and platform downloads](docs/releases/v1.20.md). This stable release brings together the six test builds below. The final fixes align road markings and wall trim, close gaps in transport ramps and keep roof shading and deck paint in sync with explosions. The scout drone can use its smoke launcher independently, the X-Piratez Molotov retains Aim and Throw, and the Academy Explorer bleeds red.
+[Changes since 1.19 and platform downloads](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/releases/v1.20.md). This stable release brings together the six test builds below. The final fixes align road markings and wall trim, close gaps in transport ramps and keep roof shading and deck paint in sync with explosions. The scout drone can use its smoke launcher independently, the X-Piratez Molotov retains Aim and Throw, and the Academy Explorer bleeds red.
 
 **OpenXcom3D team · b0realis, mumble, tapahob**<br>
 Special thanks to our testers, **Spinx42** and **SufferNot**. Without them we’d be nowhere.
@@ -1386,7 +1392,7 @@ The Steam Deck launcher remembers both map scales. You can preview and undo **Re
 
 The stable release includes all six 1.19 test builds and their hotfixes. The renderer reuses unchanged map and lighting data. Steam Deck gets its own profile, template and command wheel. Both isometric views gain a steadier projectile camera. In first person, **Shift+M** opens a minimap that shows the way back. Movement range, path confirmation and optional soldier readiness help plan a turn.
 
-[All changes since 1.18](docs/releases/v1.19.md) · [Pictures and controls](https://b0realis.github.io/OpenXcom3D/play.html#release-119) · [Downloads](https://github.com/b0realis/OpenXcom3D/releases/tag/v1.19)
+[All changes since 1.18](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/releases/v1.19.md) · [Pictures and controls](https://b0realis.github.io/OpenXcom3D/play.html#release-119) · [Downloads](https://github.com/b0realis/OpenXcom3D/releases/tag/v1.19)
 
 ### 1.19-experimental-6 (2026-12-14, pre-release)
 
@@ -1395,23 +1401,23 @@ The [projectile camera](#projectile-camera) now defaults to Smart in both isomet
 
 Hold **apostrophe** for movement range and **Alt** for facing in 3DIso. The optional **Soldier readiness** display shows remaining TU and warnings. New profiles preview TU and energy before walking.
 
-On Steam Deck the right stick moves the map pointer and rotates the camera in FREE. The command wheel stays open when you lift your finger. L5 toggles night vision. Pausing preserves the last first-person picture. [Release notes](docs/releases/v1.19-experimental-6.md)
+On Steam Deck the right stick moves the map pointer and rotates the camera in FREE. The command wheel stays open when you lift your finger. L5 toggles night vision. Pausing preserves the last first-person picture. [Release notes](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/releases/v1.19-experimental-6.md)
 
 ### 1.19-experimental-5 (2026-12-13, pre-release)
 
 The [Steam Deck layout](#steam-deck) adds a radial menu, analog camera controls and gamepad intro skipping. The hotfix dedicates the left pad to the wheel and adds rear shortcuts for the tactical map, flashlight, night vision and hit log. Flick the left stick to rotate or change floors. Press L3 to pan with it in FREE. New Deck profiles enable automatic edge scrolling after the pointer moves. Existing profiles keep their settings.
 
-Flat floor tiles no longer clip nearby unit sprites at the original 3DIso angle. Large pools retain their size when viewed up close. Sectopods now produce sparks and debris. [Release notes](docs/releases/v1.19-experimental-5.md)
+Flat floor tiles no longer clip nearby unit sprites at the original 3DIso angle. Large pools retain their size when viewed up close. Sectopods now produce sparks and debris. [Release notes](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/releases/v1.19-experimental-5.md)
 
 ### 1.19-experimental-4 (2026-12-13, pre-release)
 
 3DIso respects the terrain render scale at Battlescape resolution. Camera dragging responds sooner, and the first-person scope zooms from 4× to 8× faster. The Linux archive includes a [Steam Deck launcher](#steam-deck) with separate display settings and an optional desktop shortcut.
 
-Bodies fall when the floor gives way. Unseen kills leave traces that appear on discovery. Heavy hits can trigger a single effect even if the unit survives. Other fixes cover first-person diagonal movement with IDCLIP, low cameras and units wading in rice paddies, and interrupted death animations and sounds. [Release notes](docs/releases/v1.19-experimental-4.md)
+Bodies fall when the floor gives way. Unseen kills leave traces that appear on discovery. Heavy hits can trigger a single effect even if the unit survives. Other fixes cover first-person diagonal movement with IDCLIP, low cameras and units wading in rice paddies, and interrupted death animations and sounds. [Release notes](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/releases/v1.19-experimental-4.md)
 
 ### 1.19-experimental-3 (2026-12-13, pre-release)
 
-Aligned 3DIso draws original sprites faster. With FREE off, Ctrl + right-drag rotates and Ctrl + middle-drag pans. Hold Shift for one exact shot in 3DIso, or Alt to keep the camera in place while a projectile flies. The selected-soldier arrow follows the soldier while scrolling. The new **HUD icon style** setting controls the arrow and downed-unit markers. [Full release notes](docs/releases/v1.19-experimental-3.md)
+Aligned 3DIso draws original sprites faster. With FREE off, Ctrl + right-drag rotates and Ctrl + middle-drag pans. Hold Shift for one exact shot in 3DIso, or Alt to keep the camera in place while a projectile flies. The selected-soldier arrow follows the soldier while scrolling. The new **HUD icon style** setting controls the arrow and downed-unit markers. [Full release notes](https://github.com/b0realis/OpenXcom3D/blob/v1.21/docs/releases/v1.19-experimental-3.md)
 
 ### 1.19-experimental-2 (2026-12-12, a pre-release)
 
