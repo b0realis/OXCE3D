@@ -126,9 +126,13 @@ static void checkStrayTrails(Map *map, SavedBattleGame *battle, Mod *mod)
  RuleItem rules("TRAIL",0);
  int id=90040;
  BattleItem ammo(&rules,&id);
+ // A weaponless action leaves vapor density at -1, disabling the trail.
+ BattleAction shot{};
+ shot.type=BA_SNAPSHOT;
+ shot.weapon=&ammo;
  const Position start=battle->getSelectedUnit()->getPosition().toVoxel()+Position(6,8,12);
  auto makeRound=[&]() {
-  auto *round=new Projectile(mod,battle,BattleAction{},start.toTile(),start+Position(4,0,0),&ammo);
+  auto *round=new Projectile(mod,battle,shot,start.toTile(),start+Position(4,0,0),&ammo);
   for(int x=0;x<=4;++x) (round->*member(TrailPath{})).push_back(start+Position(x,0,0));
   round->*member(TrailColor{})=0;
   round->*member(TrailChance{})=0;
@@ -140,6 +144,11 @@ static void checkStrayTrails(Map *map, SavedBattleGame *battle, Mod *mod)
  std::unique_ptr<Projectile> live(makeRound());
  live->skipTrajectory();
  require(RNG::getSeed()==active.getSeed(),"active vapor retains OXCE roll order");
+ std::unique_ptr<Projectile> pellet(makeRound());
+ pellet->usePelletFlight();
+ pellet->advancePellet(pellet->contactDistanceSq());
+ require(pellet->getPosition()==start+Position(4,0,0) && RNG::getSeed()==active.getSeed(),
+         "pellet vapor preserves the next gameplay roll");
  auto expected=map->*member(TrailRng{});
  for(int i=0;i<12;++i) expected.next();
  map->addStrays({makeRound(),makeRound(),makeRound()});

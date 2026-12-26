@@ -38,7 +38,7 @@ On the integration Mac, all 108 active-volley replays agreed within each loadout
 
 ## How to verify the original stray vapor fix
 
-The linked TFTD regression in `tools/ci/controller_macos_smoke.cpp` uses a copied tactical save. It checks the ordinary active-flight roll order, then advances the real map clock with three visual-only rounds. It requires the map to finish all twelve vapor samples and the gameplay generator to stay at its previous state. See `tools/ci/check_controller_macos.py --help` for the profile, save and build arguments.
+The linked TFTD regression in `tools/ci/controller_macos_smoke.cpp` uses a copied tactical save. It fires an ordinary round and advances a pellet over the same four voxels. Only the ordinary round should consume gameplay rolls. It then advances the real map clock with three visual-only rounds. The map must finish all twelve vapor samples without changing the gameplay generator. See `tools/ci/check_controller_macos.py --help` for the profile, save and build arguments.
 
 For an in-engine replay, use the same battle, position, loadout, target and seed each time. Log the gameplay seed just before and after the map advances its outstanding misses. Compare zero, one, two and twenty elapsed steps in classic ISO, 3DIso and first person. In every case the seed must remain unchanged, including when a late frame finishes the trails.
 
