@@ -118,7 +118,7 @@ void Screen::makeVideoFlags()
  * Initializes a new display screen for the game to render contents to.
  * The screen is set up based on the current options.
  */
-Screen::Screen() : _baseWidth(ORIGINAL_WIDTH), _baseHeight(ORIGINAL_HEIGHT), _scaleX(1.0), _scaleY(1.0), _flags(0), _numColors(0), _firstColor(0), _pushPalette(false), _flickerFix(false)
+Screen::Screen() : _screen(nullptr), _baseWidth(ORIGINAL_WIDTH), _baseHeight(ORIGINAL_HEIGHT), _scaleX(1.0), _scaleY(1.0), _flags(0), _numColors(0), _firstColor(0), _pushPalette(false), _flickerFix(false)
 {
 	_flickerFix = Options::oxceEnablePaletteFlickerFix;
 
@@ -400,13 +400,15 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 	}
 	// A 32-bit software window and a GL window can have identical dimensions
 	// and depth. Switching between them still requires a new video mode.
-	if (resetVideo || ((_flags ^ flagsBefore) & SDL_OPENGL) || _screen->format->BitsPerPixel != _bpp)
+	if (resetVideo || !_screen || ((_flags ^ flagsBefore) & SDL_OPENGL) || _screen->format->BitsPerPixel != _bpp)
 	{
 		Log(LOG_INFO) << "Attempting to set display to " << width << "x" << height << "x" << _bpp << "...";
 
 #ifndef __NO_OPENGL
 		// Release the screen and post-filter textures while their context is current.
-		if (flagsBefore & SDL_OPENGL)
+		// A failed SDL_SetVideoMode leaves the requested GL flag set but no
+		// context. The software retry must not call GL cleanup in that case.
+		if (_screen && (flagsBefore & SDL_OPENGL))
 		{
 			FirstPerson::releaseDisplay();
 			glOutput.term();
@@ -419,7 +421,7 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 			Uint8 cursor = 0;
 			char *_oldtitle = 0;
 			SDL_WM_GetCaption(&_oldtitle, NULL);
-			std::string title(_oldtitle);
+			std::string title(_oldtitle ? _oldtitle : "");
 			SDL_QuitSubSystem(SDL_INIT_VIDEO);
 			SDL_InitSubSystem(SDL_INIT_VIDEO);
 

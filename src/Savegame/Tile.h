@@ -132,6 +132,17 @@ protected:
 	Sint16 _EnergyMarker = -1;
 	Sint8 _preview = -1;
 	Uint8 _overlaps = 0;
+	// Only the display remembers a door moving outside squad sight. Collision,
+	// pathfinding, saves and the AI always use the live map parts and frames.
+	Uint8 _hiddenSlides = 0;
+	struct HiddenSwing
+	{
+		TilePart from, to;
+		MapData *door, *other;
+	};
+	std::unique_ptr<HiddenSwing> _hiddenSwing;
+	bool doorInSight(TilePart part) const;
+	SurfaceRaw<const Uint8> rememberedSprite(TilePart part) const;
 
 
 public:
@@ -167,6 +178,18 @@ public:
 	{
 		return _objects[part];
 	}
+
+	MapData *displayPart(TilePart part) const
+	{
+		if (_hiddenSwing)
+		{
+			if (part == _hiddenSwing->from) return _hiddenSwing->door;
+			if (part == _hiddenSwing->to) return _hiddenSwing->other;
+		}
+		return _objects[part];
+	}
+
+	bool hiddenSlide(TilePart part) const { return (_hiddenSlides & (1 << part)) != 0; }
 
 	/**
 	 * Get special tile type of floor part.
@@ -293,6 +316,7 @@ public:
 	 */
 	int getYOffset(TilePart tp) const
 	{
+		if (_hiddenSwing && displayPart(tp)) return displayPart(tp)->getYOffset();
 		return _objectsCache[tp].offsetY;
 	}
 
@@ -331,6 +355,8 @@ public:
 	/// Get object sprites.
 	SurfaceRaw<const Uint8> getSprite(TilePart part) const
 	{
+		if (hiddenSlide(part) || (_hiddenSwing && (part == _hiddenSwing->from || part == _hiddenSwing->to)))
+			return rememberedSprite(part);
 		return _currentSurface[part];
 	}
 

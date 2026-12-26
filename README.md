@@ -16,6 +16,8 @@
 
 You need your own copy of UFO: Enemy Unknown or X-COM: Terror from the Deep to play. Always unpack a release into an empty folder.
 
+For a new profile, transfer campaign saves and reinstall matching third-party mods. Let the game create fresh settings. Portable releases from 1.21 load the bundled OpenXcom3D add-on from `data/standard` before any old copy in `user/mods`. See [the upgrade instructions](OpenXcom3D_manual.md#1-installing).
+
 ## Work on the engine
 
 [Build and debug in Visual Studio, on Linux or on macOS](BUILDING.md). A normal checkout includes the source. CMake does not fetch another engine or apply a patch.

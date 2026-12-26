@@ -12,7 +12,7 @@ game="$work/$(basename "$1" .zip)"
 for program in bin/openxcom play.sh play-deck.sh play-twots.sh; do
     test -x "$game/$program" || { echo "Missing or not executable: $program" >&2; exit 1; }
 done
-test -s "$game/user/mods/OpenXcom3D/metadata.yml"
+test -s "$game/data/standard/OpenXcom3D/metadata.yml"
 test -s "$game/docs/CONTROLLERS.md"
 for layout in "$root"/steamdeck/controller_neptune_*.vdf; do
     cmp "$layout" "$game/steamdeck/$(basename "$layout")"

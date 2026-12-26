@@ -226,6 +226,9 @@ void Tile::saveBinary(Uint8** buffer) const
 void Tile::setMapData(MapData *dat, int mapDataID, int mapDataSetID, TilePart part)
 {
 	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
+	// Destruction or replacement takes precedence over door memory.
+	_hiddenSlides &= ~(1 << part);
+	if (_hiddenSwing && (part == _hiddenSwing->from || part == _hiddenSwing->to)) _hiddenSwing.reset();
 	_objects[part] = dat;
 	_mapData->ID[part] = mapDataID;
 	_mapData->SetID[part] = mapDataSetID;
@@ -392,15 +395,27 @@ int Tile::openDoor(TilePart part, BattleUnit *unit, BattleActionType reserve, bo
 			return 4;
 		if (_unit && _unit != unit && _unit->getPosition() != getPosition())
 			return -1;
-		setMapData(_objects[part]->getDataset()->getObject(_objects[part]->getAltMCD()), _objects[part]->getAltMCD(), _mapData->SetID[part],
-				   _objects[part]->getDataset()->getObject(_objects[part]->getAltMCD())->getObjectType());
+		MapData *door = _objects[part];
+		MapData *open = door->getDataset()->getObject(door->getAltMCD());
+		const TilePart to = open->getObjectType();
+		// A hinge swaps wall slots. Preserve both slots across repeated unseen
+		// turns so the player never sees a second door or a temporary gap.
+		auto memory = std::move(_hiddenSwing);
+		if (doorInSight(part) || (unit && unit->getFaction() == FACTION_PLAYER))
+			memory.reset();
+		else if (!memory)
+			memory.reset(new HiddenSwing{part, to, door, _objects[to]});
+		setMapData(open, door->getAltMCD(), _mapData->SetID[part], to);
 		setMapData(0, -1, -1, part);
+		_hiddenSwing = std::move(memory);
 		return 0;
 	}
 	if (_objectsCache[part].isUfoDoor && _objectsCache[part].currentFrame == 0) // ufo door part 0 - door is closed
 	{
 		if (unit && cost.Time && !cost.haveTU())
 			return 4;
+		if (!doorInSight(part) && (!unit || unit->getFaction() != FACTION_PLAYER))
+			_hiddenSlides |= 1 << part;
 		_objectsCache[part].currentFrame = 1; // start opening door
 		updateSprite((TilePart)part);
 		return 1;
@@ -421,6 +436,7 @@ int Tile::closeUfoDoor()
 	{
 		if (isUfoDoorOpen((TilePart)part))
 		{
+			_hiddenSlides &= ~(1 << part);
 			_objectsCache[part].currentFrame = 0;
 			retval = 1;
 			updateSprite((TilePart)part);
@@ -428,6 +444,22 @@ int Tile::closeUfoDoor()
 	}
 
 	return retval;
+}
+
+// A west or north wall belongs to one tile but can be watched from either side.
+bool Tile::doorInSight(TilePart part) const
+{
+	if (_visible > 0 || !_save || _save->getDebugMode()) return true;
+	if (part != O_WESTWALL && part != O_NORTHWALL) return false;
+	const Tile *other = _save->getTile(_pos - (part == O_WESTWALL ? Position(1,0,0) : Position(0,1,0)));
+	return other && other->getVisible() > 0;
+}
+
+SurfaceRaw<const Uint8> Tile::rememberedSprite(TilePart part) const
+{
+	const MapData *data = displayPart(part);
+	if (!data) return {};
+	return data->getDataset()->getSurfaceset()->getFrame(data->getSprite(0));
 }
 
 /**
@@ -438,6 +470,12 @@ int Tile::closeUfoDoor()
 void Tile::setDiscovered(bool flag, TilePart part)
 {
 	noteChange(); // (OpenXcom3D: the 3D views read it, see noteChange)
+	// FOV reports the east and south edges even if their owning tiles stay dark.
+	if (flag && (_hiddenSlides || _hiddenSwing))
+	{
+		_hiddenSlides &= part == O_FLOOR ? 0 : ~(1 << part);
+		if (_hiddenSwing && (part == O_FLOOR || part == _hiddenSwing->from)) _hiddenSwing.reset();
+	}
 	if (_objectsCache[part].discovered != flag)
 	{
 		_objectsCache[part].discovered = flag;
