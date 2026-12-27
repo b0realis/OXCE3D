@@ -6289,6 +6289,16 @@ struct reduceByResistanceScript
 	}
 };
 
+void directionScript(const BattleUnit *bu, int &ret)
+{
+	ret = bu ? SpritePose::direction(bu, bu->getDirection()) : 0;
+}
+
+void turretDirectionScript(const BattleUnit *bu, int &ret)
+{
+	ret = bu ? SpritePose::direction(bu, bu->getTurretDirection()) : 0;
+}
+
 void walkingPhaseScript(const BattleUnit *bu, int &ret)
 {
 	ret = bu ? SpritePose::walkingPhase(bu) : 0;
@@ -6823,10 +6833,10 @@ void BattleUnit::ScriptRegister(ScriptParserBase* parser)
 	bu.add<&BattleUnit::isFearable>("isFearable");
 	bu.add<&BattleUnit::isWoundable>("isWoundable");
 	bu.add<&getReactionScoreScript>("getReactionScore");
-	bu.add<&BattleUnit::getDirection>("getDirection");
+	bu.add<&directionScript>("getDirection");
 	bu.add<&BattleUnit::getIntelligence>("getIntelligence");
 	bu.add<&BattleUnit::getAggression>("getAggression");
-	bu.add<&BattleUnit::getTurretDirection>("getTurretDirection");
+	bu.add<&turretDirectionScript>("getTurretDirection");
 	bu.add<&walkingPhaseScript>("getWalkingPhase");
 	bu.add<&BattleUnit::disableIndicators>("disableIndicators");
 
