@@ -301,10 +301,9 @@ void UnitSprite::draw(const BattleUnit* unit, int part, int x, int y, int shade,
 		&UnitSprite::drawRoutine3,
 	};
 	// X-Piratez and other mods select frames by script as well as by index.
-	if (_fallOverride >= 0 || _walkOverride >= 0)
+	if (_viewRotation || _fallOverride >= 0 || _walkOverride >= 0)
 	{
-		const bool fall = _fallOverride >= 0;
-		const SpritePose pose(unit, fall ? STATUS_COLLAPSING : STATUS_WALKING, fall ? _fallOverride : _walkOverride);
+		const SpritePose pose(unit, _viewRotation, _walkOverride, _fallOverride);
 		(this->*(routines[_drawingRoutine]))();
 	}
 	else
