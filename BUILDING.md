@@ -50,7 +50,7 @@ Open [Actions → Build](https://github.com/b0realis/OXCE3D/actions/workflows/bu
 
 | Artifact | Package | Tested on |
 | --- | --- | --- |
-| `windows-release` | Windows x64 ZIP with `play.bat` | Windows, with a separate native Visual Studio 2022 build |
+| `windows-release` | Windows x64 portable ZIP and per-user Setup (ZIP only for Juice) | Windows, with a separate native Visual Studio 2022 build |
 | `macos-release` | Universal app ZIP, macOS 11 or later | Apple silicon and Intel under Rosetta |
 | `linux-release` | Portable x86-64 tarball and AppImage | Rocky Linux 9, Ubuntu 22.04, Debian 12, Fedora and Arch |
 | `steamdeck-release` | Zen 2 ZIP with `play-deck.sh` and Steam Input layouts | Arch Linux with a temporary Steam profile |
@@ -59,7 +59,19 @@ The [workflow](.github/workflows/build.yml) uses Release optimization (`-O3`) fo
 
 Each package must report the workflow commit at startup. The Deck check also verifies template installation, custom bindings and profile separation. Physical controls and frame rates still need a real Deck.
 
-Branch pushes, pull requests and **Run workflow** build test artifacts for 30 days. Pushing a `v*` tag also prepares a draft release once all checks pass. Review the five downloads before publishing. Rerunning a tag build adds only missing files to an existing release.
+Branch pushes, pull requests and **Run workflow** build test artifacts for 30 days. Pushing a `v*` tag also prepares a draft release once all checks pass. Review the downloads before publishing. Rerunning a tag build adds only missing files to an existing release.
+
+### Windows Setup
+
+The Windows cross-build produces the portable ZIP first. In the same Linux checkout, install Python 3 and NSIS 3 (the `nsis` package on Ubuntu), then run
+
+```sh
+python3 tools/windows/make_setup.py release/*-windows-x86_64.zip
+```
+
+The installer packages the ZIP executable unchanged, excludes `user/` and adds `installed.flag` so both launchers resolve Windows Documents. The build generates the uninstaller’s file list from this package. The old uninstaller removes obsolete files during an upgrade. Only the installed program and shortcuts belong to Setup. [Profile and import behaviour](OpenXcom3D_manual.md#windows-10-and-11-64-bit).
+
+The Windows CI runner exercises both packages on a clean account. It uses synthetic saves and empty game folders. Never run these CI scripts on a player’s Windows account. Juice branch and experimental tag builds publish only the portable ZIP for Windows to keep development profiles separate.
 
 ### Build the Deck ZIP locally
 

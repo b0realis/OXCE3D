@@ -160,7 +160,7 @@ jobs:
         run: sh tools/ci/linux_release_check.sh dl/*.tar.gz dl/*.AppImage
 
   windows:
-    name: Windows zip (the guide's route on Linux)
+    name: Windows x64 ZIP and Setup
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container: ubuntu:26.04
@@ -168,7 +168,7 @@ jobs:
       - name: Windows cross-build tools
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential git cmake pkg-config curl xz-utils zip ca-certificates python3
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential git cmake pkg-config curl xz-utils zip ca-certificates python3 nsis
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -181,15 +181,20 @@ jobs:
         run: |
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           sh tools/make_release_windows.sh
+      - name: Package per-user Setup from the portable ZIP
+        if: ${{ !contains(github.ref_name, 'juice') && !contains(github.head_ref, 'juice') }}
+        run: python3 tools/windows/make_setup.py release/*-windows-x86_64.zip
       - uses: actions/upload-artifact@v7
         with:
           name: windows-release
-          path: release/*.zip
+          path: |
+            release/*-windows-x86_64.zip
+            release/*-Setup.exe
           if-no-files-found: error
           retention-days: 30
 
   windows-run:
-    name: Windows zip on Windows
+    name: Windows profiles on Windows
     needs: windows
     runs-on: windows-latest
     timeout-minutes: 15
@@ -199,6 +204,10 @@ jobs:
         with:
           name: windows-release
           path: dl
+      - name: Install, import, upgrade and uninstall
+        if: ${{ !contains(github.ref_name, 'juice') && !contains(github.head_ref, 'juice') }}
+        shell: pwsh
+        run: ./tools/ci/windows_setup_check.ps1 -Setup (Get-Item dl/*-Setup.exe).FullName -Zip (Get-Item dl/*-windows-x86_64.zip).FullName
       - name: The game and play.bat
         shell: pwsh
         run: ./tools/ci/windows_zip_check.ps1 -Zip (Get-ChildItem dl/*.zip | Select-Object -First 1).FullName
@@ -275,6 +284,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version=$(sed -n 's/^version: *//p' mod/OpenXcom3D/metadata.yml)
+          case "$TAG" in
+            *[Jj][Uu][Ii][Cc][Ee]*) test -z "$(find dl -name '*-Setup.exe')" ;;
+            *) test -s "dl/OpenXcom3D-$version-Setup.exe" ;;
+          esac
           for suffix in windows-x86_64.zip macos.zip linux-x86_64.tar.gz x86_64.AppImage steamdeck-x86_64.zip; do
             test -s "dl/OpenXcom3D-$version-$suffix" || { echo "Missing $suffix"; exit 1; }
           done
