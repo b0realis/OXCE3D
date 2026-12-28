@@ -14,7 +14,9 @@
 
 [Download the stable game](https://github.com/b0realis/OpenXcom3D/releases/latest) · [1.21 release notes](https://github.com/b0realis/OpenXcom3D/releases/tag/v1.21) · [Play guide](https://b0realis.github.io/OpenXcom3D/play.html) · [Manual](OpenXcom3D_manual.md) · [Report a problem](https://github.com/b0realis/OpenXcom3D/issues)
 
-You need your own copy of UFO: Enemy Unknown or X-COM: Terror from the Deep to play. Always unpack a release into an empty folder.
+You need your own copy of UFO: Enemy Unknown or X-COM: Terror from the Deep to play. Unpack archives into an empty folder.
+
+**Windows.** Run `Setup.exe` when available for a persistent profile in `Documents\OpenXcom3D`. Use Start → OpenXcom3D → Open Mods Folder. Setup can import saves and third-party mods from a previous portable folder. For an independent copy, extract the Windows ZIP and run `play.bat`. Its profile stays in `user` beside the launcher. Juice experimental downloads stay portable. [Installation and migration](OpenXcom3D_manual.md#windows-10-and-11-64-bit)
 
 For a new profile, transfer campaign saves and reinstall matching third-party mods. Let the game create fresh settings. Portable releases from 1.21 load the bundled OpenXcom3D add-on from `data/standard` before any old copy in `user/mods`. See [the upgrade instructions](OpenXcom3D_manual.md#1-installing).
 
