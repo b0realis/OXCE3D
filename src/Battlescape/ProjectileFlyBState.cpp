@@ -689,6 +689,9 @@ bool ProjectileFlyBState::createNewProjectile()
 		_parent->getSave()->appendToHitLog(HITLOG_NEW_SHOT, _action.actor->getFaction());
 	}
 
+	// One recoil per discharge, never for a throw or another guided waypoint.
+	if (_action.type != BA_THROW && (_action.type != BA_LAUNCH || _originVoxel == TileEngine::invalid))
+		_parent->getMap()->noteDischarge(_unit->getId());
 	// (dual wield as a volley: the other gun's round flies beside this one; taking turns, it has a turn of its own)
 	if (!_takingTurns)
 	{
