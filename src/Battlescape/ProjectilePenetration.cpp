@@ -16,6 +16,8 @@
 namespace OpenXcom
 {
 
+// Only successful crossings enter this small list, bounded by MaxContacts.
+// Unit identity survives a step to another tile of the same large body.
 bool ProjectilePenetration::crossed(const BattleUnit *unit) const
 {
 	return std::find(_crossed.begin(), _crossed.end(), unit) != _crossed.end();
@@ -104,6 +106,9 @@ bool ProjectilePenetration::resume(Projectile &p, int &impact)
 	return true;
 }
 
+// Resolve the entry hit once, price the material crossed, then try to extend
+// the path. On failure the caller still owns any terminal explosive payload.
+// The budget belongs to this round even if a different round is on camera.
 bool ProjectilePenetration::resolve(Projectile &p, int &impact, const BattleActionAttack &attack,
 	int launchPower, int &power, bool blast)
 {
@@ -127,7 +132,7 @@ bool ProjectilePenetration::resolve(Projectile &p, int &impact, const BattleActi
 	// Explosive rounds try to punch through with a direct hit. Only the
 	// terminal stop gets the original area effect and any spawn payload.
 	const auto *type = blast ? p._mod->getDamageType(ammo->getPierceAOEDamageType()) : ammo->getDamageType();
-	double cost;
+	double cost; // Body or terrain resistance, rounded up once at the end.
 	if (impact == V_UNIT)
 	{
 		auto *unit = tile->getOverlappingUnit(p._save);

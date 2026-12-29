@@ -33,6 +33,7 @@ class BattleItem;
 class Tile;
 class RuleSkill;
 struct BattleAction;
+struct ShotgunAftermath;
 template<typename Tag, typename DataType> struct AreaSubset;
 
 enum UnitBodyPart : int;
@@ -204,10 +205,9 @@ public:
 	bool hitUnit(BattleActionAttack attack, BattleUnit *target, const Position &relative, int damage, const RuleDamageType *type, bool rangeAtack = true);
 	/// Handles bullet/weapon hits.
 	void hit(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, bool rangeAtack = true, int terrainMeleeTilePart = 0);
-	/// Handles explosions.
-	enum class BlastHits { PerTile, PerUnit };
+	/// A volley resolves one exposure per unit and defers casualties.
 	void explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius,
-	             bool rangeAtack = true, BlastHits hits = BlastHits::PerTile);
+	             bool rangeAtack = true, ShotgunAftermath *volley = nullptr);
 	/// Checks if a destroyed tile starts an explosion.
 	Tile *checkForTerrainExplosions();
 	/// Unit opens door?

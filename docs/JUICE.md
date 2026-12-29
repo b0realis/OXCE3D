@@ -50,6 +50,16 @@ Single rounds and each special pellet have independent budgets and remember alre
 
 `shotgunPelletSprite` overrides the trail for additional pellets. `shotgunPelletHitAnimation` selects an early direct hit in `SMOKE.PCK`. Use `-1` to suppress that flash. Blast frames use the explosion sprites. `shotgunPelletSound` accepts a sound or list of variants. `shotgunPelletVolume` shares a total volume of 50 percent by default across early sounds (0–100), and `shotgunPelletSoundLimit` caps them at four per shell (0–8). The last hit uses the normal ammo sound.
 
+## How one discharge travels
+
+The design follows [pWWWa’s grouped projectile work](https://github.com/pwwwa/oxce-brutal-ai-akimbo-test/blob/6426db4df266c9f80f169156441215dbf3ae2181/src/Battlescape/ProjectileFlyBState.cpp#L1246). In Juice, the last projectile to land can trigger the final sound. Its place in the flight order never gives it another pellet’s explosion, spawn or piercing budget.
+
+1. [ProjectileFlyBState](../src/Battlescape/ProjectileFlyBState.cpp) owns every active path. Both hands use `fire` for their aimed round. The engine rolls both aimed paths before `addShell` rolls the spreads, keeping the original random draw order. Each hand pays for the ammunition it fires. If one clip empties mid-burst, the other gun can finish its remaining shots.
+2. `showPaths` lends the map a focus for each hand and the other visible rounds. All three views read the same positions. The pellet flight setting affects a shotgun in either hand. A skip changes playback without choosing the hit order.
+3. `fly` preserves OXCE’s voxel steps and vapour timing for lone rounds. For simultaneous fire, `advanceVolley` checks the cover for every round at the same distance before applying damage in launch order. This also covers a single pellet configured for direct damage only.
+4. `resolveContact` handles range, payload and continuation. [ProjectilePenetration::resolve](../src/Battlescape/ProjectilePenetration.cpp) charges for crossing an obstacle. A continuing round keeps its original aim and unspent power. Stock impacts run their normal explosion state. A group resolves each impact and queues deaths and spawns together after the last contact. Each death keeps the weapon, ammunition and damage type of the killing hit, including an off-hand blast.
+5. `nextGun` checks burst length and the ammunition cost of the next shot for each hand. `releasePaths` clears the map’s references and hands off any purely visual misses.
+
 ## Run the regression
 
 With a CMake Makefiles build, Python 3 and your own UFO files, run the following from the source root.
@@ -61,8 +71,13 @@ python3 tools/ci/check_juice.py build "/path/to/UFO"
 
 Add `--gpu` on a machine with a supported graphics context to require GPU frames during the shots in both 3D views. The default uses software rendering.
 
-The runner links the engine objects with a small New Battle fixture and uses temporary profiles. It renders three shots in each view with normal playback, two skip points and instant flight. Another run per shot disables impact sounds. It checks shell cost, hits, damage, stun, XP, the final gameplay seed, explosion count, intact cover, mark removal and queue cleanup. See [projectile randomness](PROJECTILE-RANDOMNESS.md) for the timing bug.
+The runner links the built engine to a New Battle fixture and uses a fresh profile for each replay. It checks the following cases in all three views with full playback, two skip points and pellet flight disabled.
 
-For changes to flight order, start with `ProjectileFlyBState::advancePellets`. For armour costs and continuation, see `ProjectilePenetration::resolve`. The cameras borrow the paths for display. Only the flight state owns the active volley.
+- Single rounds, single piercing rounds and a spread with misses.
+- Seven explosive pellets with two, all or zero special pellets. The expected explosion counts are two, seven and zero.
+- Two special pellets piercing an intact wall while the other five stop there.
+- A pistol paired with an explosive shotgun in either hand, followed by uneven bursts fired together and in turns. With one shotgun shell and three pistol rounds available, both modes must fire all four shots. Two lethal cases pair a zero-power pistol with an off-hand shotgun to verify that both direct and explosive kills credit the shotgun.
+
+The suite compares hits, damage, stun, XP, TU and the final gameplay seed. It also checks ammunition, recoil, explosion counts, wall marks, queue cleanup, muted impacts and a stock single round against a one-pellet shell. See [projectile randomness](PROJECTILE-RANDOMNESS.md) for the timing regression.
 
 Thanks to Yankes for the special-pellet design, pWWWa for the piercing work and discussion of unified flight, mumble for the playtesting and wall feedback, and Meridian for maintaining OXCE.

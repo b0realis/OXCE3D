@@ -40,12 +40,25 @@ class InfoboxOKState;
 class SoldierDiary;
 class RuleSkill;
 
-/// Effects that wait for every pellet. A fresh record belongs to each shell in a burst.
+/// Both hands share one record until the volley ends. Delay spawns so a
+/// later pellet cannot hit its own payload. A burst starts fresh each step.
 struct ShotgunAftermath
 {
-	struct Spawn { Position tile; BattleActionAttack attack; };
+	struct Spawn
+	{
+		Position tile;             ///< Landing tile recorded at impact.
+		BattleActionAttack attack; ///< Weapon and ammo that supplied the payload.
+	};
+	// A volley may mix weapons, direct hits and blasts. Record only the
+	// transition to zero health so later pellets cannot steal a kill.
+	struct Kill
+	{
+		const BattleUnit *victim;   ///< One entry per fatal hit, including bystanders.
+		const RuleDamageType *type; ///< Chooses the correct death animation.
+		BattleActionAttack attack;  ///< Credits the firing hand and its ammunition.
+	};
 	std::vector<Spawn> spawns;
-	std::vector<std::pair<const BattleUnit*, const RuleDamageType*>> kills; // May differ between hands.
+	std::vector<Kill> kills;
 };
 
 enum BattleActionMove : char { BAM_NORMAL = 0, BAM_RUN = 1, BAM_STRAFE = 2, BAM_SNEAK = 3, BAM_MISSILE = 4 };

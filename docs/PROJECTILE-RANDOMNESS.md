@@ -8,7 +8,7 @@ Each replay ran in its own process. Running several together changed frame timin
 
 ## From the last impact to the next roll
 
-1. Once the last in-map impact resolves, `ProjectileFlyBState::finishPellets` hands any rounds still heading off the map to `Map::addStrays`. The tactical action can finish while the misses remain visible.
+1. Once the last in-map impact resolves, `ProjectileFlyBState::releasePaths` hands any rounds still heading off the map to `Map::addStrays`. The tactical action can finish while the misses remain visible.
 2. Classic ISO and the 3D views call `Map::moveStrays` as they draw. A step is due every 16 ms. A fast frame can advance zero steps and a slow one can advance several.
 3. For each eligible voxel, `Projectile::addVaporCloud` obtains a random subsequence. Obtaining the subsequence advances its parent once, even when the probability check later rejects a particle.
 4. Previously the parent was the gameplay generator. A shot could therefore deal identical damage yet leave a different random roll for the next action. The test stopped at the end of one shot. It did not establish that a specific later shot had missed or that a save was corrupt.
@@ -30,7 +30,7 @@ Ordinary single shots retain OXCE’s active vapor sequence. On this branch, vol
 
 The old skip path advanced the tracked projectile separately from its siblings. Playback could change the order of damage rolls during the shot itself. In a comparison of six mod loadouts at two distances on the pre-integration engine, seven of the twelve cases changed target health when skipped.
 
-`ProjectileFlyBState::advancePellets` now visits the same contact distances during playback and fast-forward. Each distance group checks the terrain before dealing damage. Equal distances use launch order. Camera selection only chooses what to follow. Sound variants use the cosmetic generator, and the 3D impact hook no longer rolls a second sound behind the scenes.
+`ProjectileFlyBState::advanceVolley` now visits the same contact distances during playback and fast-forward. Each distance group checks the terrain before dealing damage. Equal distances use launch order. Camera selection only chooses what to follow. Sound variants use the cosmetic generator, and the 3D impact hook no longer rolls a second sound behind the scenes.
 
 Run [the active volley regression](JUICE.md#run-the-regression) to compare damage, stun, hits, time units, experience and the final gameplay seed. Compare like-for-like shots on the same build. Replays recorded on the old build can legitimately change when they relied on its frame-dependent order.
 

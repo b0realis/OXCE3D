@@ -2583,16 +2583,9 @@ void FirstPersonView::drawBeams()
 	}
 }
 
-/**
- * A shotgun's pellets in flight (setting "Shotgun pellets in flight"; a player's report: why not
- * a shotgun's pellets, as two guns' rounds fly side by side?), flying beside the round (see
- * ProjectileFlyBState::createPellets): each drawn as the round is (a player's report: the round
- * had real sprites, the pellets "weird wireframe squiggles", so the lead pellet stood out), its
- * look from its own ammo and weapon, leaving the muzzle as the round does (see shotHead), the
- * other gun's from that gun's, and going where the game's spread sends it. And the misses of a
- * shot that ended, flying on to the map's edge only to be seen (setting "Each pellet on its own",
- * see Map::addStrays), at the game's position (their shot's muzzle long left behind).
- */
+// Draw the paths borrowed from ProjectileFlyBState::showPaths. Each uses
+// its own weapon, muzzle and ammo art, even when cameras switch focus.
+// The map also owns any visible misses left after the action has ended.
 void FirstPersonView::drawPellets()
 {
 	if (!_map)

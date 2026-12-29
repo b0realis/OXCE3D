@@ -3497,19 +3497,18 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
 }
 
 /**
- * Handles explosions.
- *
- * HE, smoke and fire explodes in a circular pattern on 1 level only. HE however damages floor tiles of the above level. Not the units on it.
- * HE destroys an object if its armor is lower than the explosive power, then it's HE blockage is applied for further propagation.
- * See http://www.ufopaedia.org/index.php?title=Explosions for more info.
- * @param center Center of the explosion in voxelspace.
- * @param power Power of the explosion.
- * @param type The damage type of the explosion.
- * @param maxRadius The maximum radius of the explosion.
- * @param unit The unit that caused the explosion.
- * @param clipOrWeapon The clip or weapon that caused the explosion.
+ * Propagate a blast from a voxel, reducing its power as it crosses terrain.
+ * @param attack Actor, weapon and ammunition responsible for this blast.
+ * @param center Detonation point in voxel coordinates.
+ * @param power Initial strength before distance and blockage losses.
+ * @param type Damage rules for units, items and terrain.
+ * @param maxRadius Maximum propagation distance in tiles.
+ * @param rangeAtack Forward the ranged attack flag to unit damage scripts.
+ * @param volley For a pellet blast, select each body's strongest exposure
+ *        and record fatal hits for the shared casualty pass. A null record
+ *        keeps the usual per-tile processing for other explosions.
  */
-void TileEngine::explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius, bool rangeAtack, BlastHits hits)
+void TileEngine::explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius, bool rangeAtack, ShotgunAftermath *volley)
 {
 	const Position centerTile = center.toTile();
 	int hitSide = 0;
@@ -3536,7 +3535,9 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 					|| pos.z > centerTile.z;
 				relative = groundZero ? Position(0, 0, -1) : centerTile + Position(0, 0, 5) - pos;
 			}
-			hitUnit(attack, unit, relative, damage, type, rangeAtack);
+			const bool hit = hitUnit(attack, unit, relative, damage, type, rangeAtack);
+			if (volley && hit && unit->getHealth() <= 0)
+				volley->kills.push_back({unit, type, attack});
 
 			// Carried items share the unit's exposure. Floor items stay per tile.
 			const int overkill = unit->getOverKillDamage();
@@ -3620,7 +3621,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 					cell.peak = std::max(cell.peak, power_);
 					if (result.second)
 					{
-						if (hits == BlastHits::PerUnit)
+						if (volley)
 							order.push_back({dest, dest->getOverlappingUnit(_save), &cell});
 						else
 							applyBlast(dest, dest->getOverlappingUnit(_save), power_);
@@ -3684,7 +3685,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 	// One exposure per unit per explosive pellet, including units that
 	// protrude through a floor. Compare power after blockage, before rolling
 	// damage. Equal exposures keep the first tile reached by the blast.
-	if (hits == BlastHits::PerUnit)
+	if (volley)
 	{
 		std::map<BattleUnit*, const Exposure*> strongest;
 		for (const auto &hit : order)

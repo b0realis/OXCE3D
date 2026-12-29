@@ -48,6 +48,8 @@ The developer notes explain [how the AI checks cover and ambush positions](docs/
 
 The base is [OpenXcom Extended 8.7.2 at b98e252da](https://github.com/MeridianOXC/OpenXcom/commit/b98e252dac417ffed339aa76c0c2211a26bfe962). The first integration commit preserves the engine changes and mod from [OpenXcom3D at 51d67dc](https://github.com/b0realis/OpenXcom3D/commit/51d67dc9a45cc74d809fd8fdc4056b865c3af8f3). The [original project](https://github.com/b0realis/OpenXcom3D) hosts the development history, player reports, stable downloads, screenshots and guide.
 
+Special thanks to **pWWWa** for [showing how to process both guns and all their pellets together](https://github.com/pwwwa/oxce-brutal-ai-akimbo-test/blob/6426db4df266c9f80f169156441215dbf3ae2181/src/Battlescape/ProjectileFlyBState.cpp#L1246) and for his [piercing work](https://github.com/pwwwa/oxce-brutal-ai-akimbo-test/blob/6426db4df266c9f80f169156441215dbf3ae2181/src/Battlescape/Projectile.cpp#L1396). His design inspired the shared flight loop in [Juice](docs/JUICE.md). Each round keeps its own weapon, payload and piercing budget, even when the camera switches to a different pellet.
+
 Thanks to the OpenXcom and OpenXcom Extended developers, the mod authors and everyone who has contributed reports and ideas. See the [upstream README](docs/README-OXCE.md) and [GPL licence](LICENSE.txt).
 
 **OpenXcom3D team · b0realis, mumble, tapahob**<br>

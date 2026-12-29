@@ -802,6 +802,22 @@ void BattlescapeGame::checkForCasualties(const RuleDamageType *damageType, Battl
 			}
 		}
 
+		// The volley ends under the selected gun's action. The other hand
+		// can own the fatal hit, including a blast on a bystander.
+		const auto *fatalType = damageType;
+		if (shell && killStat.status == STATUS_DEAD)
+		{
+			for (const auto &kill : shell->kills)
+			{
+				if (kill.victim != victim)
+					continue;
+				killStat.weapon = kill.attack.weapon_item->getRules()->getName();
+				killStat.weaponAmmo = kill.attack.damage_item->getRules()->getName();
+				fatalType = kill.type;
+				break;
+			}
+		}
+
 		// Assume that, in absence of a murderer and an explosion, the laster unit to hit the victim is the murderer.
 		// Possible causes of death: bleed out, fire.
 		// Possible causes of unconsciousness: wounds, smoke.
@@ -931,16 +947,8 @@ void BattlescapeGame::checkForCasualties(const RuleDamageType *damageType, Battl
 						}
 					}
 				}
-				if (damageType)
+				if (fatalType)
 				{
-					// An AP pellet can kill a survivor of the same shell's HE blast.
-					// Play the death for the killing hit, once, at shell completion.
-					const auto *fatalType = damageType;
-					if (shell)
-					{
-						for (const auto &kill : shell->kills)
-							if (kill.first == victim) fatalType = kill.second;
-					}
 					// #358. Direct reactions interrupt the active unit on foot as well as in flight.
 					// Skip only the pre-collapse turn. UnitDieBState still owns the fall and sound.
 					const bool reactionAction = attack.type == BA_SNAPSHOT || attack.type == BA_AIMEDSHOT
