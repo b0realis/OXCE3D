@@ -175,6 +175,9 @@ int main(int argc, char **argv) try
 	RNG::setSeed(10001);
 	queue->statePushFront(new ProjectileFlyBState(queue, action));
 	require(map->getProjectile() && !map->getPellets().empty(), "Empty volley");
+	const Uint32 now = SDL_GetTicks();
+	require(map->dischargeAge(actor->getId(), now) != ~Uint32(0), "No recoil cue for the shooter");
+	require(map->dischargeAge(target->getId(), now) == ~Uint32(0), "Recoil cue leaked to the target");
 	int ticks = 0, blasts = 0;
 	bool gpuFrame = false;
 	while (!queue->getStates().empty())

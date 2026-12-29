@@ -788,6 +788,9 @@ bool ProjectileFlyBState::createNewProjectile()
 		_parent->getSave()->appendToHitLog(HITLOG_NEW_SHOT, _action.actor->getFaction());
 	}
 
+	// One recoil per discharge, never for a throw or another guided waypoint.
+	if (_action.type != BA_THROW && (_action.type != BA_LAUNCH || _originVoxel == TileEngine::invalid))
+		_parent->getMap()->noteDischarge(_unit->getId());
 	// A guided shell stays a single carrier until it reaches its last leg.
 	const bool waypoint = _action.type == BA_LAUNCH && _action.waypoints.size() > 1
 		&& (piercingShell || _projectileImpact == V_EMPTY);

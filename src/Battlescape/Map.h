@@ -156,6 +156,9 @@ private:
 	Uint64 _landedShotsTotal = 0;         // how many have landed in all
 	// Visual-only misses advance on the render clock. Copying the seed consumes no roll.
 	RNG::RandomState _strayVapor{RNG::getSeed()};
+	// The last discharge is shared by the main view and all helmet cameras.
+	int _firingUnit = -1;
+	Uint32 _firedAt = 0;
 	Uint32 _straysMoved = 0;          // when they last moved
 	bool _followProjectile;
 	ProjectileCamera _projectileCamera;
@@ -244,6 +247,9 @@ public:
 	const std::vector<Projectile*> &getStrays() const { return _strays; }
 	/// Notes a round (the projectile, or the other gun's, partner) landing, for the first-person views.
 	void noteShotLanded(const Projectile *projectile, bool partner);
+	/// One visual cue per discharge, irrespective of how many pellets fly.
+	void noteDischarge(int id) { _firingUnit = id; _firedAt = SDL_GetTicks(); }
+	Uint32 dischargeAge(int id, Uint32 now) const { return id == _firingUnit ? now - _firedAt : ~Uint32(0); }
 	/// The rounds that landed lately (the last LandedShotsKept, oldest first), and how many have landed in all.
 	const std::vector<LandedShot> &getLandedShots() const { return _landedShots; }
 	Uint64 getLandedShotsTotal() const { return _landedShotsTotal; }
