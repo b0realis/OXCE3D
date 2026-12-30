@@ -38,6 +38,13 @@ enum ItemDamageRandomType
 	DRT_EXPLOSION = 9,
 };
 
+/// Transient data for one body's exposure, never inherited by items or secondary blasts.
+struct BlastHit
+{
+	double healthMultiplier = 1.0; ///< Applied once, after armour and before damage scripts.
+	bool directional = false;     ///< A projectile struck this body. Keep blast wound rules.
+};
+
 /**
  * Represents a specific damage type.
  * @sa Item

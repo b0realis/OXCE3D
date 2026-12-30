@@ -17,7 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "OptionsAdvancedState.h"
-#include <sstream>
+#include <iterator>
 #include "../Engine/Game.h"
 #include "../Mod/Mod.h"
 #include "../Mod/RuleInterface.h"
@@ -55,6 +55,21 @@ static std::string searchWord(const State *state, const char *id, const char *en
 {
 	const std::string word = state->tr(id);
 	return word == id ? std::string(english) : word;
+}
+
+static constexpr const char *blastHitModes[] = {"STR_BLAST_AUTO", "STR_BLAST_UNIT", "STR_BLAST_TILE"};
+
+// Use the same translated value when opening the list and when cycling a choice.
+static std::string integerOptionText(const State &state, const int *value)
+{
+	if (value == &Options::battleProjectileCamera)
+		return state.tr(projectileCameraLabel(*value));
+	if (value == &Options::oxceBlastHitMode)
+	{
+		const int mode = *value >= 0 && *value < (int)std::size(blastHitModes) ? *value : 0;
+		return state.tr(blastHitModes[mode]);
+	}
+	return std::to_string(*value);
 }
 
 /**
@@ -122,7 +137,7 @@ OptionsAdvancedState::OptionsAdvancedState(OptionsOrigin origin) : OptionsBaseSt
 	_btnOTHER->onMousePress((ActionHandler)&OptionsAdvancedState::btnGroupPress, SDL_BUTTON_LEFT);
 	_btnOTHER->setVisible(false); // enable in your fork
 
-	// how much room do we need for YES/NO
+	// Fit the widest translated choice in the value column.
 	Text text = Text(100, 9, 0, 0);
 	text.initText(_game->getMod()->getFont("FONT_BIG"), _game->getMod()->getFont("FONT_SMALL"), _game->getLanguage());
 	text.setText(tr("STR_YES"));
@@ -139,6 +154,11 @@ OptionsAdvancedState::OptionsAdvancedState(OptionsOrigin origin) : OptionsBaseSt
 			text.setText(tr(projectileCameraLabel(mode)));
 			rightcol = std::max(rightcol, text.getTextWidth() + 2);
 		}
+	}
+	for (const auto *key : blastHitModes)
+	{
+		text.setText(tr(key));
+		rightcol = std::max(rightcol, text.getTextWidth() + 2);
 	}
 	int leftcol = _lstOptions->getWidth() - rightcol;
 
@@ -314,9 +334,7 @@ void OptionsAdvancedState::addSettings(const std::vector<OptionInfo> &settings)
 		}
 		else if (optionInfo.type() == OPTION_INT)
 		{
-			int n = *optionInfo.asInt();
-			if (optionInfo.asInt() == &Options::battleProjectileCamera) value = tr(projectileCameraLabel(n));
-			else value = std::to_string(n);
+			value = integerOptionText(*this, optionInfo.asInt());
 		}
 		_lstOptions->addRow(2, name.c_str(), value.c_str());
 		// grey out fixed options
@@ -465,7 +483,8 @@ void OptionsAdvancedState::lstOptionsClick(Action *action)
 			min = 1;
 			max = 10;
 		}
-		else if (i == &Options::oxceInterceptGuiMaintenanceTime || i == &Options::oxceShowETAMode || i == &Options::oxceShowAccuracyOnCrosshair || i == &Options::oxceCrashedOrLanded)
+		else if (i == &Options::oxceInterceptGuiMaintenanceTime || i == &Options::oxceShowETAMode || i == &Options::oxceShowAccuracyOnCrosshair
+			|| i == &Options::oxceCrashedOrLanded || i == &Options::oxceBlastHitMode)
 		{
 			min = 0;
 			max = 2;
@@ -508,8 +527,7 @@ void OptionsAdvancedState::lstOptionsClick(Action *action)
 			*i = min;
 		}
 
-		if (i == &Options::battleProjectileCamera) settingText = tr(projectileCameraLabel(*i));
-		else settingText = std::to_string(*i);
+		settingText = integerOptionText(*this, i);
 	}
 	_lstOptions->setCellText(sel, 1, settingText);
 }

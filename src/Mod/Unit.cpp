@@ -18,6 +18,7 @@
  */
 #include "Unit.h"
 #include <algorithm>
+#include <cmath>
 #include "../Engine/Exception.h"
 #include "../Engine/ScriptBind.h"
 #include "LoadYaml.h"
@@ -81,6 +82,11 @@ void Unit::load(const YAML::YamlNodeReader& node, Mod *mod)
 	reader.tryRead("rank", _rank);
 	_stats.merge(reader["stats"].readVal(_stats));
 	mod->loadName(_type, _armorName, reader["armor"]);
+	if (reader.tryRead("blastDamageModifier", _blastDamageModifier)
+		&& (!std::isfinite(_blastDamageModifier) || _blastDamageModifier < 0))
+	{
+		throw Exception("Invalid blastDamageModifier for " + _type + " (expected a finite, non-negative number)");
+	}
 	reader.tryRead("standHeight", _standHeight);
 	reader.tryRead("kneelHeight", _kneelHeight);
 	reader.tryRead("floatHeight", _floatHeight);

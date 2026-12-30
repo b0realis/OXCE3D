@@ -1138,6 +1138,17 @@ bool ProjectileFlyBState::resolveContact(Round &round, bool last)
 	// OXCE detonates just in front of solid terrain and directly on units.
 	const int offset = blast && round.impact != V_UNIT ? Projectile::ItemDropVoxelOffset : 0;
 	const auto pos = round.path->getLastPositions(offset);
+	// Sample the last leg before piercing can extend it. A sprite can hang
+	// over a tile edge. Its final contact is moved onto the unit for damage,
+	// so use the preceding flight sample to measure the incoming direction.
+	Position approach;
+	if (blast && round.impact == V_UNIT && Options::oxceDirectionalExplosiveHits)
+	{
+		const auto from = round.path->getPosition(-Position::TileXY / 2);
+		const auto tip = FirstPerson::spriteHitboxes(_parent->getSave()->getBattleState())
+			? round.path->getPosition(-1) : pos.last;
+		approach = from - (tip == from ? pos.last : tip);
+	}
 	// The stock explosion state counts hits after its damage. Inline hits
 	// must record the victim first, before piercing can change the path.
 	if (piercing && !_simultaneous && !exit && !round.path->piercing->started())
@@ -1175,6 +1186,7 @@ bool ProjectileFlyBState::resolveContact(Round &round, bool last)
 			return false;
 		}
 		auto *end = new ExplosionBState(_parent, pos, attack, nullptr, lower, static_cast<int>(range));
+		end->setDirectImpact(approach);
 		if (piercing)
 			end->finishPiercing(exit || power <= 0, power, radius);
 		_parent->statePushFront(end);
@@ -1186,7 +1198,7 @@ bool ProjectileFlyBState::resolveContact(Round &round, bool last)
 	}
 
 	if (blast && power > 0)
-		_parent->getTileEngine()->explode(attack, pos.last, power, damage, radius, true, &_aftermath);
+		_parent->getTileEngine()->explode(attack, pos.last, power, damage, radius, true, &_aftermath, approach);
 
 	if ((blast || piercing) && power <= 0)
 		return false;

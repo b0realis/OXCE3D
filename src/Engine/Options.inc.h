@@ -103,6 +103,8 @@ OPT bool oxcePlayBriefingMusicDuringEquipment;
 OPT int oxceNightVisionColor;
 OPT int oxceAutoNightVisionThreshold;
 OPT int oxceShowAccuracyOnCrosshair;
+OPT int oxceBlastHitMode; ///< 0 automatic, 1 once per unit, 2 once per tile.
+OPT bool oxceDirectionalExplosiveHits;
 OPT int oxceReactionFireThreshold;
 OPT bool oxceAutoSell;
 OPT bool oxceAutomaticPromotions;

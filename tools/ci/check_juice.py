@@ -18,12 +18,23 @@ PISTOL = "  - type: STR_PISTOL\n    accuracySnap: 500\n"
 PAIR = MIXED_BLAST + PRECISE + PISTOL
 HARMLESS = "  - type: STR_PISTOL_CLIP\n    power: 0\n"
 BURST = MIXED + PRECISE + "    accuracyAuto: 500\n  - type: STR_PISTOL\n    accuracyAuto: 500\n    tuAuto: 25\n"
+# Same shell and target. Only the choice of plate changes.
+HULL = SHELL + BLAST + PRECISE + """aimAndArmorMultipliers: [1, 1, 1, 1, 1]
+armors:
+  - type: SECTOID_ARMOR0
+    frontArmor: 200
+    underArmor: 0
+fixedUserOptions:
+  oxceBlastHitMode: 1
+"""
 CASES = {
     "single": PRECISE,
     "single-pierce": PIERCE + PRECISE,
     "spread": MIXED + "    shotgunSpread: 30\n",
     "blast": MIXED_BLAST + PRECISE,
     "blast-all": SHELL + BLAST + PRECISE,
+    "blast-front": HULL + "  oxceDirectionalExplosiveHits: true\n",
+    "blast-under": HULL + "  oxceDirectionalExplosiveHits: false\n",
     "pierce": MIXED + PIERCE + "    shotgunNormalPower: 1\n" + PRECISE,
     "blast-none": SHELL + "    shotgunSpecialPellets: 0\n" + BLAST + PRECISE,
     "akimbo": PAIR,

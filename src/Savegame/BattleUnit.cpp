@@ -1682,7 +1682,7 @@ static inline void setValueMax(int& value, int diff, int min, int max)
  * @param type The type of damage being inflicted.
  * @return damage done after adjustment
  */
-int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type, SavedBattleGame *save, BattleActionAttack attack, UnitSide sideOverride, UnitBodyPart bodypartOverride)
+int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type, SavedBattleGame *save, BattleActionAttack attack, UnitSide sideOverride, UnitBodyPart bodypartOverride, BlastHit blast)
 {
 	if (save->isPreview())
 	{
@@ -1750,7 +1750,13 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 			case 6:	side = SIDE_LEFT; 										break;
 			case 7:	side = RNG::generate(0,2) < 2 ? SIDE_FRONT:SIDE_LEFT; 	break;
 			}
-			if (relative.z >= getHeight())
+			// A direct blast changes the plate that absorbs the hit, not the wound.
+			// The relative vector describes the incoming path, not a limb's height.
+			if (blast.directional)
+			{
+				bodypart = BODYPART_TORSO;
+			}
+			else if (relative.z >= getHeight())
 			{
 				bodypart = BODYPART_HEAD;
 			}
@@ -1879,7 +1885,15 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 			std::get<toTime>(args.data) += type->getTimeFinalDamage(damage);
 
 			// health change
-			std::get<toHealth>(args.data) += type->getHealthFinalDamage(damage);
+			// Mumble's large-unit rule scales HP loss only. Let scripts see and
+			// override the result, including zero. Never multiply a healing roll.
+			int healthLoss = type->getHealthFinalDamage(damage);
+			if (healthLoss > 0 && blast.healthMultiplier != 1.0)
+			{
+				constexpr int maxLoss = UnitStats::BaseStatLimit * (1 + UnitStats::OverkillMultipler);
+				healthLoss = static_cast<int>(std::round(std::min<double>(maxLoss, healthLoss * blast.healthMultiplier)));
+			}
+			std::get<toHealth>(args.data) += healthLoss;
 
 			// mana change
 			std::get<toMana>(args.data) += type->getManaFinalDamage(damage);
@@ -2003,7 +2017,8 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 			}
 		}
 
-		// AI direct hit tracking
+		// AI direct hit tracking. A facing vector replaces the usual zero
+		// offset at the point of impact, but the shooter is still spotted.
 		std::get<arg_attackerTurnsSinceSpotted>(args.data) = 255;
 		std::get<arg_attackerTurnsLeftSpottedForSnipers>(args.data) = 0;
 		if (attack.attacker)
@@ -2014,7 +2029,7 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 			if (getFaction() != attack.attacker->getFaction() &&
 				(attack.type == BA_AIMEDSHOT || attack.type == BA_SNAPSHOT || attack.type == BA_AUTOSHOT) &&
 				attack.damage_item != nullptr &&
-				(relative == Position(0,0,0) || (attack.damage_item->getRules()->getExplosionRadius(attack) == 0)))
+				(blast.directional || relative == Position(0,0,0) || (attack.damage_item->getRules()->getExplosionRadius(attack) == 0)))
 			{
 				AIModule *ai = getAIModule();
 				if (ai != 0)

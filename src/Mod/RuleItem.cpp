@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <algorithm>
+#include <cmath>
 #include "LoadYaml.h"
 #include "Mod.h"
 #include "Armor.h"
@@ -739,6 +740,11 @@ void RuleItem::load(const YAML::YamlNodeReader& node, Mod *mod, const ModScript&
 
 	reader.tryRead("powerRangeReduction", _powerRangeReduction);
 	reader.tryRead("powerRangeThreshold", _powerRangeThreshold);
+	if (reader.tryRead("blastVsLargeModifier", _blastVsLargeModifier)
+		&& (!std::isfinite(_blastVsLargeModifier) || _blastVsLargeModifier < 0))
+	{
+		throw Exception("Invalid blastVsLargeModifier for " + _type + " (expected a finite, non-negative number)");
+	}
 
 	reader.tryRead("psiRequired", _psiReqiured);
 	reader.tryRead("manaRequired", _manaRequired);

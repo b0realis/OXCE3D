@@ -202,12 +202,12 @@ public:
 	/// Handles experience training.
 	bool awardExperience(BattleActionAttack attack, BattleUnit *target, bool rangeAtack);
 	/// Handles unit hit.
-	bool hitUnit(BattleActionAttack attack, BattleUnit *target, const Position &relative, int damage, const RuleDamageType *type, bool rangeAtack = true);
+	bool hitUnit(BattleActionAttack attack, BattleUnit *target, const Position &relative, int damage, const RuleDamageType *type, bool rangeAtack = true, BlastHit blast = {});
 	/// Handles bullet/weapon hits.
 	void hit(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, bool rangeAtack = true, int terrainMeleeTilePart = 0);
-	/// A volley resolves one exposure per unit and defers casualties.
+	/// Volley casualties are deferred independently of the chosen blast hit mode.
 	void explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius,
-	             bool rangeAtack = true, ShotgunAftermath *volley = nullptr);
+	             bool rangeAtack = true, ShotgunAftermath *volley = nullptr, Position approach = {});
 	/// Checks if a destroyed tile starts an explosion.
 	Tile *checkForTerrainExplosions();
 	/// Unit opens door?

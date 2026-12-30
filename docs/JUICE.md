@@ -1,8 +1,48 @@
-# Shotguns and piercing in OXCE3D
+# Shotguns, piercing and blast damage in OXCE3D
 
-The `Oxce3D-Juice` branch includes both [OXCEjuice patches](https://github.com/b0realis/OXCEjuice/tree/e04a48e) in the engine source. Build this branch normally. Classic ISO, 3DIso, first person and the helmet camera share the same shot. No additional patch step or test mod is required.
+The `Oxce3D-Juice` branch includes the [OXCEjuice Experimental 9 rules](https://github.com/b0realis/OXCEjuice/tree/v8.7.2-juice-test.9) in the engine source. Build this branch normally. Classic ISO, 3DIso, first person and the helmet camera share the same shot. No additional patch step or test mod is required.
 
 **Compatibility.** Piercing and follow-through are opt-in. Existing shotguns use independent paths, including when the aimed pellet misses the map. Review explosive or spawning shells before using an existing campaign. By default **every pellet** can deliver the payload, so a mod balanced around one explosion may need `shotgunSpecialPellets: 1`.
+
+## Explosions and armour
+
+Mumble asked why a rocket to the front of a tank could reach the thin armour underneath, and why a large creature could take four hits from one explosion. **Juice Experimental 2** gives you two independent choices. Open **Options → Advanced → OXCE** and scroll down to **Battlescape**.
+
+| Blast hits | What happens |
+| --- | --- |
+| Auto (default) | Keep the previous rules. Grouped explosive pellets hit once per unit for each explosion. Ordinary blasts resolve once per occupied tile. |
+| Unit | Each explosion hits a standing body once at its strongest exposure after cover and distance. This includes units on stairs. |
+| Tile | Resolve the blast separately on every occupied tile, including pellet blasts. |
+
+**Directional explosive hits** defaults to **No**. Set it to **Yes** to use the incoming direction at a direct projectile impact. The engine selects the front, rear, left or right plate using OXCE’s usual diagonal rules. Try **Unit** with **Yes** to keep a second tile of the same tank from taking splash through its underside. Shoot the tank from opposite ends, then hit the ground beside it.
+
+Only a projectile that actually stops on a unit changes the armour choice. Nearby units, wall impacts, purely vertical shots, ground grenades and exploding scenery retain the usual blast rules. An explosive penetrator keeps its entry damage and detonates at its final stop. Each explosive pellet and each secondary blast is a separate explosion.
+
+### Mod example
+
+The two options can be suggested with `recommendedUserOptions` or enforced with `fixedUserOptions`. This UFO example makes the cannon tank resistant and the Reaper vulnerable.
+
+```yaml
+recommendedUserOptions:
+  oxceBlastHitMode: 1                   # 0 Auto, 1 Unit, 2 Tile
+  oxceDirectionalExplosiveHits: true
+
+units:
+  - type: STR_TANK_CANNON
+    blastDamageModifier: 0.5
+  - type: STR_REAPER_TERRORIST
+    blastDamageModifier: 2.0
+
+items:
+  - type: STR_GRENADE
+    blastVsLargeModifier: 2.0
+```
+
+With a 50-point roll and 30 points absorbed by armour, 20 HP gets through before multipliers. Against the Reaper, this grenade deals **20 × 2 × 2 = 80 HP** with normal resistance and HP conversion. A fully stopped hit stays at zero.
+
+Both factors default to 1 and accept finite, non-negative values. They apply only to positive HP loss on bodies larger than one tile under per-unit resolution. Ammo overrides its launcher, including an explicit 1. The game rounds the combined result once, then damage scripts have the final say. Stun, armour wear, wounds, terrain and items receive no multiplier. Neither option adds fields to battle saves.
+
+See [Mumble’s large-unit proposal](https://github.com/b0realis/OXCEjuice/issues/3), [the armour report](https://github.com/b0realis/OXCEjuice/issues/4) and the [standalone OXCE patch and regression cases](https://github.com/b0realis/OXCEjuice/blob/v8.7.2-juice-test.9/EXPLOSIONS.md).
 
 ## Try a mixed shell
 
@@ -29,7 +69,7 @@ Line up a target behind the wall. Use forced fire (Ctrl with the default binding
 ## What happens at contact
 
 - `shotgunPellets` counts the aimed projectile. Omit `shotgunSpecialPellets` for all special, use `0` for all direct, `1` for only the aimed pellet, or `N` for the first N. Roles are fixed at discharge. A miss takes its payload off the map with it.
-- Special pellets can explode, spawn items or units, and use piercing. Each blast applies its strongest exposure once per unit, including a large unit spanning stairs. Separate blasts can each hurt it. Spawns wait for the other pellets so siblings cannot shoot the new units.
+- Special pellets can explode, spawn items or units, and use piercing. In Auto and Unit modes each pellet blast applies its strongest exposure once per unit, including a large unit spanning stairs. Separate blasts can each hurt it. Spawns wait for the other pellets so siblings cannot shoot the new units.
 - Ordinary pellets stop at their first collision. `shotgunNormalDamageType` and `shotgunNormalPower` override their damage type and base power independently. Omit both to inherit the ammo rule, including its damage adjustments. A value of `-1` clears an inherited override.
 - By default a pellet stops at the wall it saw at launch even if a sibling opens a gap. `shotgunFollowThrough: true` lets later special pellets on straight paths use a real breach. Simultaneous hits encounter the same cover. New obstructions can stop a shot in flight. Subsequent shells see the updated terrain.
 - One discharge pays the weapon's normal TU and ammunition costs. Each gun uses its own ammo. OXCE3D caps experience at one point per trained stat for the volley, including both hands firing together.
@@ -75,9 +115,10 @@ The runner links the built engine to a New Battle fixture and uses a fresh profi
 
 - Single rounds, single piercing rounds and a spread with misses.
 - Seven explosive pellets with two, all or zero special pellets. The expected explosion counts are two, seven and zero.
+- A frontal explosive volley against a heavily armoured front and an unprotected underside with directional hits on and off.
 - Two special pellets piercing an intact wall while the other five stop there.
 - A pistol paired with an explosive shotgun in either hand, followed by uneven bursts fired together and in turns. With one shotgun shell and three pistol rounds available, both modes must fire all four shots. Two lethal cases pair a zero-power pistol with an off-hand shotgun to verify that both direct and explosive kills credit the shotgun.
 
 The suite compares hits, damage, stun, XP, TU and the final gameplay seed. It also checks ammunition, recoil, explosion counts, wall marks, queue cleanup, muted impacts and a stock single round against a one-pellet shell. See [projectile randomness](PROJECTILE-RANDOMNESS.md) for the timing regression.
 
-Thanks to Yankes for the special-pellet design, pWWWa for the piercing work and discussion of unified flight, mumble for the playtesting and wall feedback, and Meridian for maintaining OXCE.
+Thanks to Yankes for the special-pellet design, pWWWa for the piercing work and discussion of unified flight, Mumble for playtesting, wall feedback and both blast proposals, and Meridian for maintaining OXCE.

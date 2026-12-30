@@ -43,6 +43,7 @@ private:
 	int _terrainMeleeTilePart;
 	BattleActionAttack _attack;
 	Position _center, _before;
+	Position _approach{}; ///< Empty for splash, grenades and terrain chain reactions.
 	const RuleDamageType *_damageType;
 	Tile *_tile;
 	BattleUnit *_targetPsiOrHit;
@@ -60,6 +61,8 @@ private:
 	/// Set new value to reference if new value is not equal -1.
 	void optValue(int &oldValue, int newValue) const;
 public:
+	/// A terrain impact can detonate over an occupied tile. Only V_UNIT counts.
+	void setDirectImpact(Position approach) { _approach = approach; }
 	/// Creates a new ExplosionBState class.
 	ExplosionBState(BattlescapeGame *parent, LastPositions center, BattleActionAttack attack, Tile *tile = 0, bool lowerWeapon = false, int range = 0, int explosionCounter = 0, int terrainMeleeTilePart = 0);
 	/// Finish casualties and spawning once for a shell whose impacts have already resolved.

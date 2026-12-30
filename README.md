@@ -12,6 +12,8 @@
 
 **This is the development repository for OpenXcom3D 1.21.** It contains the complete OpenXcom Extended engine, 3D renderer, controls and mod in one checkout. You can play the original isometric battlescape, switch to a rotating 3D map or look through a soldier’s eyes in the same battle.
 
+**[Juice Experimental 2](https://github.com/b0realis/OXCE3D/releases/tag/v1.21-juice-experimental.2)** brings [Mumble’s two blast options](docs/JUICE.md#explosions-and-armour) to all three views. For one hit per body and direct rockets that respect frontal armour, select **Unit** and **Yes** under **Options → Advanced → OXCE → Battlescape**. The defaults keep the previous behaviour.
+
 [Download the stable game](https://github.com/b0realis/OpenXcom3D/releases/latest) · [1.21 release notes](https://github.com/b0realis/OpenXcom3D/releases/tag/v1.21) · [Play guide](https://b0realis.github.io/OpenXcom3D/play.html) · [Manual](OpenXcom3D_manual.md) · [Report a problem](https://github.com/b0realis/OpenXcom3D/issues)
 
 You need your own copy of UFO: Enemy Unknown or X-COM: Terror from the Deep to play. Unpack archives into an empty folder.
@@ -38,7 +40,7 @@ Please send pull requests to **b0realis/OXCE3D**. Choose the base branch for the
 - `main` carries regular engine, rendering and gameplay changes.
 - `Oxce3D-boxce` is the starting point for community work on Brutal AI.
 - `Oxce3D-RTC` is the starting point for real-time combat experiments.
-- `Oxce3D-Juice` integrates [shotguns and piercing](docs/JUICE.md) in classic ISO, 3DIso and first person. The [standalone OXCE patches](https://github.com/b0realis/OXCEjuice) remain available for other forks.
+- `Oxce3D-Juice` integrates [shotguns, piercing and blast damage](docs/JUICE.md) in classic ISO, 3DIso and first person. The [standalone OXCE patches](https://github.com/b0realis/OXCEjuice) remain available for other forks.
 
 The experimental branches share the engine from `main`. Each can be built directly from its own source tree.
 

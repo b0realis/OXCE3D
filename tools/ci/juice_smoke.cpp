@@ -75,7 +75,9 @@ int main(int argc, char **argv) try
 	const bool lethal = test == "offhand-kill" || directKill;
 	const bool offhand = test == "offhand" || lethal;
 	const bool alternating = test == "alternating";
-	const bool explosive = test == "blast" || test == "blast-all" || test == "akimbo" || (offhand && !directKill);
+	const bool hull = test == "blast-front" || test == "blast-under";
+	const bool allExplosive = hull || test == "blast-all";
+	const bool explosive = test == "blast" || allExplosive || test == "akimbo" || (offhand && !directKill);
 	const bool burst = test == "akimbo-burst" || alternating;
 	const bool akimbo = test == "akimbo" || offhand || burst;
 	const int partnerShots = burst ? 3 : (akimbo ? 1 : 0);
@@ -93,7 +95,7 @@ int main(int argc, char **argv) try
 	auto *mod = game.getMod();
 	const auto *clip = mod->getItem("STR_RIFLE_CLIP", true);
 	const int pellets = single ? 0 : (onePellet ? 1 : 7);
-	const int special = test == "blast-none" ? 0 : (pellets <= 1 || test == "blast-all" ? pellets : 2);
+	const int special = test == "blast-none" ? 0 : (pellets <= 1 || allExplosive ? pellets : 2);
 	require(clip->getShotgunPellets() == pellets && clip->getShotgunSpecialPellets() == special, "Fixture rules");
 	require(bool(clip->getPierceType()) == piercing, "Piercing rule");
 	RNG::setSeed(7782);
@@ -151,6 +153,11 @@ int main(int argc, char **argv) try
 	target->setFatalWound(1, BODYPART_HEAD);
 	target->heal(BODYPART_HEAD, 1, 5000);
 	target->setVisible(true);
+	if (hull)
+	{
+		target->setDirection(6); // Shooter is due west.
+		require(target->getArmor(SIDE_FRONT) == 200 && target->getArmor(SIDE_UNDER) == 0, "Hull plates");
+	}
 	battle->setSelectedUnit(actor);
 	battle->getTileEngine()->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
 	battle->getTileEngine()->calculateFOV(actor);
@@ -263,6 +270,8 @@ int main(int argc, char **argv) try
 		require(kill != kills.end(), "Missing casualty");
 		require((*kill)->weapon == "STR_RIFLE" && (*kill)->weaponAmmo == "STR_RIFLE_CLIP", "Wrong weapon credited for off-hand kill");
 	}
+	else if (test == "blast-front")
+		require(hits == primaryHits && hp == target->getHealth(), "Direct blast bypassed frontal armour");
 	else if (test != "spread")
 		require(hits == primaryHits + partnerShots && hp > target->getHealth(), "Target hits");
 	if (piercing)

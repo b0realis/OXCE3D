@@ -3291,7 +3291,7 @@ bool TileEngine::awardExperience(BattleActionAttack attack, BattleUnit *target, 
  * @param type damage type of hit.
  * @return Did unit get hit?
  */
-bool TileEngine::hitUnit(BattleActionAttack attack, BattleUnit *target, const Position &relative, int damage, const RuleDamageType *type, bool rangeAtack)
+bool TileEngine::hitUnit(BattleActionAttack attack, BattleUnit *target, const Position &relative, int damage, const RuleDamageType *type, bool rangeAtack, BlastHit blast)
 {
 	if (_save->isPreview())
 	{
@@ -3311,7 +3311,7 @@ bool TileEngine::hitUnit(BattleActionAttack attack, BattleUnit *target, const Po
 	const int shieldOrig = FirstPerson::shieldPoints(_save->getBattleState(), target); // (and what it takes off a mod's energy shield)
 
 	FirstPerson::noteHealthDamage(nullptr, nullptr, 0, nullptr, false); // (OpenXcom3D: setting "Damage numbers" Overkill, the health the hit takes before the game's floor: see BattleUnit::damage)
-	target->damage(relative, damage, type, _save, attack);
+	target->damage(relative, damage, type, _save, attack, SIDE_MAX, BODYPART_MAX, blast);
 
 	const int healthDamage = healthOrig - target->getHealth();
 	const int stunDamage = target->getStunlevel() - stunLevelOrig;
@@ -3504,17 +3504,20 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
  * @param type Damage rules for units, items and terrain.
  * @param maxRadius Maximum propagation distance in tiles.
  * @param rangeAtack Forward the ranged attack flag to unit damage scripts.
- * @param volley For a pellet blast, select each body's strongest exposure
- *        and record fatal hits for the shared casualty pass. A null record
- *        keeps the usual per-tile processing for other explosions.
+ * @param volley Receives pellet kills for the shared casualty pass.
+ * @param approach Vector back towards the projectile source on direct unit hits.
  */
-void TileEngine::explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius, bool rangeAtack, ShotgunAftermath *volley)
+void TileEngine::explode(BattleActionAttack attack, Position center, int power, const RuleDamageType *type, int maxRadius, bool rangeAtack, ShotgunAftermath *volley, Position approach)
 {
+	// Auto keeps one exposure per body for grouped pellets and per tile
+	// for ordinary blasts. Changing this never changes who settles a kill.
+	const bool perUnit = Options::oxceBlastHitMode == 1 || (Options::oxceBlastHitMode != 2 && volley);
+
 	const Position centerTile = center.toTile();
 	int hitSide = 0;
 	int diagonalWall = 0;
 	int power_;
-	// Only the pellet path defers tile effects. Remember discovery order so
+	// Per-unit blasts defer tile effects. Remember discovery order so
 	// damage rolls never depend on the addresses used as map keys.
 	std::map<Tile*, BlastTile> tilesAffected;
 	struct Exposure { Tile *tile; BattleUnit *unit; const BlastTile *cell; };
@@ -3526,16 +3529,35 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 		toRemove.clear();
 		if (unit)
 		{
-			// Preserve OXCE's direct, ground-zero and directional hit rules.
+			BlastHit blast;
+			if (perUnit && unit->isBigUnit())
+			{
+				// Ammo can override its launcher. A grenade or a self-powered
+				// weapon is its own payload, so never multiply both item rules.
+				const auto *rules = unit->getUnitRules();
+				const auto *weapon = attack.weapon_item;
+				const auto *ammo = attack.damage_item;
+				const float fallback = weapon ? weapon->getRules()->getBlastVsLargeModifier() : 1.0f;
+				blast.healthMultiplier = rules ? rules->getBlastDamageModifier() : 1.0;
+				blast.healthMultiplier *= ammo ? ammo->getRules()->getBlastVsLargeModifier(fallback) : fallback;
+			}
+
+			// Mumble's direct-hit rule uses the actual projectile, never the
+			// intended target. Vertical hits and all splash retain OXCE's rules.
 			const Position pos = tile->getPosition();
 			Position relative(0, 0, 0);
-			if (pos != centerTile)
+			if (pos == centerTile && (approach.x || approach.y))
+			{
+				relative = approach;
+				blast.directional = true;
+			}
+			else if (pos != centerTile)
 			{
 				const bool groundZero = (pos.z == centerTile.z && Position::distance2dSq(pos, centerTile) < 4)
 					|| pos.z > centerTile.z;
 				relative = groundZero ? Position(0, 0, -1) : centerTile + Position(0, 0, 5) - pos;
 			}
-			const bool hit = hitUnit(attack, unit, relative, damage, type, rangeAtack);
+			const bool hit = hitUnit(attack, unit, relative, damage, type, rangeAtack, blast);
 			if (volley && hit && unit->getHealth() <= 0)
 				volley->kills.push_back({unit, type, attack});
 
@@ -3621,7 +3643,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 					cell.peak = std::max(cell.peak, power_);
 					if (result.second)
 					{
-						if (volley)
+						if (perUnit)
 							order.push_back({dest, dest->getOverlappingUnit(_save), &cell});
 						else
 							applyBlast(dest, dest->getOverlappingUnit(_save), power_);
@@ -3682,10 +3704,10 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 		}
 	}
 
-	// One exposure per unit per explosive pellet, including units that
+	// One exposure per unit per blast, including units that
 	// protrude through a floor. Compare power after blockage, before rolling
 	// damage. Equal exposures keep the first tile reached by the blast.
-	if (volley)
+	if (perUnit)
 	{
 		std::map<BattleUnit*, const Exposure*> strongest;
 		for (const auto &hit : order)

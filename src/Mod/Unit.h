@@ -454,6 +454,7 @@ private:
 	std::string _rank;
 	UnitStats _stats;
 	std::string _armorName;
+	float _blastDamageModifier = 1.0f;
 	const Armor* _armor;
 	int _standHeight, _kneelHeight, _floatHeight;
 	std::vector<int> _deathSound, _panicSound, _berserkSound, _aggroSound;
@@ -522,6 +523,8 @@ public:
 	int getFloatHeight() const;
 	/// Gets the armor type.
 	const Armor* getArmor() const;
+	/// Large units take this fraction of post-armour HP damage in single-exposure blasts.
+	float getBlastDamageModifier() const { return _blastDamageModifier; }
 	/// Gets the alien race type.
 	std::string getRace() const;
 	/// Gets the alien rank.

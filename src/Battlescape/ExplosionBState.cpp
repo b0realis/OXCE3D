@@ -231,7 +231,7 @@ void ExplosionBState::init()
 	{
 		if (_power > 0)
 		{
-			_parent->getSave()->getTileEngine()->explode(_attack, _center, _power, _damageType, _radius, range);
+			_parent->getSave()->getTileEngine()->explode(_attack, _center, _power, _damageType, _radius, range, nullptr, _approach);
 			FirstPerson::charBodiesInFire(_parent->getSave()); // (OpenXcom3D: setting "Gore", bodies lying where the blast set fire, GitHub issue #322)
 			if (_settledInPlace)
 			{

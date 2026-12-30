@@ -414,6 +414,7 @@ private:
 	std::vector<std::vector<std::string>> _compatibleAmmoNames = std::vector<std::vector<std::string>>(AmmoSlotMax);
 	std::vector<const RuleItem*> _compatibleAmmo[AmmoSlotMax];
 	std::unordered_map<const RuleItem*, int> _compatibleAmmoSlots;
+	float _blastVsLargeModifier = -1.0f; ///< Omitted on ammo: use the weapon's factor.
 	RuleDamageType _damageType, _meleeType;
 	bool _damageTypeSet, _meleeTypeSet;
 	RuleItemAction _confAimed, _confAuto, _confSnap, _confMelee;
@@ -679,6 +680,11 @@ public:
 	int getPsiMissAnimationFrames() const { return _psiMissAnimFrames; }
 
 
+	/// A clip may override the weapon's blast modifier, including with an explicit 0 or 1.
+	float getBlastVsLargeModifier(float fallback = 1.0f) const
+	{
+		return _blastVsLargeModifier < 0 ? fallback : _blastVsLargeModifier;
+	}
 	/// Gets the item's power.
 	int getPower() const;
 	/// Gets the item's power used for AoE explosion animation.
