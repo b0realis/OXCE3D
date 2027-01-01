@@ -118,6 +118,8 @@ for name in $SDL_DYLIBS; do
         lipo "$lib" -thin arm64 -output "$lib.arm64"
         mv "$lib.arm64" "$lib"
     fi
+    # sdl2-compat opens libSDL3.dylib, while upstream gives it a versioned ID.
+    install_name_tool -id "@rpath/$name" "$lib"
 done
 codesign --force --sign - "$C"/Frameworks/*.dylib
 codesign --force --sign - "$C/MacOS/openxcom"
@@ -128,7 +130,7 @@ for binary in "$C/MacOS/openxcom" "$C"/Frameworks/*.dylib; do
     otool -L "$binary" | tail -n +2 | awk '{ print $1 }' | while read -r dep; do
         case "$dep" in
             /usr/lib/*|/System/Library/*) ;;
-            @rpath/libSDL-1.2.0.dylib|@rpath/libSDL2-2.0.0.dylib)
+            @rpath/libSDL-1.2.0.dylib|@rpath/libSDL2-2.0.0.dylib|@rpath/libSDL3.dylib)
                 [ -f "$C/Frameworks/${dep#@rpath/}" ] ;;
             *) echo "Unbundled dependency: $dep" >&2; exit 1 ;;
         esac

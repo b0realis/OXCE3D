@@ -28,7 +28,7 @@ for f in "$C/MacOS/openxcom" "$C"/Frameworks/*.dylib; do
 		for dep in $(otool -arch "$arch" -L "$f" | tail -n +2 | awk '{ print $1 }'); do
 			case "$dep" in
 				/usr/lib/*|/System/Library/*) ;;
-				@rpath/libSDL-1.2.0.dylib|@rpath/libSDL2-2.0.0.dylib) [ -f "$C/Frameworks/${dep#@rpath/}" ] || { echo "$name needs $dep, which the app lacks"; ok=0; } ;;
+				@rpath/libSDL-1.2.0.dylib|@rpath/libSDL2-2.0.0.dylib|@rpath/libSDL3.dylib) [ -f "$C/Frameworks/${dep#@rpath/}" ] || { echo "$name needs $dep, which the app lacks"; ok=0; } ;;
 				*) echo "$name ($arch) needs $dep, which isn't on every Mac"; ok=0 ;;
 			esac
 		done
