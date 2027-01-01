@@ -52,7 +52,7 @@
  * the pane back. The game's thread never stops meanwhile. See FirstPersonXrShell.cpp for the
  * hand-over and the controls, FirstPersonXrSession.cpp for the OpenXR side.
  */
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 namespace OpenXcom
 {

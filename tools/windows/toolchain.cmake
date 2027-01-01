@@ -1,7 +1,6 @@
 # CMake settings for building for 64-bit Windows on Linux with llvm-mingw (Clang, the MinGW-w64
 # headers and the Universal C Runtime that comes with Windows 10 and 11). build_libs.sh unpacks
-# the compiler into build-win64/deps/toolchain; the libraries go to deps/prefix, which is
-# the only place (with the compiler's own Windows files) libraries and headers are looked for.
+# the compiler into build-win64/deps/toolchain. NativeSDL.cmake builds the SDL libraries.
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 
@@ -15,7 +14,7 @@ set(CMAKE_AR "${OXC3D_DEPS}/toolchain/bin/x86_64-w64-mingw32-ar" CACHE FILEPATH 
 set(CMAKE_RANLIB "${OXC3D_DEPS}/toolchain/bin/x86_64-w64-mingw32-ranlib" CACHE FILEPATH "")
 
 # Windows libraries and headers only: the compiler's and the ones built for the game
-set(CMAKE_FIND_ROOT_PATH "${OXC3D_DEPS}/toolchain/x86_64-w64-mingw32" "${OXC3D_DEPS}/prefix")
+set(CMAKE_FIND_ROOT_PATH "${OXC3D_DEPS}/toolchain/x86_64-w64-mingw32")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

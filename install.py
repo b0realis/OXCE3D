@@ -94,7 +94,8 @@ BASE_REPO = "https://github.com/MeridianOXC/OpenXcom.git"
 BASE_BRANCH = "oxce-plus"
 BASE_COMMIT = "b98e252dac417ffed339aa76c0c2211a26bfe962"
 BASE_VERSION = "OpenXcom Extended 8.7.2 (v2026-12-09)"
-RELEASE_NAME = "OpenXcom3D-%s-linux-x86_64" % VERSION
+RELEASE_NAME = "OpenXcom3D-%s-SDL3-linux-x86_64" % VERSION
+SDL_RUNTIME = "libSDL3.so.0"
 
 # The folder this script is in (a release, or a copy of the repository).
 HERE = Path(__file__).resolve().parent
@@ -120,10 +121,13 @@ PORTABLE_HOME = Path.home() / "Games" / "OpenXcom3D"  # a portable install's fol
 
 # ---- What building from source needs ----
 
-# Debian / Ubuntu packages for the build tools and libraries, and the libraries pkg-config checks.
-APT_PACKAGES = ["git", "cmake", "g++", "make", "pkg-config", "libsdl1.2-dev", "libsdl-mixer1.2-dev",
-                "libsdl-image1.2-dev", "libsdl-gfx1.2-dev", "zlib1g-dev", "libglu1-mesa-dev"]
-PKGCONFIG_LIBS = ["sdl", "SDL_mixer", "SDL_image", "SDL_gfx", "zlib", "gl"]
+# CMake downloads and verifies SDL3, SDL3_image and SDL3_mixer. The local
+# compiler only needs development packages for graphics, input and sound.
+APT_PACKAGES = """git cmake g++ make pkg-config ca-certificates libgl-dev libx11-dev libxext-dev
+                  libxcursor-dev libxfixes-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev
+                  libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev
+                  libegl-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev""".split()
+PKGCONFIG_LIBS = ["gl", "x11", "xext", "xcursor", "xfixes", "xi", "xrandr", "xscrnsaver", "xtst"]
 
 # How to get what the game needs, per family of Linux systems (told apart by /etc/os-release):
 # to run the prebuilt game (it comes with its SDL libraries: only OpenGL could be missing, on a
@@ -136,9 +140,13 @@ RUN_PACKAGES = {
 }
 BUILD_PACKAGES = {
     "debian": "sudo apt install " + " ".join(APT_PACKAGES),
-    "arch": "sudo pacman -S --needed base-devel git cmake sdl12-compat sdl_image sdl_mixer sdl_gfx glu zlib",
-    "fedora": "sudo dnf install git cmake gcc-c++ make pkgconf sdl12-compat-devel SDL_image-devel "
-              "SDL_mixer-devel SDL_gfx-devel zlib-devel mesa-libGLU-devel",
+    "arch": "sudo pacman -S --needed base-devel git cmake libglvnd libx11 libxext libxcursor libxfixes "
+            "libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon libdecor alsa-lib "
+            "libpulse libpipewire",
+    "fedora": "sudo dnf install git cmake gcc-c++ make pkgconf-pkg-config libglvnd-devel libX11-devel "
+              "libXext-devel libXcursor-devel libXfixes-devel libXi-devel libXrandr-devel libXScrnSaver-devel "
+              "libXtst-devel wayland-devel wayland-protocols-devel libxkbcommon-devel libdecor-devel "
+              "alsa-lib-devel pulseaudio-libs-devel pipewire-devel systemd-devel",
 }
 
 # ---- Files written into the installation ----
@@ -764,11 +772,11 @@ def check_tools():
     """Reports what's missing to build from source; returns True if everything is there."""
     all_present = True
     # The programs.
-    for tool in ["git", "cmake", "make", "c++", "pkg-config"]:
+    for tool in ["git", "cmake", "make", "cc", "c++", "pkg-config"]:
         if not shutil.which(tool):
             say("  missing: %s" % tool)
             all_present = False
-    # The libraries (as far as pkg-config can tell).
+    # Check the X11 and graphics headers. Audio and Wayland drivers are optional.
     if shutil.which("pkg-config"):
         for library in PKGCONFIG_LIBS:
             if subprocess.run(["pkg-config", "--exists", library]).returncode != 0:
@@ -790,12 +798,14 @@ def build_from_source(workdir, jobs):
     if not check_tools():
         fail("install the missing build tools first")
 
-    # Keep caches separate when the same account has several forks or worktrees.
+    # Keep native builds isolated from SDL 1.2 caches and other checkouts.
     import hashlib
     key = hashlib.sha256(os.fsencode(HERE.resolve())).hexdigest()[:12]
-    build = workdir / ("oxce3d-" + key)
+    build = workdir / ("oxce3d-sdl3-" + key)
     run(["cmake", "-S", HERE, "-B", build, "-DCMAKE_BUILD_TYPE=Release",
-         "-DDEV_BUILD=OFF", "-DBUILD_PACKAGE=OFF", "-DOXCE_FIRSTPERSON=ON"])
+         "-DDEV_BUILD=OFF", "-DBUILD_PACKAGE=OFF", "-DOXCE_FIRSTPERSON=ON",
+         # Moving the game or clearing the build cache must leave it runnable.
+         "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON", "-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib"])
     run(["cmake", "--build", build, "--", "-j%d" % jobs])
     return build / "bin", HERE / "mod" / "OpenXcom3D"
 
@@ -836,6 +846,12 @@ def install(target, binary_dir, data_dir, mod_dir, ufo, tftd, desktop, portable=
     no launcher and nothing in the XDG places (but the menu entry, if asked); play.sh plays with it as the release
     unpacked does.
     """
+    # Validate the new build before replacing any existing game files.
+    runtime = binary_dir.parent / "lib" / SDL_RUNTIME
+    if not runtime.is_file():
+        fail("missing native SDL3 runtime: %s" % runtime)
+    if target.resolve() == binary_dir.parent.resolve():
+        fail("choose an installation folder outside the build or release directory")
     # (a folder of something else is never written into: only an empty one, or one with this game in it)
     # (ours: an install, a portable one's profile kept by --uninstall, the release unpacked, the XDG data place)
     if target.is_dir() and any(entry.name != "source" for entry in target.iterdir()) and not (target / MARKER).exists() \
@@ -848,8 +864,11 @@ def install(target, binary_dir, data_dir, mod_dir, ufo, tftd, desktop, portable=
     (target / "bin").mkdir()
     shutil.copy2(binary_dir / "openxcom", target / "bin" / "openxcom")
     os.chmod(target / "bin" / "openxcom", 0o755)
-    if (binary_dir.parent / "lib" / "libSDL2-2.0.so.0").exists():
-        shutil.copytree(binary_dir.parent / "lib", target / "lib")
+    (target / "lib").mkdir()
+    shutil.copy2(runtime, target / "lib" / SDL_RUNTIME)
+    licences = binary_dir.parent / "licenses"
+    if licences.is_dir():
+        shutil.copytree(licences, target / "lib" / "licenses")
     for part in ["common", "standard"]:
         data_source = data_dir / part
         if not data_source.is_dir():

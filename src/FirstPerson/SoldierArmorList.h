@@ -136,8 +136,8 @@ public:
 		if (!_hint) return;
 		// Use the active base or inventory palette. Each stamp has a dark edge,
 		// light, body and shadow. The icon under the pointer gets a blue rim.
-		const auto fmt = getSurface()->format;
-		const auto rgb = [fmt](int r, int g, int b) { return Uint8(SDL_MapRGB(fmt, r, g, b)); };
+		auto *surface = getSurface();
+		const auto rgb = [surface](int r, int g, int b) { return Uint8(SDL_MapSurfaceRGB(surface, r, g, b)); };
 		const Uint8 dark = rgb(14, 18, 30), white = rgb(255, 255, 255), rim = rgb(34, 115, 177);
 		const Uint8 ink[][3] = {
 			{white, rgb(192, 202, 221), rgb(104, 119, 147)}, // silver

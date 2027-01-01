@@ -20,7 +20,7 @@
 #include <unordered_map>
 #include <vector>
 #include <utility>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Yaml.h"
 #include "Unicode.h"
 

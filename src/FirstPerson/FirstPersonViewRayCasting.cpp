@@ -62,7 +62,7 @@
 #ifdef __linux__
 #include <sched.h>
 #endif
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "FirstPersonApi.h"
 #include "../Battlescape/Map.h"
 #include "../Savegame/Tile.h"

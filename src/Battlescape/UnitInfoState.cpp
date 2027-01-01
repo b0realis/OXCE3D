@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "../Engine/Input.h"
 #include "UnitInfoState.h"
 #include <sstream>
 #include "../Savegame/BattleUnit.h"
@@ -691,7 +692,7 @@ void UnitInfoState::init()
 void UnitInfoState::handle(Action *action)
 {
 	State::handle(action);
-	if (action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+	if (action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 	{
 		if (_game->isRightClick(action))
 		{
@@ -700,11 +701,11 @@ void UnitInfoState::handle(Action *action)
 		}
 		if (Options::oxceThumbButtons)
 		{
-			if (action->getDetails()->button.button == SDL_BUTTON_X1)
+			if (action->getDetails()->button.button == Input::Extra1)
 			{
 				if (!_mindProbe) btnNextClick(action);
 			}
-			else if (action->getDetails()->button.button == SDL_BUTTON_X2)
+			else if (action->getDetails()->button.button == Input::Extra2)
 			{
 				if (!_mindProbe) btnPrevClick(action);
 			}

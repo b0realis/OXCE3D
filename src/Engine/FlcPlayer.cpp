@@ -32,7 +32,7 @@
 #include <algorithm>
 #include <cassert>
 #include <string.h>
-#include <SDL_mixer.h>
+
 #include "FileMap.h"
 #include "Logger.h"
 #include "Screen.h"
@@ -119,8 +119,7 @@ bool FlcPlayer::init(const char *filename, void(*frameCallBack)(), Game *game, b
 	_frameCount = 0;
 	_audioFrameData = 0;
 	_hasAudio = false;
-	_audioData.loadingBuffer = 0;
-	_audioData.playingBuffer = 0;
+	_audioRate = 0;
 
 	auto file = FileMap::getIStream(filename);
 	file->seekg(0, std::istream::end);
@@ -136,7 +135,7 @@ bool FlcPlayer::init(const char *filename, void(*frameCallBack)(), Game *game, b
 	readFileHeader();
 
 	// If it's a FLC or FLI file, it's ok
-	if (_headerType == SDL_SwapLE16(FLI_TYPE) || (_headerType == SDL_SwapLE16(FLC_TYPE)))
+	if (_headerType == SDL_Swap16LE(FLI_TYPE) || (_headerType == SDL_Swap16LE(FLC_TYPE)))
 	{
 		_screenWidth = _headerWidth;
 		_screenHeight = _headerHeight;
@@ -159,13 +158,19 @@ bool FlcPlayer::init(const char *filename, void(*frameCallBack)(), Game *game, b
 		_realScreen->resetDisplay();
 	}
 	// If the current surface used is at 8bpp use it
-	if (_realScreen->getSurface()->format->BitsPerPixel == 8)
+	if (SDL_BITSPERPIXEL(_realScreen->getSurface()->format) == 8)
 	{
 		_mainScreen = _realScreen->getSurface();
 	}
 	else // Otherwise create a new one
 	{
-		_mainScreen = SDL_AllocSurface(SDL_SWSURFACE, _realScreen->getSurface()->w, _realScreen->getSurface()->h, 8, 0, 0, 0, 0);
+		const auto *surface = _realScreen->getSurface();
+		_mainScreen = SDL_CreateSurface(surface->w, surface->h, SDL_PIXELFORMAT_INDEX8);
+		if (!_mainScreen || !SDL_CreateSurfacePalette(_mainScreen))
+		{
+			Log(LOG_ERROR) << SDL_GetError();
+			return false;
+		}
 	}
 
 	return true;
@@ -176,7 +181,7 @@ void FlcPlayer::deInit()
 	if (_mainScreen != 0 && _realScreen != 0)
 	{
 		if (_mainScreen != _realScreen->getSurface())
-			SDL_FreeSurface(_mainScreen);
+			SDL_DestroySurface(_mainScreen);
 
 		_mainScreen = 0;
 	}
@@ -201,7 +206,7 @@ void FlcPlayer::play(bool skipLastFrame)
 	// Vertically center the video
 	_dy = (_mainScreen->h - _headerHeight) / 2;
 
-	_offset = _dy * _mainScreen->pitch + _mainScreen->format->BytesPerPixel * _dx;
+	_offset = _dy * _mainScreen->pitch + SDL_BYTESPERPIXEL(_mainScreen->format) * _dx;
 
 	// Skip file header
 	_videoFrameData = _fileBuf + 128;
@@ -225,7 +230,7 @@ void FlcPlayer::play(bool skipLastFrame)
 
 void FlcPlayer::delay(Uint32 milliseconds)
 {
-	Uint32 pauseStart = SDL_GetTicks();
+	const Uint64 pauseStart = SDL_GetTicks();
 	while(_playingState != SKIPPED && SDL_GetTicks() - pauseStart < milliseconds)
 	{
 		SDLPolling();
@@ -242,27 +247,21 @@ void FlcPlayer::SDLPolling()
 	{
 		switch (event.type)
 		{
-		case SDL_MOUSEBUTTONDOWN:
-		case SDL_KEYDOWN:
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+		case SDL_EVENT_KEY_DOWN:
 			_playingState = SKIPPED;
 			break;
-		case SDL_VIDEORESIZE:
-			if (Options::allowResize)
+		case SDL_EVENT_WINDOW_RESIZED:
+			if (Options::allowResize && event.window.data1 > 0 && event.window.data2 > 0)
 			{
-				Options::newDisplayWidth = Options::displayWidth = std::max(Screen::ORIGINAL_WIDTH, event.resize.w);
-				Options::newDisplayHeight = Options::displayHeight = std::max(Screen::ORIGINAL_HEIGHT, event.resize.h);
-				if (_mainScreen != _realScreen->getSurface())
-				{
-					_realScreen->resetDisplay();
-				}
-				else
-				{
-					_realScreen->resetDisplay();
-					_mainScreen = _realScreen->getSurface();
-				}
+				const bool direct = _mainScreen == _realScreen->getSurface();
+				Options::newDisplayWidth = Options::displayWidth = std::max(Screen::ORIGINAL_WIDTH, int(event.window.data1));
+				Options::newDisplayHeight = Options::displayHeight = std::max(Screen::ORIGINAL_HEIGHT, int(event.window.data2));
+				_realScreen->resetDisplay();
+				if (direct) _mainScreen = _realScreen->getSurface();
 			}
 			break;
-		case SDL_QUIT:
+		case SDL_EVENT_QUIT:
 			SessionLog::finish(CrossPlatform::getLogFileName());
 			exit(0);
 		default:
@@ -359,7 +358,7 @@ void FlcPlayer::decodeVideo(bool skipLastFrame)
 			}
 			else if (_useInternalAudio && !_frameCallBack) // this means TFTD videos are playing
 			{
-				delay = _videoDelay;
+				delay = _hasAudio ? _videoDelay : _headerSpeed;
 			}
 			else
 			{
@@ -397,7 +396,7 @@ void FlcPlayer::decodeVideo(bool skipLastFrame)
 void FlcPlayer::playVideoFrame()
 {
 	++_frameCount;
-	if (SDL_LockSurface(_mainScreen) < 0)
+	if (!SDL_LockSurface(_mainScreen))
 		return;
 	int chunkCount = _frameChunks;
 
@@ -442,7 +441,6 @@ void FlcPlayer::playVideoFrame()
 	SDL_UnlockSurface(_mainScreen);
 
 	/* TODO: Track which rectangles have really changed */
-	//SDL_UpdateRect(_mainScreen, 0, 0, 0, 0);
 	if (_mainScreen != _realScreen->getSurface())
 		SDL_BlitSurface(_mainScreen, 0, _realScreen->getSurface(), 0);
 
@@ -459,43 +457,31 @@ void FlcPlayer::playAudioFrame(Uint16 sampleRate)
 	* Uint16 unknown4 - always 0
 	* Uint8[] unsigned 1-byte 1-channel PCM data of length _chunkSize_ (so the total chunk is _chunkSize_ + 6-byte flc header + 10 byte audio header */
 
-	if (_useInternalAudio)
+	if (!_useInternalAudio || !sampleRate || !_audioFrameSize) return;
+	if (!_hasAudio)
 	{
-		if (!_hasAudio)
+		_hasAudio = true;
+		_audioRate = sampleRate;
+		_videoDelay = int(Uint64(_audioFrameSize) * 1000 / sampleRate);
+		if (Options::mute) return;
+
+		// SDL converts TFTD's unsigned mono PCM directly. A dedicated logical
+		// device keeps the game mixer and its loaded tracks alive throughout.
+		const SDL_AudioSpec spec = {SDL_AUDIO_U8, 1, sampleRate};
+		_audioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+		if (_audioStream)
 		{
-			_audioData.sampleRate = sampleRate;
-			_hasAudio = true;
-			initAudio(AUDIO_S16SYS, 1);
+			SDL_SetAudioStreamGain(_audioStream, float(_volume * 240.0 / 256.0));
+			SDL_ResumeAudioStreamDevice(_audioStream);
 		}
 		else
 		{
-			/* Cannot change sample rate mid-video */
-			assert(sampleRate == _audioData.sampleRate);
+			Log(LOG_WARNING) << SDL_GetError();
 		}
-
-		SDL_SemWait(_audioData.sharedLock);
-		AudioBuffer *loadingBuff = _audioData.loadingBuffer;
-		assert(loadingBuff->currSamplePos == 0);
-		int newSize = (_audioFrameSize + loadingBuff->sampleCount )*2;
-		if (newSize > loadingBuff->sampleBufSize)
-		{
-			/* If the sample count has changed, we need to reallocate (Handles initial state
-			* of '0' sample count too, as realloc(NULL, size) == malloc(size) */
-			loadingBuff->samples = (Sint16*)realloc(loadingBuff->samples, newSize);
-			loadingBuff->sampleBufSize = newSize;
-		}
-
-		for (unsigned int i = 0; i < _audioFrameSize; i++)
-		{
-			loadingBuff->samples[loadingBuff->sampleCount + i] = (float)((_chunkData[i]) -128) * 240 * _volume;
-		}
-		loadingBuff->sampleCount += _audioFrameSize;
-
-		SDL_SemPost(_audioData.sharedLock);
 	}
-	else
+	if (_audioStream && sampleRate == _audioRate)
 	{
-		_audioData.sampleRate = sampleRate; // this is used to keep the framerate correct
+		SDL_PutAudioStreamData(_audioStream, _chunkData, _audioFrameSize);
 	}
 }
 
@@ -524,10 +510,11 @@ void FlcPlayer::color256()
 			_colors[i].r = *(pSrc++);
 			_colors[i].g = *(pSrc++);
 			_colors[i].b = *(pSrc++);
+			_colors[i].a = SDL_ALPHA_OPAQUE;
 		}
 
 		if (_mainScreen != _realScreen->getSurface())
-			SDL_SetColors(_mainScreen, _colors, numColorsSkip, numColors);
+			SDL_SetPaletteColors(SDL_GetSurfacePalette(_mainScreen), _colors, numColorsSkip, numColors);
 		_realScreen->setPalette(_colors, numColorsSkip, numColors, true);
 
 		if (numColorPackets >= 1)
@@ -739,10 +726,11 @@ void FlcPlayer::color64()
 			_colors[i].r = *(pSrc++) << 2;
 			_colors[i].g = *(pSrc++) << 2;
 			_colors[i].b = *(pSrc++) << 2;
+			_colors[i].a = SDL_ALPHA_OPAQUE;
 		}
 
 		if (_mainScreen != _realScreen->getSurface())
-			SDL_SetColors(_mainScreen, _colors, NumColorsSkip, NumColors);
+			SDL_SetPaletteColors(SDL_GetSurfacePalette(_mainScreen), _colors, NumColorsSkip, NumColors);
 		_realScreen->setPalette(_colors, NumColorsSkip, NumColors, true);
 	}
 }
@@ -770,112 +758,15 @@ void FlcPlayer::black()
 
 	while (Lines-- > 0)
 	{
-		memset(pDst, 0, _screenHeight);
+		memset(pDst, 0, _screenWidth);
 		pDst += _mainScreen->pitch;
-	}
-}
-
-void FlcPlayer::audioCallback(void *userData, Uint8 *stream, int len)
-{
-	AudioData *audio = (AudioData*)userData;
-
-	AudioBuffer *playBuff = audio->playingBuffer;
-
-	while (len > 0)
-	{
-		if (playBuff->sampleCount > 0)
-		{
-			int bytesToCopy = std::min(len, playBuff->sampleCount * 2);
-			memcpy(stream, playBuff->samples + playBuff->currSamplePos, bytesToCopy);
-
-			playBuff->currSamplePos += bytesToCopy / 2;
-			playBuff->sampleCount -= bytesToCopy / 2;
-			len -= bytesToCopy;
-
-			assert(playBuff->sampleCount >= 0);
-		}
-
-		if (len > 0)
-		{
-			/* Need to swap buffers */
-			playBuff->currSamplePos = 0;
-			SDL_SemWait(audio->sharedLock);
-			AudioBuffer *tempBuff = playBuff;
-			audio->playingBuffer = playBuff = audio->loadingBuffer;
-			audio->loadingBuffer = tempBuff;
-			SDL_SemPost(audio->sharedLock);
-
-			if (playBuff->sampleCount == 0)
-				break;
-		}
-	}
-}
-
-void FlcPlayer::initAudio(Uint16 format, Uint8 channels)
-{
-	_videoDelay = 1000 / (_audioData.sampleRate / _audioFrameSize );
-	if (_useInternalAudio)
-	{
-		if (!Options::mute)
-		{
-			if (Mix_OpenAudio(_audioData.sampleRate, format, channels, _audioFrameSize * 2) != 0)
-			{
-				Log(LOG_ERROR) << Mix_GetError();
-				Log(LOG_WARNING) << "Failed to init cutscene audio";
-				Options::mute = true;
-			}
-		}
-
-		/* Start runnable */
-		_audioData.sharedLock = SDL_CreateSemaphore(1);
-
-		_audioData.loadingBuffer = new AudioBuffer();
-		_audioData.loadingBuffer->currSamplePos = 0;
-		_audioData.loadingBuffer->sampleCount = 0;
-		_audioData.loadingBuffer->samples = (Sint16 *)malloc(_audioFrameSize * 2);
-		_audioData.loadingBuffer->sampleBufSize = _audioFrameSize * 2;
-
-		_audioData.playingBuffer = new AudioBuffer();
-		_audioData.playingBuffer->currSamplePos = 0;
-		_audioData.playingBuffer->sampleCount = 0;
-		_audioData.playingBuffer->samples = (Sint16 *)malloc(_audioFrameSize * 2);
-		_audioData.playingBuffer->sampleBufSize = _audioFrameSize * 2;
-
-		if (!Options::mute)
-		{
-			Mix_HookMusic(FlcPlayer::audioCallback, &_audioData);
-		}
 	}
 }
 
 void FlcPlayer::deInitAudio()
 {
-	if (_game)
-	{
-		if (!Options::mute)
-		{
-			Mix_HookMusic(NULL, NULL);
-			Mix_CloseAudio();
-			_game->initAudio();
-		}
-	}
-	else if (_audioData.sharedLock)
-		SDL_DestroySemaphore(_audioData.sharedLock);
-
-	if (_audioData.loadingBuffer)
-	{
-		free(_audioData.loadingBuffer->samples);
-		delete _audioData.loadingBuffer;
-		_audioData.loadingBuffer = 0;
-	}
-
-	if (_audioData.playingBuffer)
-	{
-		free(_audioData.playingBuffer->samples);
-		delete _audioData.playingBuffer;
-		_audioData.playingBuffer = 0;
-	}
-
+	if (_audioStream) SDL_DestroyAudioStream(_audioStream);
+	_audioStream = nullptr;
 }
 
 void FlcPlayer::stop()
@@ -905,9 +796,9 @@ bool FlcPlayer::wasSkipped()
 
 void FlcPlayer::waitForNextFrame(Uint32 delay)
 {
-	static Uint32 oldTick = 0;
-	int newTick;
-	int currentTick;
+	static Uint64 oldTick = 0;
+	Uint64 newTick;
+	Uint64 currentTick;
 
 	currentTick = SDL_GetTicks();
 	if (oldTick == 0)

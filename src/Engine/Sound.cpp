@@ -30,12 +30,12 @@ namespace OpenXcom
 /**
  * Deletes the loaded sound content.
  */
-void Sound::UniqueSoundDeleter::operator ()(Mix_Chunk* sound)
+void Sound::UniqueSoundDeleter::operator ()(MIX_Audio* sound)
 {
-	Mix_FreeChunk(sound);
+	Audio::release(sound);
 }
 
-Sound::UniqueSoundPtr Sound::NewSound(Mix_Chunk* sound)
+Sound::UniqueSoundPtr Sound::NewSound(MIX_Audio* sound)
 {
 	return Sound::UniqueSoundPtr(sound);
 }
@@ -46,10 +46,10 @@ Sound::UniqueSoundPtr Sound::NewSound(Mix_Chunk* sound)
  */
 void Sound::load(const std::string &filename) {
 	auto rw = FileMap::getRWops(filename);
-	auto s = NewSound(Mix_LoadWAV_RW(rw, SDL_TRUE));
+	auto s = NewSound(MIX_LoadAudio_IO(Audio::mixer(), rw, true, true));
 	if (!s)
 	{
-		Log(LOG_ERROR) << "Sound::load(" << filename << "): mix error=" << Mix_GetError();
+		Log(LOG_ERROR) << "Sound::load(" << filename << "): mix error=" << SDL_GetError();
 	}
 
 	//always overwrite
@@ -58,13 +58,13 @@ void Sound::load(const std::string &filename) {
 
 /**
  * Loads a sound file from a specified rwops.
- * @param rw SDL_RWops of the sound data.
+ * @param rw SDL_IOStream of the sound data.
  */
-void Sound::load(SDL_RWops *rw) {
-	auto s = NewSound(Mix_LoadWAV_RW(rw, SDL_TRUE));
+void Sound::load(SDL_IOStream *rw) {
+	auto s = NewSound(MIX_LoadAudio_IO(Audio::mixer(), rw, true, true));
 	if (!s)
 	{
-		Log(LOG_ERROR) << "Sound::load(data): mix error=" << Mix_GetError();
+		Log(LOG_ERROR) << "Sound::load(data): mix error=" << SDL_GetError();
 	}
 
 	//always overwrite
@@ -80,7 +80,7 @@ void Sound::load(SDL_RWops *rw) {
  * Packs a distance into a stereo angle: angles stay below DistanceStep (the map's own ones are
  * 280..440), so a multiple of it can carry the distance through code that passes only an angle.
  * @param angle Stereo angle, 0..359.
- * @param distance 0 (near) to 255 (far), as for Mix_SetPosition.
+ * @param distance 0 (near) to 255 (far).
  */
 int Sound::packDistance(int angle, int distance)
 {
@@ -98,23 +98,16 @@ int Sound::play(int channel, int angle, int distance) const
 	}
 	if (!Options::mute && _sound)
  	{
-		int chan = Mix_PlayChannel(channel, _sound.get(), 0);
+		const int chan = Audio::play(channel, _sound.get(), 0, Options::StereoSound ? angle : 0, Options::StereoSound ? distance : 0);
 		if (trace)
 		{
 			Log(LOG_INFO) << "OpenXcom3D combat: sound channel=" << chan << " angle=" << angle << " distance=" << distance
-				<< " stereo=" << Options::StereoSound << " sampleBytes=" << _sound->alen
-				<< " sampleVolume=" << (int)_sound->volume << " channelVolume=" << (chan >= 0 ? Mix_Volume(chan, -1) : -1);
+				<< " stereo=" << Options::StereoSound << " sampleFrames=" << MIX_GetAudioDuration(_sound.get())
+				<< " channelVolume=" << Audio::volume(chan);
 		}
 		if (chan == -1)
 		{
-			Log(LOG_WARNING) << Mix_GetError();
-		}
-		else if (Options::StereoSound)
-		{
-			if (!Mix_SetPosition(chan, angle, distance))
-			{
-				Log(LOG_WARNING) << Mix_GetError();
-			}
+			Log(LOG_WARNING) << SDL_GetError();
 		}
 		return chan;
 	}
@@ -132,7 +125,7 @@ void Sound::stop()
 {
 	if (!Options::mute)
 	{
-		Mix_HaltChannel(-1);
+		Audio::stop(-1);
 	}
 }
 
@@ -141,12 +134,12 @@ void Sound::stop()
  */
 void Sound::loop()
 {
-	if (!Options::mute && _sound && Mix_Playing(3) == 0)
+	if (!Options::mute && _sound && !Audio::playing(3))
 	{
-		int chan = Mix_PlayChannel(3, _sound.get(), -1);
+		int chan = Audio::play(3, _sound.get(), -1);
 		if (chan == -1)
 		{
-			Log(LOG_WARNING) << Mix_GetError();
+			Log(LOG_WARNING) << SDL_GetError();
 		}
 	}
 }
@@ -158,7 +151,7 @@ void Sound::stopLoop()
 {
 	if (!Options::mute)
 	{
-		Mix_HaltChannel(3);
+		Audio::stop(3);
 	}
 }
 

@@ -53,7 +53,7 @@
 #include "FirstPersonView.h"
 #include <algorithm>
 #include <cmath>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Options.h"
 #include "../Savegame/BattleUnit.h"
 #include "../Savegame/SavedBattleGame.h"

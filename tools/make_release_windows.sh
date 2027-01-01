@@ -1,9 +1,9 @@
 #!/bin/sh
 # Packages release/OpenXcom3D-<version>-windows-x86_64/ and its .zip from the Windows build in
-# build-win64 (tools/windows: build_libs.sh, configure.sh, then make -j8 there), the SDL
-# DLLs it comes with, the mod, the docs, play.bat and openxcom3d.patch. It runs as it is on 64-bit
+# build-win64 (tools/windows: build_libs.sh, configure.sh, then make -j8 there), its
+# SDL3 runtime, the mod, the docs, play.bat and openxcom3d.patch. It runs as it is on 64-bit
 # Windows 10 and 11: only the original games' data is needed.
-set -e
+set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/tools/sdl3.sh"
 # the version: the mod's (mod/OpenXcom3D/metadata.yml)
@@ -19,9 +19,7 @@ T="$D/toolchain/bin/x86_64-w64-mingw32"
 # rebuilt (an old engine version refuses the new mod, and every game check under Wine dies)
 NEWER=$(find "$ROOT/src" -newer "$B/openxcom.exe" -type f \( -name '*.cpp' -o -name '*.h' \) | head -1)
 [ -z "$NEWER" ] || { echo "build-win64 is older than the source ($NEWER): run make -C build-win64 -j8 first"; exit 1; }
-# SDL2.dll has the same name on both backends. Never ship a shim without its runtime.
-check_sdl_prefix "$D/prefix"
-sh "$ROOT/tools/windows/check.sh" "$B/openxcom.exe" "$D/prefix/bin" || { echo "set up the Windows build with tools/windows/build_libs.sh and configure.sh"; exit 1; }
+sh "$ROOT/tools/windows/check.sh" "$B/openxcom.exe" "$B" || { echo "set up the Windows build with tools/windows/build_libs.sh and configure.sh"; exit 1; }
 rm -rf "$R"
 mkdir -p "$R/bin" "$R/data" "$R/user/mods" "$R/licenses"
 mkdir -p "$R/docs"
@@ -29,31 +27,19 @@ cp "$ROOT/docs/CONTROLLERS.md" "$R/docs/"
 # without their symbol tables (the crash log reads the exported names, which stay)
 "$T-strip" -o "$R/bin/openxcom.exe" "$B/openxcom.exe"
 for dll in $SDL_DLLS; do
-	"$T-strip" --strip-unneeded -o "$R/bin/$dll" "$D/prefix/bin/$dll"
+	"$T-strip" --strip-unneeded -o "$R/bin/$dll" "$B/$dll"
 done
 # the libraries' licences (all allow this; the game itself is GPL 3, see LICENSE in the source),
 # and the compiler's runtime linked into the game (LLVM's libc++, libunwind and compiler-rt, and
 # MinGW-w64's start-up code)
-for part in $SDL_LICENSES sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
-	SDL_gfx/COPYING zlib/LICENSE libpng/LICENSE libogg/COPYING libvorbis/COPYING; do
-	cp "$D/work/$part" "$R/licenses/$(echo "$part" | tr '/' '-')"
-done
+copy_sdl_licenses "$ROOT/build-win64" "$R/licenses"
 cp "$D/toolchain/LICENSE.TXT" "$R/licenses/llvm-LICENSE.txt"
 cp "$D/toolchain/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" "$R/licenses/mingw-w64-runtime-COPYING.txt"
 cat > "$R/licenses/README.txt" <<TXT
-The SDL libraries in bin\ and the libraries linked into bin\openxcom.exe, built from their
-unchanged sources by tools/windows/build_libs.sh in the OpenXcom3D repository:
+The game ships SDL3.dll and links SDL3_image and SDL3_mixer into openxcom.exe.
+The versions and source checksums are in cmake/NativeSDL.cmake.
 
 $SDL_NOTICE
-  sdl12-compat 1.2.74   zlib licence        https://github.com/libsdl-org/sdl12-compat
-  SDL_image 1.2.12      zlib licence        https://github.com/libsdl-org/SDL_image (SDL-1.2 branch)
-  SDL_mixer 1.2.12      zlib licence        https://github.com/libsdl-org/SDL_mixer (SDL-1.2 branch)
-                        (its TiMidity: Perl Artistic Licence)
-  SDL_gfx 2.0.26        zlib licence        https://www.ferzkopp.net/wordpress/2016/01/02/sdl_gfx-sdl2_gfx/
-  zlib 1.3.1            zlib licence        https://zlib.net
-  libpng 1.6.47         libpng licence      https://github.com/pnggroup/libpng
-  libogg 1.3.5          BSD 3-clause        https://xiph.org/ogg/
-  libvorbis 1.3.7       BSD 3-clause        https://xiph.org/vorbis/
 
 The compiler's runtime, linked into bin\openxcom.exe (llvm-mingw 20260922, LLVM 23.1.2,
 https://github.com/mstorsjo/llvm-mingw):

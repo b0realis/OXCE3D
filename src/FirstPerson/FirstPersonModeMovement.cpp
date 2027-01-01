@@ -1055,8 +1055,8 @@ void FirstPersonMode::movementKeys(double &forward, double &strafe) const
  */
 void FirstPersonMode::numpadKeys(int &forward, int &strafe) const
 {
-	forward = (isKeyHeld(KeypadKey8) ? 1 : 0) - (isKeyHeld(KeypadKey2) ? 1 : 0);
-	strafe = (isKeyHeld(KeypadKey6) ? 1 : 0) - (isKeyHeld(KeypadKey4) ? 1 : 0);
+	forward = (isKeyHeld(SDLK_KP_8) ? 1 : 0) - (isKeyHeld(SDLK_KP_2) ? 1 : 0);
+	strafe = (isKeyHeld(SDLK_KP_6) ? 1 : 0) - (isKeyHeld(SDLK_KP_4) ? 1 : 0);
 }
 
 /**

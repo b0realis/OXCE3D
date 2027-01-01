@@ -17,12 +17,48 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <algorithm>
+#include <iterator>
 #include "OptionInfo.h"
 #include "Exception.h"
 #include <sstream>
 
 namespace OpenXcom
 {
+namespace
+{
+// Keep options.cfg portable between releases. Printable ASCII already agrees.
+// Extended keys used consecutive values starting at 256 in the original file.
+// Unassigned slots keep their numeric value, as do new SDL3-only keys.
+constexpr SDL_Keycode specialKeys[] = {
+	SDLK_KP_0, SDLK_KP_1, SDLK_KP_2, SDLK_KP_3, SDLK_KP_4, SDLK_KP_5, SDLK_KP_6, SDLK_KP_7, SDLK_KP_8, SDLK_KP_9,
+	SDLK_KP_PERIOD, SDLK_KP_DIVIDE, SDLK_KP_MULTIPLY, SDLK_KP_MINUS, SDLK_KP_PLUS, SDLK_KP_ENTER, SDLK_KP_EQUALS,
+	SDLK_UP, SDLK_DOWN, SDLK_RIGHT, SDLK_LEFT, SDLK_INSERT, SDLK_HOME, SDLK_END, SDLK_PAGEUP, SDLK_PAGEDOWN,
+	SDLK_F1, SDLK_F2, SDLK_F3, SDLK_F4, SDLK_F5, SDLK_F6, SDLK_F7, SDLK_F8, SDLK_F9, SDLK_F10, SDLK_F11,
+	SDLK_F12, SDLK_F13, SDLK_F14, SDLK_F15, 0, 0, 0,
+	SDLK_NUMLOCKCLEAR, SDLK_CAPSLOCK, SDLK_SCROLLLOCK, SDLK_RSHIFT, SDLK_LSHIFT, SDLK_RCTRL, SDLK_LCTRL,
+	SDLK_RALT, SDLK_LALT, SDLK_RGUI, SDLK_LGUI, SDLK_LGUI, SDLK_RGUI, SDLK_MODE, 0, SDLK_HELP,
+	SDLK_PRINTSCREEN, SDLK_SYSREQ, SDLK_CANCEL, SDLK_MENU, SDLK_POWER, 0x20ac, SDLK_UNDO
+};
+
+SDL_Keycode bindingKey(unsigned value)
+{
+	if (value == 12) return SDLK_CLEAR;
+	if (value == 19) return SDLK_PAUSE;
+	const unsigned index = value - 256;
+	if (index < std::size(specialKeys) && specialKeys[index]) return specialKeys[index];
+	return value;
+}
+
+int bindingNumber(SDL_Keycode key)
+{
+	if (key == SDLK_CLEAR) return 12;
+	if (key == SDLK_PAUSE) return 19;
+	if (key < 256) return static_cast<int>(key);
+	const auto it = std::find(std::begin(specialKeys), std::end(specialKeys), key);
+	return it == std::end(specialKeys) ? static_cast<int>(key) : 256 + int(it - specialKeys);
+}
+}
+
 
 /**
  * Creates info for a boolean option.
@@ -65,7 +101,7 @@ OptionInfo::OptionInfo(OptionOwner owner, const std::string &id, int *option, in
  * @param desc Language ID for the option description (if any).
  * @param cat Language ID for the option category (if any).
  */
-OptionInfo::OptionInfo(OptionOwner owner, const std::string &id, SDLKey *option, SDLKey def, const std::string &desc, const std::string &cat) :
+OptionInfo::OptionInfo(OptionOwner owner, const std::string &id, SDL_Keycode *option, SDL_Keycode def, const std::string &desc, const std::string &cat) :
 	_id(id), _desc(desc), _cat(cat), _type(OPTION_KEY), _owner(owner)
 {
 	_ref.k = option;
@@ -103,7 +139,7 @@ void OptionInfo::load(const YAML::YamlNodeReader& reader) const
 		*(_ref.i) = reader[ryml::to_csubstr(_id)].readVal(_def.i);
 		break;
 	case OPTION_KEY:
-		*(_ref.k) = (SDLKey)reader[ryml::to_csubstr(_id)].readVal((int)_def.k);
+		*(_ref.k) = bindingKey(reader[ryml::to_csubstr(_id)].readVal(bindingNumber(_def.k)));
 		if ((*(_ref.k) == SDLK_LSHIFT || *(_ref.k) == SDLK_LALT || *(_ref.k) == SDLK_LCTRL ||
 			*(_ref.k) == SDLK_RSHIFT || *(_ref.k) == SDLK_RALT || *(_ref.k) == SDLK_RCTRL)
 			&& _id != "keyFpsLeanHold" && _id != "keyFpsShowFacing") // OpenXcom3D add-on: its lean key (held with the strafe keys) and its facing key (held) may be one
@@ -151,7 +187,7 @@ void OptionInfo::load(const std::map<std::string, std::string> &map, bool makeLo
 		case OPTION_KEY:
 			ss << std::dec << value;
 			ss >> std::dec >> i;
-			*(_ref.k) = (SDLKey)i;
+			*(_ref.k) = bindingKey(i);
 			break;
 		case OPTION_STRING:
 			*(_ref.s) = value;
@@ -175,7 +211,7 @@ void OptionInfo::save(YAML::YamlNodeWriter writer) const
 		writer.write(writer.saveString(_id), *(_ref.i));
 		break;
 	case OPTION_KEY:
-		writer.write(writer.saveString(_id), (int)*(_ref.k));
+		writer.write(writer.saveString(_id), bindingNumber(*_ref.k));
 		break;
 	case OPTION_STRING:
 		writer.write(writer.saveString(_id), *(_ref.s));
@@ -238,7 +274,7 @@ int *OptionInfo::asInt() const
  * or throws an exception if it's not a key.
  * @return Pointer to the option.
  */
-SDLKey *OptionInfo::asKey() const
+SDL_Keycode *OptionInfo::asKey() const
 {
 	if (_type != OPTION_KEY)
 	{

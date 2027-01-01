@@ -7,6 +7,7 @@ import runpy
 import shutil
 import subprocess
 import tempfile
+from unittest.mock import patch
 
 root = Path(__file__).resolve().parents[2]
 scripts = runpy.run_path(str(root / "install.py"))
@@ -39,6 +40,31 @@ def executable(path, text):
     path.write_text(text)
     path.chmod(0o755)
 
+
+# Neither the installed game nor its SDL3 runtime may depend on the build
+# cache once the installation is copied. A stale SDL2 file must stay behind.
+with tempfile.TemporaryDirectory(prefix="OXCE3D portable ") as directory:
+    build = scripts["build_from_source"]
+    commands = []
+    with patch.dict(build.__globals__, check_tools=lambda: True, run=commands.append):
+        binary, mod = build(Path(directory), 2)
+    assert binary.parent.name.startswith("oxce3d-sdl3-")
+    assert "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON" in commands[0]
+    assert "-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib" in commands[0]
+    (binary / "standard").mkdir(parents=True)
+    (binary / "common").mkdir()
+    (binary / "openxcom").write_bytes(b"game")
+    libs = binary.parent / "lib"
+    libs.mkdir()
+    (libs / "libSDL3.so.0").write_bytes(b"runtime")
+    (libs / "libSDL2-2.0.so.0").write_bytes(b"obsolete")
+    target = Path(directory) / "game"
+    mod = binary.parent / "mod"
+    mod.mkdir()
+    scripts["install"](target, binary, binary, mod, None, None, False, portable=True)
+    shutil.rmtree(binary.parent)
+    assert (target / "lib/libSDL3.so.0").read_bytes() == b"runtime"
+    assert not (target / "lib/libSDL2-2.0.so.0").exists()
 
 with tempfile.TemporaryDirectory(prefix="OpenXcom3D Deck ") as directory:
     game = Path(directory)

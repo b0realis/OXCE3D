@@ -5,7 +5,7 @@
 import io, os, re, subprocess, sys, tarfile, urllib.request
 MIRROR = "https://geo.mirror.pkgbuild.com"
 D = sys.argv[1]
-WANT = sys.argv[2:] or ["glibc", "gcc-libs", "sdl12-compat", "sdl_image", "sdl_mixer", "sdl_gfx", "libglvnd"]
+WANT = sys.argv[2:] or ["glibc", "gcc-libs", "libglvnd"]
 os.makedirs(D + "/pkgs", exist_ok=True)
 os.makedirs(D + "/root", exist_ok=True)
 packages, provides = {}, {}

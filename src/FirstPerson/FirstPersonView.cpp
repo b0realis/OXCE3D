@@ -60,7 +60,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #ifdef __ANDROID__
 #include <fstream>
 #include <sstream>
@@ -916,7 +916,7 @@ void FirstPersonView::draw()
 					if (sum < darkest) { darkest = sum; black = (Uint8)index; }
 				}
 			}
-			SDL_FillRect(getSurface(), nullptr, black);
+			SDL_FillSurfaceRect(getSurface(), nullptr, black);
 			discardPicture();
 		}
 		return;

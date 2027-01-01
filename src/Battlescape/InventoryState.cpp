@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "../Engine/Input.h"
 #include "InventoryState.h"
 #include "InventoryLoadState.h"
 #include "InventorySaveState.h"
@@ -1047,7 +1048,7 @@ void InventoryState::btnGlobalEquipmentLayoutClick(Action *action)
 	// SDLK_0 = 48, SDLK_1 = 49, SDLK_9 = 57
 	// SDLK_0 selects the 10-th inventory layout
 	// by repeating a key you can load a layout from the next decade
-	const int sym = action->getDetails()->key.keysym.sym;
+	const int sym = action->getDetails()->key.key;
 	const int layout_no = (sym == 48) ? 10 : sym - 48;
 
 	if (sym == _prev_key && !_game->isCtrlPressed())
@@ -1717,11 +1718,11 @@ void InventoryState::refreshMouse()
 {
 	// send a mouse motion event to refresh any hover actions
 	int x, y;
-	SDL_GetMouseState(&x, &y);
-	SDL_WarpMouse(x+1, y);
+	Input::mouseState(&x, &y);
+	Input::warpMouse(x+1, y);
 
 	// move the mouse back to avoid cursor creep
-	SDL_WarpMouse(x, y);
+	Input::warpMouse(x, y);
 }
 
 void InventoryState::onClearInventory(Action *)
@@ -2121,11 +2122,11 @@ void InventoryState::handle(Action *action)
 {
 	State::handle(action);
 
-	if (action->getDetails()->type == SDL_KEYDOWN && !_btnQuickSearch->isFocused() && !_txtName->isFocused())
+	if (action->getDetails()->type == SDL_EVENT_KEY_DOWN && !_btnQuickSearch->isFocused() && !_txtName->isFocused())
 	{
 		// "ctrl+1..9" - save equipment
 		// "1..9" - load equipment
-		if (action->getDetails()->key.keysym.sym >= SDLK_0 && action->getDetails()->key.keysym.sym <= SDLK_9)
+		if (action->getDetails()->key.key >= SDLK_0 && action->getDetails()->key.key <= SDLK_9)
 		{
 			{
 				btnGlobalEquipmentLayoutClick(action);
@@ -2136,7 +2137,7 @@ void InventoryState::handle(Action *action)
 			_prev_key = 0, _key_repeats = 0;
 		}
 
-		if (action->getDetails()->key.keysym.sym == Options::keyInvClear)
+		if (action->getDetails()->key.key == Options::keyInvClear)
 		{
 			if (_game->isCtrlPressed() && _game->isAltPressed())
 			{
@@ -2146,13 +2147,13 @@ void InventoryState::handle(Action *action)
 	}
 
 #ifndef __MORPHOS__
-	if (Options::oxceThumbButtons && action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+	if (Options::oxceThumbButtons && action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 	{
-		if (action->getDetails()->button.button == SDL_BUTTON_X1)
+		if (action->getDetails()->button.button == Input::Extra1)
 		{
 			btnNextClick(action);
 		}
-		else if (action->getDetails()->button.button == SDL_BUTTON_X2)
+		else if (action->getDetails()->button.button == Input::Extra2)
 		{
 			btnPrevClick(action);
 		}

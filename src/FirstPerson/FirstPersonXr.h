@@ -67,7 +67,7 @@
 #include <utility>
 #include <vector>
 #include <jni.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "FirstPersonVr.h"
 
 namespace OpenXcom

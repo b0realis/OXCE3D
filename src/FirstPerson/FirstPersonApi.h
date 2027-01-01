@@ -186,8 +186,6 @@ double lastFlipTime();
 bool wantsFullColorDisplay();
 /// 3DIso (research): its extra "true colour" asks for the display in full colour too.
 void setIsoFullColour(bool wanted);
-/// Does the display keep its video mode when it is reset with its size, colour depth and flags as they were (our mod on)?
-bool keepsVideoMode();
 /// The game's 32-bit screen copied onto a full-colour display opened for the 3D view, magnified to the picture area (the engine's plain output).
 void flipFullColor(SDL_Surface *screen, SDL_Surface *display, int x, int y, int width, int height);
 /// Zoom::flipWithZoom's hook, with the engine's OpenGL output: draws the view asked for over the window.
@@ -214,8 +212,6 @@ bool beforeDisplay();
 /// The same, after the window would not open: true if that was through EGL as asked (SDL is left to its own way after,
 /// for good: try again).
 bool windowWouldNotOpen();
-/// OpenGL::setVSync's hook, where the window draws through EGL (no GLX, no WGL): its swap interval; false where it doesn't.
-bool setEglSwapInterval(int interval);
 
 
 // ---- The game's end (main.cpp) ----
@@ -692,7 +688,6 @@ inline void presentAtFlip(SDL_Surface *, int, int, int, int) { }
 inline void noteFlipTime(double) { }
 inline bool wantsFullColorDisplay() { return false; }
 inline void setIsoFullColour(bool) { }
-inline bool keepsVideoMode() { return false; }
 inline void flipFullColor(SDL_Surface *, SDL_Surface *, int, int, int, int) { }
 inline bool filterComposedView() { return false; }
 inline void presentAtFlipOpenGl(SDL_Surface *, int, int, int, int, int) { }
@@ -703,7 +698,6 @@ inline void presentOnCard(unsigned, void *, const SDL_Surface *, int, const SDL_
 inline void beforeWindowOpens(bool) { }
 inline bool beforeDisplay() { return false; }
 inline bool windowWouldNotOpen() { return false; }
-inline bool setEglSwapInterval(int) { return false; }
 inline FirstPersonMode *create(Game *, BattlescapeState *) { return nullptr; }
 inline void destroy(FirstPersonMode *) { }
 inline void think(FirstPersonMode *) { }

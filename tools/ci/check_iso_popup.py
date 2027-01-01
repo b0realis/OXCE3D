@@ -35,11 +35,10 @@ program = r'''
 #include <vector>
 // This fixture has no desktop controller. The native controller suite
 // exercises the wheel as part of the same blit on desktop SDL.
-#define SDL_VERSION_ATLEAST(major, minor, patch) 1
 struct SDL_Surface {};
 using Uint32 = unsigned;
 Uint32 SDL_GetTicks(){ static Uint32 now=0; return now+=16; }
-void SDL_FillRect(SDL_Surface*, void*, int) {}
+void SDL_FillSurfaceRect(SDL_Surface*, void*, int) {}
 namespace Options { const int baseYResolution = 180; }
 struct Surface {
     Surface(int w=320,int h=180):width(w),height(h){}
@@ -97,6 +96,7 @@ struct Game {
 unsigned generation=1;
 unsigned firstPersonGpuGeneration(){return generation;}
 namespace FirstPerson {
+    bool deckProfile() { return false; }
     unsigned presentedTexture=0;
     void presentOnCard(unsigned id,void*,SDL_Surface*,int,const int*) { presentedTexture=id; }
     const Surface *presented=nullptr; int lastPicture=-1;
@@ -112,6 +112,8 @@ struct Mode {
     bool _isoPipelined=false; int _isoPipeSize[2]={}; double _isoHudSlide=0;
     struct { bool modifierDrag=false, moved=false; } _isoFreeDrag;
     std::unordered_set<Surface*> _ownSurfaces;
+    struct { bool wheel = false; } _deck;
+    void drawDeck(SDL_Surface*) {}
     void drawOverlays(SDL_Surface*,bool,bool) {}
     void drawMovementReach(SDL_Surface*) {} // No movement key held in the popup regression.
     void drawIsoMapOverlay(bool) { _state->_map->draw(); } // (the map drawn for 3DIso's overlay pass)

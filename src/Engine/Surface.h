@@ -17,7 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <string>
 #include <vector>
 #include <memory>
@@ -158,8 +158,6 @@ public:
 	void drawPolygon(Sint16 *x, Sint16 *y, int n, Uint8 color);
 	/// Draws a textured polygon on the surface.
 	void drawTexturedPolygon(Sint16 *x, Sint16 *y, int n, Surface *texture, int dx, int dy);
-	/// Draws a string on the surface.
-	void drawString(Sint16 x, Sint16 y, const char *s, Uint8 color);
 	/// Sets the surface's palette.
 	virtual void setPalette(const SDL_Color *colors, int firstcolor = 0, int ncolors = 256);
 	/**
@@ -168,7 +166,7 @@ public:
 	 */
 	SDL_Color *getPalette() const
 	{
-		return _surface->format->palette->colors;
+		return SDL_GetSurfacePalette(_surface.get())->colors;
 	}
 	/// Sets the X position of the surface.
 	virtual void setX(int x);
@@ -251,7 +249,7 @@ public:
 	 */
 	const Uint8 *getRaw(int x, int y) const
 	{
-		return (Uint8 *)_surface->pixels + (y * _surface->pitch + x * _surface->format->BytesPerPixel);
+		return (Uint8 *)_surface->pixels + (y * _surface->pitch + x * SDL_BYTESPERPIXEL(_surface->format));
 	}
 	/**
 	 * Returns the pointer to a specified pixel in the surface.
@@ -261,7 +259,7 @@ public:
 	 */
 	Uint8 *getRaw(int x, int y)
 	{
-		return (Uint8 *)_surface->pixels + (y * _surface->pitch + x * _surface->format->BytesPerPixel);
+		return (Uint8 *)_surface->pixels + (y * _surface->pitch + x * SDL_BYTESPERPIXEL(_surface->format));
 	}
 	/**
 	 * Returns the internal SDL_Surface for SDL calls.

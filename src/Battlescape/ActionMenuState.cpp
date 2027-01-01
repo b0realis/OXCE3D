@@ -218,7 +218,7 @@ void ActionMenuState::init()
  * @param name Action description.
  * @param id Pointer to the new item ID.
  */
-void ActionMenuState::addItem(BattleActionType ba, const std::string &name, int *id, SDLKey key)
+void ActionMenuState::addItem(BattleActionType ba, const std::string &name, int *id, SDL_Keycode key)
 {
 	std::string s1, s2;
 	int acc = BattleUnit::getFiringAccuracy(BattleActionAttack::GetBeforeShoot(ba, _action->actor, _action->weapon), _game->getMod());
@@ -243,13 +243,13 @@ void ActionMenuState::addItem(BattleActionType ba, const std::string &name, int 
 void ActionMenuState::handle(Action *action)
 {
 	State::handle(action);
-	if (action->getDetails()->type == SDL_MOUSEBUTTONDOWN && _game->isRightClick(action))
+	if (action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN && _game->isRightClick(action))
 	{
 		_game->popState();
 	}
-	else if (action->getDetails()->type == SDL_KEYDOWN)
+	else if (action->getDetails()->type == SDL_EVENT_KEY_DOWN)
 	{
-		auto key = action->getDetails()->key.keysym.sym;
+		auto key = action->getDetails()->key.key;
 		if (key == Options::keyCancel || key == Options::keyBattleUseLeftHand || key == Options::keyBattleUseRightHand)
 		{
 			if (key != Options::keyBattleActionItem1 &&

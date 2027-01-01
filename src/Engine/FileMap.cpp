@@ -52,116 +52,39 @@
 #define MINIZ_NO_STDIO
 #include "../../libs/miniz/miniz.h"
 
-extern "C"
+// A memory stream borrows its buffer by default. Give SDL the correct
+// deallocator for each source and let closing the stream free it once.
+static SDL_IOStream *ownedStream(void *data, size_t size, SDL_free_func release)
 {
-
-int mzops_close(struct SDL_RWops *context) {
-	if (context) {
-		if (context->hidden.mem.base) {
-			mz_free(context->hidden.mem.base);
-		}
-		SDL_FreeRW(context);
+	if (!data) return nullptr;
+	auto *stream = SDL_IOFromConstMem(data, size);
+	if (stream && SDL_SetPointerProperty(SDL_GetIOProperties(stream),
+		SDL_PROP_IOSTREAM_MEMORY_FREE_FUNC_POINTER, reinterpret_cast<void *>(release)))
+	{
+		return stream;
 	}
-	return 0;
-}
-SDL_RWops *SDL_RWFromMZ(mz_zip_archive *zip, mz_uint file_index) {
-	size_t size;
-	void *data = mz_zip_reader_extract_to_heap(zip, file_index, &size, 0);
-	if (data == NULL) {
-		SDL_SetError("miniz extract: %s", mz_zip_get_error_string(mz_zip_get_last_error(zip)));
-		return NULL;
-	}
-	SDL_RWops *rv = SDL_RWFromConstMem(data, size);
-	rv->close = mzops_close;
-	return rv;
+	if (stream) SDL_CloseIO(stream);
+	release(data);
+	return nullptr;
 }
 
-/* helpers that are already present in SDL2 */
-#if !SDL_VERSION_ATLEAST(2,0,0)
-Uint8 SDL_ReadU8(SDL_RWops *src) {
-	Uint8 px = 0;
-	SDL_RWread(src, &px, 1, 1);
-	return px;
-}
-Sint64 SDL_RWsize(SDL_RWops *src) {
-	auto curpos = SDL_RWtell(src);
-	auto rv = SDL_RWseek(src, 0, RW_SEEK_END);
-	SDL_RWseek(src, curpos, RW_SEEK_SET);
-	return rv;
-}
-#endif
-#if !SDL_VERSION_ATLEAST(2,0,6)
-void *SDL_LoadFile_RW(SDL_RWops *src, size_t *datasize, int freesrc)
+static SDL_IOStream *zipStream(mz_zip_archive *zip, mz_uint index)
 {
-	const int FILE_CHUNK_SIZE = 1024;
-	Sint64 size;
-	Sint64 size_read, size_total;
-	void *data = NULL, *newdata;
-	if (!src) {
-		SDL_SetError("SDL_LoadFile_RW(): src==NULL");
-		return NULL;
-	}
-
-	bool wholeFile = true;
-	size = SDL_RWsize(src);
-	if (size < 0) {
-		size = FILE_CHUNK_SIZE;
-		wholeFile = false;
-	}
-	data = SDL_malloc((size_t)(size + 1));
-
-	size_total = 0;
-	for (;;) {
-		if ((((Sint64)size_total) + FILE_CHUNK_SIZE) > size) {
-			size = (size_total + FILE_CHUNK_SIZE);
-			newdata = SDL_realloc(data, (size_t)(size + 1));
-			if (!newdata) {
-				SDL_free(data);
-				data = NULL;
-				SDL_OutOfMemory();
-				goto done;
-			}
-		data = newdata;
-	}
-
-	size_read = SDL_RWread(src, (char *)data+size_total, 1, (size_t)(size-size_total));
-	if (size_read == 0) {
-			break;
-		}
-			if (size_read == -1) {
-				break;
-			}
-		size_total += size_read;
-		if (wholeFile) {
-			break;
-		}
-	}
-
-	if (datasize) {
-		*datasize = size_total;
-	}
-	((char *)data)[size_total] = '\0';
-
-	done:
-	if (freesrc && src) {
-		SDL_RWclose(src);
-	}
-	return data;
+	size_t size = 0;
+	void *data = mz_zip_reader_extract_to_heap(zip, index, &size, 0);
+	if (!data) SDL_SetError("miniz extract: %s", mz_zip_get_error_string(mz_zip_get_last_error(zip)));
+	return ownedStream(data, size, mz_free);
 }
-#endif
-
-/* miniz to SDL_rwops helpers */
 
 static size_t mz_rwops_read_func(void *vops, mz_uint64 file_ofs, void *pBuf, size_t n) {
-	SDL_RWops *rwops = (SDL_RWops *)vops;
-	Sint64 size_seek = SDL_RWseek(rwops, file_ofs, SEEK_SET);
+	SDL_IOStream *rwops = (SDL_IOStream *)vops;
+	Sint64 size_seek = SDL_SeekIO(rwops, file_ofs, SDL_IO_SEEK_SET);
 	if (size_seek != (Sint64)file_ofs) { return 0; }
-	int size_read = SDL_RWread(rwops, pBuf, 1, n);
-	return size_read;
+	return SDL_ReadIO(rwops, pBuf, n);
 }
-static mz_bool mz_zip_reader_init_rwops(mz_zip_archive *pZip, SDL_RWops *rwops) {
+static mz_bool mz_zip_reader_init_rwops(mz_zip_archive *pZip, SDL_IOStream *rwops) {
 	if (!rwops) { return false; }
-	Sint64 size = SDL_RWsize(rwops);
+	Sint64 size = SDL_GetIOSize(rwops);
 	mz_zip_zero_struct(pZip);
 	pZip->m_pRead = mz_rwops_read_func;
 	pZip->m_pIO_opaque = rwops;
@@ -170,10 +93,8 @@ static mz_bool mz_zip_reader_init_rwops(mz_zip_archive *pZip, SDL_RWops *rwops) 
 static mz_bool mz_zip_reader_end_rwops(mz_zip_archive *pZip) {
 	if (!pZip) { return false; }
 	if (!pZip->m_pIO_opaque) { return false; }
-	SDL_RWclose((SDL_RWops *)(pZip->m_pIO_opaque));
+	SDL_CloseIO((SDL_IOStream *)(pZip->m_pIO_opaque));
 	return mz_zip_reader_end(pZip);
-}
-
 }
 
 namespace OpenXcom
@@ -212,59 +133,24 @@ static inline std::string concatOptionalPaths(const std::string& basePath, const
 
 FileRecord::FileRecord() : fullpath(""), zip(NULL), findex(0) { }
 
-SDL_RWops *FileRecord::getRWops() const
+SDL_IOStream *FileRecord::getRWops() const
 {
-	SDL_RWops *rv;
+	SDL_IOStream *rv;
 	if (zip != NULL) {
-		rv = SDL_RWFromMZ((mz_zip_archive *)zip, findex);
+		rv = zipStream((mz_zip_archive *)zip, findex);
 	} else {
-		rv = SDL_RWFromFile(fullpath.c_str(), "rb");
+		rv = SDL_IOFromFile(fullpath.c_str(), "rb");
 	}
 	if (!rv) { Log(LOG_ERROR) << "FileRecord::getRWops(): err=" << SDL_GetError(); }
 	return rv;
 }
 
-SDL_RWops *FileRecord::getRWopsReadAll() const
+SDL_IOStream *FileRecord::getRWopsReadAll() const
 {
-	SDL_RWops *rv;
-	if (zip != NULL)
-	{
-		rv = SDL_RWFromMZ((mz_zip_archive *)zip, findex);
-	}
-	else
-	{
-		rv = SDL_RWFromFile(fullpath.c_str(), "rb");
-		if (rv)
-		{
-			size_t size = 0;
-			auto data = SDL_LoadFile_RW(rv, &size, SDL_TRUE);
-			if (data)
-			{
-				rv = SDL_RWFromConstMem(data, size);
-
-				//close callback
-				rv->close = [](struct SDL_RWops *context)
-				{
-					if (context)
-					{
-						//HACK: technically speaking `hidden` is an implementation detail, but we need to use it to deallocate memory (similar to `mzops_close`)
-						if (context->hidden.mem.base)
-						{
-							SDL_free(context->hidden.mem.base);
-						}
-						SDL_FreeRW(context);
-					}
-					return 0;
-				};
-			}
-			else
-			{
-				rv = nullptr;
-			}
-		}
-	}
-	if (!rv) { Log(LOG_ERROR) << "FileRecord::getRWopsReadAll(): err=" << SDL_GetError(); }
-	return rv;
+	if (zip) return getRWops();
+	size_t size = 0;
+	auto *data = SDL_LoadFile(fullpath.c_str(), &size);
+	return ownedStream(data, size, SDL_free);
 }
 
 std::unique_ptr<std::istream> FileRecord::getIStream() const
@@ -365,7 +251,7 @@ static bool isRuleset(const std::string& fname)
 
 typedef std::unordered_map<std::string, FileRecord> FileSet;
 static const NameSet emptySet;
-static mz_zip_archive *newZipContext(const std::string& log_ctx, SDL_RWops *rwops);
+static mz_zip_archive *newZipContext(const std::string& log_ctx, SDL_IOStream *rwops);
 
 struct VFSLayer {
 	std::string fullpath;				// the origin
@@ -427,21 +313,21 @@ struct VFSLayer {
 	*/
 	bool mapZipFile(const std::string& zippath, const std::string& prefix, bool ignore_ruls = false) {
 		std::string log_ctx = "mapZipFile(" + zippath + ",  '" + prefix + "',  '" + (ignore_ruls ? "true" : "false") + "'): ";
-		SDL_RWops *rwops = SDL_RWFromFile(zippath.c_str(), "r");
+		SDL_IOStream *rwops = SDL_IOFromFile(zippath.c_str(), "r");
 		if (!rwops) {
 			Log(LOG_WARNING) << log_ctx << "Ignoring zip '" << zippath << "': " << SDL_GetError();
 			return false;
 		}
 		return mapZipFileRW(rwops, zippath, prefix, ignore_ruls);
 	}
-	/** maps a zipped moddir from an SDL_RWops
-	* @param rwops - SDL_RWops with the zip data
+	/** maps a zipped moddir from an SDL_IOStream
+	* @param rwops - SDL_IOStream with the zip data
 	* @param zipppath - the file path to associate this with
 	* @param prefix - prefix in the .zip in case there are multiple mods in a single .zip. Has to have the trailing slash.
 	* @param ignore_ruls - skip rulesets
 	* @return - did we map anything (false, i.e if failed to unzip)
 	*/
-	bool mapZipFileRW(SDL_RWops *rwops, const std::string& zippath, const std::string& prefix, bool ignore_ruls = false) {
+	bool mapZipFileRW(SDL_IOStream *rwops, const std::string& zippath, const std::string& prefix, bool ignore_ruls = false) {
 		std::string log_ctx = "mapZipFileRW(rwops, '" + zippath + "', '" + prefix + "',  '" + (ignore_ruls ? "true" : "false") + "'): ";
 		mz_zip_archive *zip = newZipContext(log_ctx, rwops);
 		if (!zip) { return false; }
@@ -716,7 +602,7 @@ static void ModsAvailableAdd(std::unique_ptr<ModRecord>&& mrec)
 
 const RSOrder &getRulesets() { return TheVFS.get_rulesets(); }
 
-static mz_zip_archive *newZipContext(const std::string& log_ctx, SDL_RWops *rwops) {
+static mz_zip_archive *newZipContext(const std::string& log_ctx, SDL_IOStream *rwops) {
 	mz_zip_archive *zip = (mz_zip_archive *) SDL_malloc(sizeof(mz_zip_archive));
 	if (!zip) {
 		Log(LOG_FATAL) << log_ctx << ": " << SDL_GetError();
@@ -725,7 +611,7 @@ static mz_zip_archive *newZipContext(const std::string& log_ctx, SDL_RWops *rwop
 	if (!mz_zip_reader_init_rwops(zip, rwops)) {
 		// whoa, no opening the file
 		Log(LOG_WARNING) << log_ctx << "Ignoring zip: " << mz_zip_get_error_string(mz_zip_get_last_error(zip));
-		SDL_RWclose(rwops);
+		SDL_CloseIO(rwops);
 		SDL_free(zip);
 		return NULL;
 	}
@@ -816,7 +702,7 @@ static bool mapExtResources(ModRecord *mrec, const std::string& basename, bool e
 	std::string log_ctx = "FileMap::mapExtResources(" + modId + ", " + basename + "): ";
 	bool mapped_anything = false;
 	std::string zipname = basename + ".zip";
-	SDL_RWops *embedded_rwops = NULL;
+	SDL_IOStream *embedded_rwops = NULL;
 	if (zipname == "common.zip" || zipname == "standard.zip") {
 		embedded_rwops = CrossPlatform::getEmbeddedAsset(zipname);
 	}
@@ -914,10 +800,10 @@ static void mapZippedMod(mz_zip_archive *zip, const std::string& zipfname, const
 	ModsAvailableAdd(std::move(mrec));
 }
 /** now this scans a zip of mods or of a single mod
- * @param rwops - SDL_RWops to the zip data
+ * @param rwops - SDL_IOStream to the zip data
  * @param fullpath - full path to associate with the .zip.
  */
-void scanModZipRW(SDL_RWops *rwops, const std::string& fullpath) {
+void scanModZipRW(SDL_IOStream *rwops, const std::string& fullpath) {
 	std::string log_ctx = "scanModZipRW(rwops, " + fullpath + "): ";
 	mz_zip_archive *mzip = newZipContext(log_ctx, rwops);
 
@@ -953,7 +839,7 @@ void scanModZipRW(SDL_RWops *rwops, const std::string& fullpath) {
  */
 void scanModZip(const std::string& fullpath) {
 	std::string log_ctx = "scanModZip(" + fullpath + "): ";
-	SDL_RWops *rwops = SDL_RWFromFile(fullpath.c_str(), "r");
+	SDL_IOStream *rwops = SDL_IOFromFile(fullpath.c_str(), "r");
 	if (!rwops) {
 		Log(LOG_WARNING) << log_ctx << "Ignoring zip: " << SDL_GetError();
 		return;
@@ -965,7 +851,7 @@ void scanModZip(const std::string& fullpath) {
  * @param rwops - .zip file
  * @param fullpath - what to extract, case and slash - insensitive
  */
-SDL_RWops *zipGetFileByName(const std::string& zipfile, const std::string& fullpath) {
+SDL_IOStream *zipGetFileByName(const std::string& zipfile, const std::string& fullpath) {
 	std::string log_ctx = "zipGetFileByName(rwops, " + zipfile + ", " + fullpath + "): ";
 	std::string sanpath = fullpath;
 	if (!sanitizeZipEntryName(sanpath)) {
@@ -973,9 +859,9 @@ SDL_RWops *zipGetFileByName(const std::string& zipfile, const std::string& fullp
 		return NULL;
 	}
 	Unicode::lowerCase(sanpath);
-	SDL_RWops *rwops = SDL_RWFromFile(zipfile.c_str(), "rb");
+	SDL_IOStream *rwops = SDL_IOFromFile(zipfile.c_str(), "rb");
 	if (!rwops) {
-		Log(LOG_ERROR) << log_ctx << "SDL_RWFromFile(): " << SDL_GetError();
+		Log(LOG_ERROR) << log_ctx << "SDL_IOFromFile(): " << SDL_GetError();
 		return NULL;
 	}
 	mz_zip_archive *mzip = (mz_zip_archive *) SDL_malloc(sizeof(mz_zip_archive));
@@ -985,7 +871,7 @@ SDL_RWops *zipGetFileByName(const std::string& zipfile, const std::string& fullp
 	}
 	if (!mz_zip_reader_init_rwops(mzip, rwops)) {
 		Log(LOG_ERROR) << log_ctx << "Bad zip: " << mz_zip_get_error_string(mz_zip_get_last_error(mzip));
-		SDL_RWclose(rwops);
+		SDL_CloseIO(rwops);
 		SDL_free(mzip);
 		return NULL;
 	}
@@ -1007,19 +893,19 @@ SDL_RWops *zipGetFileByName(const std::string& zipfile, const std::string& fullp
 		}
 		Unicode::lowerCase(somepath);
 		if (sanpath == somepath) { // gotcha
-			SDL_RWops *rv = SDL_RWFromMZ(mzip, fi);
+			SDL_IOStream *rv = zipStream(mzip, fi);
 			if (!rv) {
 				Log(LOG_ERROR) << log_ctx << "Unzip failed: " << SDL_GetError();
 			}
 			mz_zip_reader_end(mzip);
-			SDL_RWclose(rwops);
+			SDL_CloseIO(rwops);
 			SDL_free(mzip);
 			return rv;
 		}
 	}
 	Log ( LOG_ERROR ) << log_ctx << "File not found in the .zip";
 	mz_zip_reader_end(mzip);
-	SDL_RWclose(rwops);
+	SDL_CloseIO(rwops);
 	SDL_free(mzip);
 	return NULL;
 }
@@ -1295,11 +1181,11 @@ const FileRecord *at(const std::string &relativeFilePath) {
 	return frec;
 }
 
-SDL_RWops *getRWops(const std::string &relativeFilePath)
+SDL_IOStream *getRWops(const std::string &relativeFilePath)
 {
 	return at(relativeFilePath)->getRWops();
 }
-SDL_RWops *getRWopsReadAll(const std::string &relativeFilePath)
+SDL_IOStream *getRWopsReadAll(const std::string &relativeFilePath)
 {
 	return at(relativeFilePath)->getRWopsReadAll();
 }

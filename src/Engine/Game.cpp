@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "../Engine/Input.h"
 #include "Game.h"
 #include <typeinfo>
 #if defined(__GNUG__) && !defined(_MSC_VER)
@@ -27,7 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <sstream>
-#include <SDL_mixer.h>
+#include "Audio.h"
 #include "State.h"
 #include "Screen.h"
 #include "Sound.h"
@@ -85,7 +86,8 @@ Game::Game(const std::string &title) : _screen(0), _cursor(0), _lang(0), _save(0
 	Options::mute = false;
 
 	// Initialize SDL
-	if (SDL_Init(SDL_INIT_VIDEO) < 0)
+	SDL_SetHint(SDL_HINT_RETURN_KEY_HIDES_IME, "1");
+	if (!SDL_Init(SDL_INIT_VIDEO))
 	{
 		Log(LOG_ERROR) << SDL_GetError();
 		Log(LOG_WARNING) << "No video detected, quit.";
@@ -96,29 +98,11 @@ Game::Game(const std::string &title) : _screen(0), _cursor(0), _lang(0), _save(0
 	// Initialize SDL_mixer
 	initAudio();
 
-	// trap the mouse inside the window
-	SDL_WM_GrabInput(Options::captureMouse);
-
-	// Set the window icon
-	CrossPlatform::setWindowIcon(IDI_ICON1, "openxcom.png");
-
-	// Set the window caption
-	SDL_WM_SetCaption(title.c_str(), 0);
-
-	// Set up unicode
-	SDL_EnableUNICODE(1);
 	Unicode::getUtf8Locale();
-
-	// Create display
-	_screen = new Screen();
-
-	// Create cursor
+	_screen = new Screen(title);
+	SDL_SetWindowMouseGrab(_screen->getWindow(), Options::captureMouse);
 	_cursor = new Cursor(9, 13);
-
-	// Create invisible hardware cursor to workaround bug with absolute positioning pointing devices
-	SDL_ShowCursor(SDL_ENABLE);
-	Uint8 cursor = 0;
-	SDL_SetCursor(SDL_CreateCursor(&cursor, &cursor, 1,1,0,0));
+	SDL_HideCursor(); // The game draws its own cursor.
 
 	// Create fps counter
 	_fpsCounter = new FpsCounter(15, 5, 0, 0);
@@ -143,7 +127,6 @@ Game::~Game()
 		delete state;
 	}
 
-	SDL_FreeCursor(SDL_GetCursor());
 
 	delete _cursor;
 	delete _lang;
@@ -152,7 +135,7 @@ Game::~Game()
 	delete _screen;
 	delete _fpsCounter;
 
-	Mix_CloseAudio();
+	Audio::shutdown();
 
 	SDL_Quit();
 }
@@ -168,10 +151,10 @@ void Game::run()
 	static const ApplicationState kbFocusRun[4] = { RUNNING, RUNNING, SLOWED, PAUSED };
 	static const ApplicationState stateRun[4] = { SLOWED, PAUSED, PAUSED, PAUSED };
 	// this will avoid processing SDL's resize event on startup, workaround for the heap allocation error it causes.
-	bool startupEvent = Options::allowResize;
+	Input::EventPump input;
 	Uint32 lastMouseMoveEvent = 0;
-	Sint16 xrel = 0;
-	Sint16 yrel = 0;
+	float xrel = 0;
+	float yrel = 0;
 
 	while (!_quit)
 	{
@@ -193,10 +176,10 @@ void Game::run()
 			_states.back()->resetAll();
 
 			// Refresh mouse position
-			SDL_Event ev;
+			SDL_Event ev{};
 			int x, y;
-			SDL_GetMouseState(&x, &y);
-			ev.type = SDL_MOUSEMOTION;
+			Input::mouseState(&x, &y);
+			ev.type = SDL_EVENT_MOUSE_MOTION;
 			ev.motion.x = x;
 			ev.motion.y = y;
 			Action action = Action(&ev, _screen->getXScale(), _screen->getYScale(), _screen->getCursorTopBlackBand(), _screen->getCursorLeftBlackBand());
@@ -204,74 +187,57 @@ void Game::run()
 		}
 
 		// Process events
-		while (SDL_PollEvent(&_event))
+		while (input.poll(_event, _screen->getWindow(), _states.back()->getFocusedTextEdit() != nullptr))
 		{
+			auto *window = _screen->getWindow();
+			if (_event.type >= SDL_EVENT_WINDOW_FIRST && _event.type <= SDL_EVENT_WINDOW_LAST &&
+				_event.window.windowID != SDL_GetWindowID(window)) continue;
 			FirstPerson::controllerPhysicalEvent(_event);
+			// The controller samples its axes and sensors once per frame.
+			if (_event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION && _event.type < SDL_EVENT_FINGER_DOWN) continue;
 			if (CrossPlatform::isQuitShortcut(_event))
-				_event.type = SDL_QUIT;
+				_event.type = SDL_EVENT_QUIT;
 			switch (_event.type)
 			{
-				case SDL_QUIT:
+				case SDL_EVENT_QUIT:
 					quit();
 					break;
-				case SDL_ACTIVEEVENT:
-					// An event other than SDL_APPMOUSEFOCUS change happened.
-					if (reinterpret_cast<SDL_ActiveEvent*>(&_event)->state & ~SDL_APPMOUSEFOCUS)
+				case SDL_EVENT_WINDOW_MINIMIZED:
+				case SDL_EVENT_WINDOW_RESTORED:
+				case SDL_EVENT_WINDOW_FOCUS_GAINED:
+				case SDL_EVENT_WINDOW_FOCUS_LOST:
+				{
+					_fpsCounter->resetSample();
+					const auto flags = SDL_GetWindowFlags(window);
+					const bool focused = (flags & SDL_WINDOW_INPUT_FOCUS) && !(flags & SDL_WINDOW_MINIMIZED);
+					runningState = focused ? RUNNING : (flags & SDL_WINDOW_MINIMIZED ? stateRun : kbFocusRun)[Options::pauseMode];
+					if (Options::backgroundMute)
 					{
-						_fpsCounter->resetSample(); // Don't report lost focus as a rendering hitch.
-						Uint8 currentState = SDL_GetAppState();
-						// Game is minimized
-						if (!(currentState & SDL_APPACTIVE))
-						{
-							runningState = stateRun[Options::pauseMode];
-							if (Options::backgroundMute)
-							{
-								setVolume(0, 0, 0);
-							}
-						}
-						// Game is not minimized but has no keyboard focus.
-						else if (!(currentState & SDL_APPINPUTFOCUS))
-						{
-							runningState = kbFocusRun[Options::pauseMode];
-							if (Options::backgroundMute)
-							{
-								setVolume(0, 0, 0);
-							}
-						}
-						// Game has keyboard focus.
-						else
-						{
-							runningState = RUNNING;
-							if (Options::backgroundMute)
-							{
-								setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);
-							}
-						}
+						if (focused) setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);
+						else setVolume(0, 0, 0);
 					}
 					break;
-				case SDL_VIDEORESIZE:
-					if (Options::allowResize)
+				}
+				case SDL_EVENT_WINDOW_RESIZED:
+				{
+					int width, height;
+					// Ignore superseded sizes and notifications from our own reset.
+					if (!Options::allowResize || !SDL_GetWindowSize(window, &width, &height) ||
+						width != _event.window.data1 || height != _event.window.data2 ||
+						(width == Options::displayWidth && height == Options::displayHeight)) break;
+					Options::newDisplayWidth = Options::displayWidth = std::max<int>(Screen::ORIGINAL_WIDTH, width);
+					Options::newDisplayHeight = Options::displayHeight = std::max<int>(Screen::ORIGINAL_HEIGHT, height);
+					int dX = 0, dY = 0;
+					Screen::updateScale(Options::battlescapeScale, Options::baseXBattlescape, Options::baseYBattlescape, false);
+					Screen::updateScale(Options::geoscapeScale, Options::baseXGeoscape, Options::baseYGeoscape, false);
+					for (auto* state : _states)
 					{
-						if (!startupEvent)
-						{
-							Options::newDisplayWidth = Options::displayWidth = std::max(Screen::ORIGINAL_WIDTH, _event.resize.w);
-							Options::newDisplayHeight = Options::displayHeight = std::max(Screen::ORIGINAL_HEIGHT, _event.resize.h);
-							int dX = 0, dY = 0;
-							Screen::updateScale(Options::battlescapeScale, Options::baseXBattlescape, Options::baseYBattlescape, false);
-							Screen::updateScale(Options::geoscapeScale, Options::baseXGeoscape, Options::baseYGeoscape, false);
-							for (auto* state : _states)
-							{
-								state->resize(dX, dY);
-							}
-							_screen->resetDisplay();
-						}
-						else
-						{
-							startupEvent = false;
-						}
+						state->resize(dX, dY);
 					}
+					_screen->resetDisplay();
 					break;
-				case SDL_MOUSEMOTION:
+				}
+				case SDL_EVENT_MOUSE_MOTION:
 					if (Options::oxceThrottleMouseMoveEvent > 0)
 					{
 						Uint32 last = SDL_GetTicks();
@@ -290,8 +256,8 @@ void Game::run()
 						_event.motion.yrel += std::exchange(yrel, 0);
 					}
 					FALLTHROUGH;
-				case SDL_MOUSEBUTTONDOWN:
-				case SDL_MOUSEBUTTONUP:
+				case SDL_EVENT_MOUSE_BUTTON_DOWN:
+				case SDL_EVENT_MOUSE_BUTTON_UP:
 					// Skip mouse events if they're disabled
 					if (!_mouseActive) continue;
 					// re-gain focus on mouse-over or keypress.
@@ -303,16 +269,16 @@ void Game::run()
 					_screen->handle(&action);
 					_cursor->handle(&action);
 					_fpsCounter->handle(&action);
-					if (action.getDetails()->type == SDL_KEYDOWN)
+					if (action.getDetails()->type == SDL_EVENT_KEY_DOWN)
 					{
 						// "ctrl-g" grab input
-						if (action.getDetails()->key.keysym.sym == SDLK_g && isCtrlPressed())
+						if (action.getDetails()->key.key == SDLK_G && isCtrlPressed())
 						{
-							Options::captureMouse = (SDL_GrabMode)(!Options::captureMouse);
-							SDL_WM_GrabInput(Options::captureMouse);
+							Options::captureMouse = (bool)(!Options::captureMouse);
+							SDL_SetWindowMouseGrab(window, Options::captureMouse);
 						}
 						// "ctrl-n" notes UI
-						else if (action.getDetails()->key.keysym.sym == SDLK_n && isCtrlPressed() && !isAltPressed())
+						else if (action.getDetails()->key.key == SDLK_N && isCtrlPressed() && !isAltPressed())
 						{
 							if (_save && !containsNotesState())
 							{
@@ -331,12 +297,12 @@ void Game::run()
 						}
 						else if (Options::debug)
 						{
-							if (action.getDetails()->key.keysym.sym == SDLK_t && isCtrlPressed())
+							if (action.getDetails()->key.key == SDLK_T && isCtrlPressed())
 							{
 								pushState(new TestState);
 							}
 							// "ctrl-u" debug UI
-							else if (action.getDetails()->key.keysym.sym == SDLK_u && isCtrlPressed())
+							else if (action.getDetails()->key.key == SDLK_U && isCtrlPressed())
 							{
 								Options::debugUi = !Options::debugUi;
 								_states.back()->redrawText();
@@ -366,7 +332,7 @@ void Game::run()
 			if (Options::FPS > 0 && !(Options::useOpenGL && Options::vSyncForOpenGL))
 			{
 				// Update our FPS delay time based on the time of the last draw.
-				int fps = SDL_GetAppState() & SDL_APPINPUTFOCUS ? Options::FPS : Options::FPSInactive;
+				int fps = SDL_GetWindowFlags(_screen->getWindow()) & SDL_WINDOW_INPUT_FOCUS ? Options::FPS : Options::FPSInactive;
 
 				_timeUntilNextFrame = (1000.0f / fps) - (SDL_GetTicks() - _timeOfLastFrame);
 			}
@@ -421,17 +387,8 @@ void Game::run()
  * cursor where it was when it was captured (the first time: in the middle of the window) as
  * soon as another state is on top.
  *
- * Giving it back is one move of the pointer and no more. While the mouse is captured SDL
- * adds its movements up to a place of its own and, when the capture ends, puts the pointer
- * there; SDL_WarpMouse then moves it to the place noted here, and SDL reports that as a
- * movement, which the cursor and the states follow like any other. The game's own cursor is
- * also placed at once, since it is shown at once and that report is read a frame later.
- * (Nothing else is done about the pointer, on purpose. On a Mac's Retina display SDL 1.2's
- * stand-in put the pointer at twice the place asked for, which looked like many faults at
- * once: the cursor in the bottom right, a cursor that jumped after looking around, a mouse
- * that turned nothing until a click. That is put right where it was wrong, in the stand-in
- * the Mac app carries: tools/macos/sdl12-compat-hidpi-warp.patch. Checks and second tries
- * added here against it only got in each other's way, and are gone.)
+ * Position the software cursor on release too. SDL reports the actual warp
+ * on a later frame, after the cursor has already become visible.
  * @param capture Should the mouse be captured?
  */
 void Game::updateMouseCapture(bool capture)
@@ -440,30 +397,34 @@ void Game::updateMouseCapture(bool capture)
 	{
 		return;
 	}
+	if (capture) Input::mouseState(&_freeMouseX, &_freeMouseY);
+	auto *window = _screen->getWindow();
+	if (!SDL_SetWindowRelativeMouseMode(window, capture))
+	{
+		Log(LOG_WARNING) << "Relative mouse mode: " << SDL_GetError();
+		return;
+	}
 	_mouseCaptured = capture;
 	if (capture)
 	{
-		SDL_GetMouseState(&_freeMouseX, &_freeMouseY);
 		_cursor->setHidden(true);
-		SDL_ShowCursor(SDL_DISABLE);
-		SDL_WM_GrabInput(SDL_GRAB_ON);
+		SDL_SetWindowMouseGrab(window, true);
 	}
 	else
 	{
-		SDL_WM_GrabInput(Options::captureMouse);
-		SDL_ShowCursor(SDL_ENABLE);
-		const SDL_Surface *video = SDL_GetVideoSurface();
-		if (video)
+		SDL_SetWindowMouseGrab(window, Options::captureMouse);
+		int width, height;
+		if (SDL_GetWindowSize(window, &width, &height))
 		{
-			if (_freeMouseX < 0 || _freeMouseY < 0 || _freeMouseX >= video->w || _freeMouseY >= video->h)
+			if (_freeMouseX < 0 || _freeMouseY < 0 || _freeMouseX >= width || _freeMouseY >= height)
 			{
-				_freeMouseX = video->w / 2;
-				_freeMouseY = video->h / 2;
+				_freeMouseX = width / 2;
+				_freeMouseY = height / 2;
 			}
-			SDL_WarpMouse(_freeMouseX, _freeMouseY);
+			SDL_WarpMouseInWindow(window, _freeMouseX, _freeMouseY);
 			SDL_Event placed;
 			memset(&placed, 0, sizeof(placed));
-			placed.type = SDL_MOUSEMOTION;
+			placed.type = SDL_EVENT_MOUSE_MOTION;
 			placed.motion.x = (Uint16)_freeMouseX;
 			placed.motion.y = (Uint16)_freeMouseY;
 			Action placing = Action(&placed, _screen->getXScale(), _screen->getYScale(), _screen->getCursorTopBlackBand(), _screen->getCursorLeftBlackBand());
@@ -502,9 +463,9 @@ void Game::quit()
 /**
  * Changes the audio volume of the music and
  * sound effect channels.
- * @param sound Sound volume, from 0 to MIX_MAX_VOLUME.
- * @param music Music volume, from 0 to MIX_MAX_VOLUME.
- * @param ui UI volume, from 0 to MIX_MAX_VOLUME.
+ * @param sound Sound volume, from 0 to Audio::MaxVolume.
+ * @param music Music volume, from 0 to Audio::MaxVolume.
+ * @param ui UI volume, from 0 to Audio::MaxVolume.
  */
 void Game::setVolume(int sound, int music, int ui)
 {
@@ -512,37 +473,36 @@ void Game::setVolume(int sound, int music, int ui)
 	{
 		if (sound >= 0)
 		{
-			sound = volumeExponent(sound) * (double)SDL_MIX_MAXVOLUME;
-			Mix_Volume(-1, sound);
+			sound = volumeExponent(sound) * (double)Audio::MaxVolume;
+			Audio::setVolume(-1, sound);
 			if (_save && _save->getSavedBattle())
 			{
-				Mix_Volume(3, sound * _save->getSavedBattle()->getAmbientVolume());
+				Audio::setVolume(3, sound * _save->getSavedBattle()->getAmbientVolume());
 			}
 			else
 			{
 				// channel 3: reserved for ambient sound effect.
-				Mix_Volume(3, sound / 2);
+				Audio::setVolume(3, sound / 2);
 			}
 			// channel 4: reserved for unit responses
-			Mix_Volume(4, sound);
+			Audio::setVolume(4, sound);
 		}
 		if (music >= 0)
 		{
-			music = volumeExponent(music) * (double)SDL_MIX_MAXVOLUME;
-			Mix_VolumeMusic(music);
+			MIX_SetTrackGain(Audio::music(), volumeExponent(music));
 		}
 		if (ui >= 0)
 		{
-			ui = volumeExponent(ui) * (double)SDL_MIX_MAXVOLUME;
-			Mix_Volume(1, ui);
-			Mix_Volume(2, ui);
+			ui = volumeExponent(ui) * (double)Audio::MaxVolume;
+			Audio::setVolume(1, ui);
+			Audio::setVolume(2, ui);
 		}
 	}
 }
 
 double Game::volumeExponent(int volume)
 {
-	return (exp(log(Game::VOLUME_GRADIENT + 1.0) * volume / (double)SDL_MIX_MAXVOLUME) -1.0 ) / Game::VOLUME_GRADIENT;
+	return (exp(log(Game::VOLUME_GRADIENT + 1.0) * volume / (double)Audio::MaxVolume) -1.0 ) / Game::VOLUME_GRADIENT;
 }
 
 /**
@@ -784,45 +744,17 @@ void Game::loadLanguages()
  */
 void Game::initAudio()
 {
-	if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0)
+	const int minChunk = Options::audioSampleRate / 11025 * 512;
+	Options::audioChunkSize = std::max(minChunk, Options::audioChunkSize);
+	if (!Audio::open(Options::audioSampleRate, Options::audioBitDepth, Options::audioChunkSize))
 	{
 		Log(LOG_ERROR) << SDL_GetError();
-		Log(LOG_WARNING) << "No sound device detected, audio disabled.";
+		Log(LOG_WARNING) << "Sound device failed, audio disabled.";
 		Options::mute = true;
 		return;
 	}
-
-	Uint16 format = MIX_DEFAULT_FORMAT;
-	if (Options::audioBitDepth == 8)
-		format = AUDIO_S8;
-
-	if (Options::audioSampleRate % 11025 != 0)
-	{
-		Log(LOG_WARNING) << "Custom sample rate " << Options::audioSampleRate << "Hz, audio that doesn't match will be distorted!";
-		Log(LOG_WARNING) << "SDL_mixer only supports multiples of 11025Hz.";
-	}
-	int minChunk = Options::audioSampleRate / 11025 * 512;
-	Options::audioChunkSize = std::max(minChunk, Options::audioChunkSize);
-
-	if (Mix_OpenAudio(Options::audioSampleRate, format, MIX_DEFAULT_CHANNELS, Options::audioChunkSize) != 0)
-	{
-		Log(LOG_ERROR) << Mix_GetError();
-		Log(LOG_WARNING) << "Sound device failed, audio disabled.";
-		Options::mute = true;
-	}
-	else
-	{
-		Mix_AllocateChannels(16);
-		// Set up reserved channels:
-		// 0 = not used?
-		// 1-2 = UI
-		// 3 = ambient
-		// 4 = unit responses (OXCE only)
-		Mix_ReserveChannels(5);
-		Mix_GroupChannels(1, 2, 0);
-		Log(LOG_INFO) << "SDL_mixer initialized successfully.";
-		setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);
-	}
+	Log(LOG_INFO) << "SDL3_mixer initialized successfully.";
+	setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);
 }
 
 /**
@@ -834,7 +766,7 @@ bool Game::isCtrlPressed(bool considerTouchButtons) const
 	{
 		return true;
 	}
-	return (SDL_GetModState() & KMOD_CTRL) != 0;
+	return (SDL_GetModState() & SDL_KMOD_CTRL) != 0;
 }
 
 /**
@@ -846,7 +778,7 @@ bool Game::isAltPressed(bool considerTouchButtons) const
 	{
 		return true;
 	}
-	return (SDL_GetModState() & KMOD_ALT) != 0;
+	return (SDL_GetModState() & SDL_KMOD_ALT) != 0;
 }
 
 /**
@@ -858,7 +790,7 @@ bool Game::isShiftPressed(bool considerTouchButtons) const
 	{
 		return true;
 	}
-	return (SDL_GetModState() & KMOD_SHIFT) != 0;
+	return (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
 }
 
 /**

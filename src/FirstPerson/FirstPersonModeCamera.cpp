@@ -80,11 +80,11 @@ namespace OpenXcom
  * @param mouseDeltaX Mouse movement to the right, in pixels.
  * @param mouseDeltaY Mouse movement down, in pixels.
  */
-void FirstPersonMode::turnByMouse(int mouseDeltaX, int mouseDeltaY)
+void FirstPersonMode::turnByMouse(double mouseDeltaX, double mouseDeltaY)
 {
 	// A single huge jump (the cursor warped, a hiccup) must not spin the view round: cap it.
-	mouseDeltaX = std::clamp(mouseDeltaX, -100, 100);
-	mouseDeltaY = std::clamp(mouseDeltaY, -100, 100);
+	mouseDeltaX = std::clamp(mouseDeltaX, -100.0, 100.0);
+	mouseDeltaY = std::clamp(mouseDeltaY, -100.0, 100.0);
 
 	// Sensitivity 1..20 gives 0.05..1 degree per pixel (zoomed in, that much less). Moving the
 	// mouse down tilts the view down, unless the mouse is inverted.

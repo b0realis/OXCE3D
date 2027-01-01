@@ -948,8 +948,8 @@ static void checkDamageLabels(const std::string &dataFolder)
 {
 	Options::setDataFolder(dataFolder + "/");
 	FileMap::clear(false,false);
-	SDL_putenv(const_cast<char*>("SDL_VIDEODRIVER=dummy"));
-	SDL_putenv(const_cast<char*>("SDL_AUDIODRIVER=dummy"));
+	SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 	Options::displayWidth=Options::baseXResolution=320;
 	Options::displayHeight=Options::baseYResolution=200;
 	Options::useOpenGL=Options::fullscreen=false;
@@ -978,7 +978,7 @@ static void checkDamageLabels(const std::string &dataFolder)
 			require((view.*member(ProjectPoint{}))(head,x,y,depth),"Damage head did not project");
 			FirstPerson::DamageNumbers hits;
 			hits.add(head,0,25,0,0,0,0,SDL_GetTicks()); view.setDamageNumbers(&hits);
-			SDL_FillRect(view.getSurface(),nullptr,0);
+			SDL_FillSurfaceRect(view.getSurface(),nullptr,0);
 			view.lock(); (view.*member(DamageDraw{}))(); view.unlock();
 			int left=width,right=-1,bottom=-1;
 			for(int py=0;py<view.getHeight();++py) for(int px=0;px<width;++px) if(view.getPixel(px,py))
@@ -987,7 +987,7 @@ static void checkDamageLabels(const std::string &dataFolder)
 			require(std::abs((left+right)/2.0-x)<width/320.0*2 && bottom<y,"Damage number was not centred above the head");
 			FirstPerson::DamageNumbers hidden;
 			hidden.add(head,1,25,0,0,0,0,SDL_GetTicks()); view.setDamageNumbers(&hidden);
-			SDL_FillRect(view.getSurface(),nullptr,0);
+			SDL_FillSurfaceRect(view.getSurface(),nullptr,0);
 			view.lock(); (view.*member(DamageDraw{}))(); view.unlock();
 			for(int py=0;py<view.getHeight();++py) for(int px=0;px<width;++px)
 				require(view.getPixel(px,py)==0,"Damage label revealed a hidden map level");
@@ -1004,7 +1004,7 @@ static void checkMarkerScale()
 {
 	struct Picture { int width, height; std::vector<Uint8> pixels; };
 	auto capture = [](FirstPersonView &view) {
-		SDL_FillRect(view.getSurface(), nullptr, 0);
+		SDL_FillSurfaceRect(view.getSurface(), nullptr, 0);
 		view.lock(); (view.*member(DrawMarkers{}))(); view.unlock();
 		int left=view.getWidth(), top=view.getHeight(), right=-1, bottom=-1;
 		for (int y=0;y<view.getHeight();++y) for (int x=0;x<view.getWidth();++x)
@@ -1200,7 +1200,7 @@ static void checkCorrosion()
 		pool.clear();
 		unit->setVisible(visible);
 		(unit->*member(AcidLevel{})).set(level, strength);
-		(view.*member(UnitGlides{}))[unit] = {{8, 8, 0}, SDL_GetTicks()};
+		(view.*member(UnitGlides{}))[unit] = {{8, 8, 0}, static_cast<Uint32>(SDL_GetTicks())};
 		(view.*member(Coating{}))(0.1f);
 		return !pool.all().empty();
 	};
@@ -1331,7 +1331,7 @@ static void checkMuzzleBubbles(FirstPersonView &view, const std::string &rulesPa
 				view.setIsoTurn(camera == 4 ? 37 : camera * 90); view.setIsoTilt(camera == 4 ? 25 : 0);
 				view.setIsoCamera(144, 58, 0, 0, 1); view.setIsoExtras(FirstPersonView::IsoExtraEffects);
 			}
-			SDL_FillRect(view.getSurface(), nullptr, 0);
+			SDL_FillSurfaceRect(view.getSurface(), nullptr, 0);
 			view.lock(); (view.*member(DrawParticles{}))(); view.unlock();
 			int shown = 0;
 			for (int y=0;y<view.getHeight();++y) for (int x=0;x<view.getWidth();++x) if (view.getPixel(x,y)) ++shown;
@@ -1599,12 +1599,12 @@ static void checkObliterationParticles(FirstPersonView &view)
 				int chunks = 0;for (const auto &part : particles.all()) if (part.kind == FirstPersonParticles::CHUNK) ++chunks;
 				require(chunks == 3, "Burst did not emit its body chunks");
 				particles.update(0.016f, [](int, int, int z) { return z < 0; });
-				SDL_FillRect(view.getSurface(), nullptr, 0);
+				SDL_FillSurfaceRect(view.getSurface(), nullptr, 0);
 				view.lock();(view.*member(DrawParticles{}))();view.unlock();
 				int shown = 0;for (int y=0;y<view.getHeight();++y)for(int x=0;x<view.getWidth();++x)if(view.getPixel(x,y))++shown;
 				require(shown > 0, "Obliteration particles disappeared in a 3DIso pose/art style");
 				// A nearer opaque surface must hide the chunks and sparks.
-				std::fill(depth.begin(), depth.end(), 0.0f);SDL_FillRect(view.getSurface(), nullptr, 0);
+				std::fill(depth.begin(), depth.end(), 0.0f);SDL_FillSurfaceRect(view.getSurface(), nullptr, 0);
 				view.lock();(view.*member(DrawParticles{}))();view.unlock();
 				shown = 0;for (int y=0;y<view.getHeight();++y)for(int x=0;x<view.getWidth();++x)if(view.getPixel(x,y))++shown;
 				require(shown == 0, "Obliteration particles draw through a nearer surface");
@@ -1634,8 +1634,8 @@ static void checkOpenGl(FirstPersonView &view, SDL_Surface *screen, const std::v
 	glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND);
 	glClearColor(250.0f / 255, 80.0f / 255, 20.0f / 255, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
-	SDL_FillRect(screen, nullptr, FirstPerson::presentKey(screen));
-	*(Uint32*)screen->pixels = SDL_MapRGB(screen->format, 250, 80, 20);
+	SDL_FillSurfaceRect(screen, nullptr, FirstPerson::presentKey(screen));
+	*(Uint32*)screen->pixels = SDL_MapSurfaceRGB(screen, 250, 80, 20);
 	FirstPerson::presentView(&view, view.isoFullColours());
 	FirstPerson::presentAtFlipOpenGl(screen, 0, 0, width, height, height);
 	std::vector<Uint8> pixels((size_t)width * height * 4);
@@ -1661,7 +1661,7 @@ static void checkOpenGl(FirstPersonView &view, SDL_Surface *screen, const std::v
 		require(linked, "Unable to link test display filter");
 		for (int band : {0, 3})
 		{
-			output.refresh(false, width - 2*band, height - 2*band, width, height,
+			output.refresh(screen, false, width - 2*band, height - 2*band, width, height,
 				band, band, band, band, OpenGL::Pass::Composed);
 			GLint bound = 0;
 			glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
@@ -1685,9 +1685,9 @@ static void checkOpenGl(FirstPersonView &view, SDL_Surface *screen, const std::v
 	SDL_Color palette[256] = {};
 	palette[7] = {34,87,139,0};
 	inset.setPalette(palette);
-	SDL_FillRect(inset.getSurface(),nullptr,7);
+	SDL_FillSurfaceRect(inset.getSurface(),nullptr,7);
 	SDL_Rect mark = {24,31,1,1};
-	SDL_FillRect(screen,&mark,SDL_MapRGB(screen->format,250,80,20));
+	SDL_FillSurfaceRect(screen,&mark,SDL_MapSurfaceRGB(screen,250,80,20));
 	glClearColor(250.0f / 255, 80.0f / 255, 20.0f / 255, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
 	FirstPerson::presentInset(&inset,12,17);
@@ -1772,7 +1772,7 @@ static void checkIsoVoxelBodies(FirstPersonView &view, FirstPersonGpu *gpu)
 					require((shown > 0) != hidden, hidden ? "GPU voxel body shows through terrain" : "GPU voxel body disappears on 3DIso rotation");
 					// Render the same model through the CPU path, with the same terrain depths.
 					view.*member(_depthBuffer{}) = depth;
-					SDL_FillRect(view.getSurface(), nullptr, 0);
+					SDL_FillSurfaceRect(view.getSurface(), nullptr, 0);
 					(view.*member(RecordVoxel{}))(body, -1, 0, 3, false, feet, -1e9, 0, 1.0, nullptr, 0.0, true, nullptr, nullptr, 1.0, 1e9, false);
 					(view.*member(FinishVoxels{}))(); // (the CPU's bodies are worked out when the steps are drawn, see replayDrawList)
 					for (const auto &step : view.*member(DrawList{})) (view.*member(DrawVoxels{}))(step, 0, height);
@@ -1908,7 +1908,7 @@ static void checkIsoSpriteWalls(FirstPersonView &view, FirstPersonGpu *gpu,
     (view.*member(TileFlags{})).assign(16,FirstPersonView::TileTraced);
     // At 2x, four rows of a low unit extending across the floor must still
     // cover eight screen rows. Exercise the depth-tested camera on both paths.
-    SDL_FillRect(sprite.getSurface(), nullptr, 0);
+    SDL_FillSurfaceRect(sprite.getSurface(), nullptr, 0);
     for (int y=28; y<32; ++y) for (int x=5; x<11; ++x) sprite.setPixel(x,y,200);
     view.setIsoScale(320,180,2);
     view.setIsoOnCard(true);
@@ -1922,7 +1922,7 @@ static void checkIsoSpriteWalls(FirstPersonView &view, FirstPersonGpu *gpu,
         for (int renderer=0; renderer<2; ++renderer)
         {
             view.*member(_depthBuffer{})=depth;
-            SDL_FillRect(view.getSurface(),nullptr,0);
+            SDL_FillSurfaceRect(view.getSurface(),nullptr,0);
             view.*member(GpuRecording{})=false;
             view.*member(GpuOnly{})=renderer!=0;
             if (renderer) (view.*member(BeginGpuEffects{}))();
@@ -2038,14 +2038,11 @@ static void checkPaletteScaling()
 {
 	const bool hqx = Options::useHQXFilter, xbrz = Options::useXBRZFilter, scaleFilter = Options::useScaleFilter;
 	Options::useHQXFilter = Options::useXBRZFilter = Options::useScaleFilter = false;
-	SDL_PixelFormat indexed{};
-	indexed.BytesPerPixel = 1;
-	indexed.BitsPerPixel = 8;
 	for (int scale : { 2, 3, 4 }) // 3x exercises the general path.
 	for (int width : { 1, 7, 320, 640 })
 	{
 		SDL_Surface src{}, dst{};
-		src.format = dst.format = &indexed;
+		src.format = dst.format = SDL_PIXELFORMAT_INDEX8;
 		src.w = width;
 		src.h = width > 10 ? width * 5 / 8 : 9;
 		dst.w = width * scale;
@@ -3092,7 +3089,7 @@ static void checkRendererCaches(Game &game)
 	// A floor at tile zero and a miss share the same order key.
 	constexpr Uint32 hit = 1u << 29;
 	Uint32 words[128] = { hit, hit | (1u << 31), 0, hit | 4096, hit | 1, hit };
-	SDL_FillRect(view.getSurface(), nullptr, 96);
+	SDL_FillSurfaceRect(view.getSurface(), nullptr, 96);
 	view.getRaw(0, 0)[5] = 0;
 	(view.*member(_isoKeys{})).resize(128);
 	auto &marks = view.*member(_isoMarkDepth{});
@@ -3190,7 +3187,7 @@ static void checkEffectEdges()
 	const auto &glow = view.*member(_glowBuffer{});
 	for (int corner : { 0, width * height - 1, -1 })
 	{
-		SDL_FillRect(view.getSurface(), nullptr, 79);
+		SDL_FillSurfaceRect(view.getSurface(), nullptr, 79);
 		std::fill(mask.begin(), mask.end(), 0);
 		if (corner >= 0) mask[corner] = 3;
 		(view.*member(DrawHalos{}))();
@@ -3211,7 +3208,7 @@ static void checkEffectEdges()
 		view.setNightVision(goggles);
 		for (bool flash : { false, true, false, true })
 		{
-			SDL_FillRect(view.getSurface(), nullptr, 79);
+			SDL_FillSurfaceRect(view.getSurface(), nullptr, 79);
 			std::fill(mask.begin(), mask.end(), 0);
 			if (flash)
 				for (int y = 28; y < 36; ++y)
@@ -3812,7 +3809,7 @@ static void checkGpuBackground(FirstPersonView &view)
 		before.overlay = empty.data(); before.overlayPitch = width;
 		before.palette = palette; before.paletteHash = colors.paletteHash; before.pixels = reference.data();
 		require(gpu->present(before), "Reference GPU presentation failed");
-		SDL_FillRect(view.getSurface(), nullptr, 0);
+		SDL_FillSurfaceRect(view.getSurface(), nullptr, 0);
 		view.getRaw(0, 0)[0] = 200; // Cursor/mark survives both world and background.
 		view.*member(_gpuPresenting{}) = 1;
 		(view.*member(FillBackground{}))(15);
@@ -3855,7 +3852,7 @@ static void checkFlightDissolve(FirstPersonView &view, SDL_Surface *display)
 	{
 		// GPU snapshot, original-art painter snapshot, and palette-only snapshot.
 		view.setIsoTurn(saved==0?37:0);view.setIsoTilt(0);view.setIsoCamera(144,34,0,0,0);
-		SDL_FillRect(view.getSurface(),nullptr,96);
+		SDL_FillSurfaceRect(view.getSurface(),nullptr,96);
 		view.*member(_hasCardPicture{})=saved==0;
 		view.*member(_cardPicture{})=std::vector<Uint32>(count,0xff91a2b3u);
 		(view.*member(_cardPicture{}))[0]=0xff000000u; // Black is an opaque saved pixel.
@@ -3874,11 +3871,11 @@ static void checkFlightDissolve(FirstPersonView &view, SDL_Surface *display)
 			view.*member(_rayColors{})=std::vector<Uint8>(count,96);
 			view.*member(_ownColours{})=std::vector<Uint8>(count,0);
 			view.*member(_unitVeil{})=std::vector<Uint8>(count,255);
-			SDL_FillRect(view.getSurface(),nullptr,gpu?0:96);
+			SDL_FillSurfaceRect(view.getSurface(),nullptr,gpu?0:96);
 			(view.*member(FinishColours{}))();(view.*member(FlightDissolve{}))();
 			const Uint32 *full=view.isoFullColours();require(full,"Flight lost its finished dissolve");
-			SDL_FillRect(display,nullptr,FirstPerson::presentKey(display));
-			*(Uint32*)display->pixels=SDL_MapRGB(display->format,250,80,20);
+			SDL_FillSurfaceRect(display,nullptr,FirstPerson::presentKey(display));
+			*(Uint32*)display->pixels=SDL_MapSurfaceRGB(display,250,80,20);
 			FirstPerson::presentView(&view,full);FirstPerson::presentAtFlip(display,0,0,width,height);
 			for(int y=0;y<height;++y)for(int x=0;x<width;++x)
 			{
@@ -4649,15 +4646,15 @@ static void checkDroneInset()
 	SDL_Color palette[256] = {};
 	palette[7] = {34,87,139,0};
 	view.setPalette(palette);
-	SDL_FillRect(view.getSurface(),nullptr,7);
+	SDL_FillSurfaceRect(view.getSurface(),nullptr,7);
 	for (int bits : {8,32})
 	{
-		auto *display = SDL_CreateRGBSurface(SDL_SWSURFACE,104,72,bits,0,0,0,0);
+		auto *display = SDL_CreateSurface(104, 72, bits == 8 ? SDL_PIXELFORMAT_INDEX8 : SDL_PIXELFORMAT_XRGB8888);
 		require(display != nullptr,"Cannot allocate drone display");
 		const Uint32 key = FirstPerson::presentKey(display);
-		SDL_FillRect(display,nullptr,key);
+		SDL_FillSurfaceRect(display,nullptr,key);
 		SDL_Rect mark = {24,31,1,1};
-		SDL_FillRect(display,&mark,92);
+		SDL_FillSurfaceRect(display,&mark,92);
 		FirstPerson::presentInset(&view,12,17);
 		FirstPerson::presentAtFlip(display,4,6,96,60);
 		for (int y=0;y<72;++y)
@@ -4665,11 +4662,11 @@ static void checkDroneInset()
 		{
 			const auto *row = (const Uint8*)display->pixels + y*display->pitch;
 			const Uint32 actual = bits==8 ? row[x] : ((const Uint32*)row)[x];
-			const Uint32 ink = bits==8 ? 7 : SDL_MapRGB(display->format,34,87,139);
+			const Uint32 ink = bits==8 ? 7 : SDL_MapSurfaceRGB(display,34,87,139);
 			const Uint32 want = x==24 && y==31 ? 92 : x>=16 && x<56 && y>=23 && y<47 ? ink : key;
 			require(actual==want,"Inset lost an edge or overwrote the HUD");
 		}
-		SDL_FreeSurface(display);
+		SDL_DestroySurface(display);
 	}
 	std::cout << "FEED_INSET_OK: both depths, nonzero origin, letterbox and HUD\n";
 }
@@ -4770,7 +4767,7 @@ int main(int argc, char **argv)
 			SDL_Color palette[256] = {};
 			palette[200].r = 250; palette[200].g = 80; palette[200].b = 20;
 			view.setPalette(palette);
-			SDL_Surface *display = SDL_CreateRGBSurface(SDL_SWSURFACE, width, height, 32, 0xFF0000, 0xFF00, 0xFF, 0);
+			SDL_Surface *display = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888);
 			require(display != nullptr, "Could not create display surface");
 			auto &picture = view.*member(_cardPicture{});
 			picture.resize((size_t)width * height);
@@ -4785,13 +4782,13 @@ int main(int argc, char **argv)
 					const double eye[3] = {32, 32, 40};
 					view.setFlightCamera(eye, 45 + frame * 10, -35, 0.7, 48, nullptr, 1);
 				}
-				SDL_FillRect(view.getSurface(), nullptr, 0); // The GPU path leaves only CPU overlays here.
+				SDL_FillSurfaceRect(view.getSurface(), nullptr, 0); // The GPU path leaves only CPU overlays here.
 				for (size_t i = 0; i < picture.size(); ++i) picture[i] = 0xFF000000u | (Uint32)(0x123456 + frame * 0x10203 + i % 255);
 				const Uint32 *full = view.isoFullColours();
 				require(full == picture.data(), "3DIso rotation/flight discarded its finished GPU picture (black screen)");
-				SDL_FillRect(display, nullptr, FirstPerson::presentKey(display));
+				SDL_FillSurfaceRect(display, nullptr, FirstPerson::presentKey(display));
 				// A HUD pixel is drawn after the world; presentation must leave it alone.
-				const Uint32 hud = SDL_MapRGB(display->format, 250, 80, 20);
+				const Uint32 hud = SDL_MapSurfaceRGB(display, 250, 80, 20);
 				*(Uint32*)display->pixels = hud;
 				FirstPerson::presentView(&view, full);
 				FirstPerson::presentAtFlip(display, 0, 0, width, height);
@@ -4817,7 +4814,7 @@ int main(int argc, char **argv)
 			view.*member(_smokeVeil{}) = std::vector<Uint8>(picture.size(), 0);
 			palette[96].r = 20; palette[96].g = 30; palette[96].b = 40;
 			view.setPalette(palette);
-			SDL_FillRect(view.getSurface(), nullptr, 96);
+			SDL_FillSurfaceRect(view.getSurface(), nullptr, 96);
 			(view.*member(_ownColours{}))[1] = 1;
 			(view.*member(_unitVeil{}))[2] = 128;
 			view.getRaw(0, 0)[3] = view.getRaw(0, 0)[4] = 200;
@@ -4837,7 +4834,7 @@ int main(int argc, char **argv)
 			view.setIsoExtras(FirstPersonView::IsoExtraDisplay);
 			require(view.isoFullColours() == nullptr, "True colour off still returned full colours");
 			checkFlightDissolve(view,display);
-			SDL_FreeSurface(display);
+			SDL_DestroySurface(display);
 			std::cout << "ISO_DISPLAY_OK: " << width << "x" << height << "; moving/tilted camera, GPU colours, HUD, CPU fallback, map angle\n";
 		}
 #ifdef __APPLE__

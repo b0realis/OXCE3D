@@ -17,7 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "OptionsBaseState.h"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Game.h"
 #include "../Engine/Options.h"
 #include "../Engine/Screen.h"
@@ -242,7 +242,7 @@ void OptionsBaseState::btnOkClick(Action *)
 	Options::save();
 	_game->loadLanguages();
 	_game->getScreen()->resetDisplay();
-	SDL_WM_GrabInput(Options::captureMouse);
+	SDL_SetWindowMouseGrab(_game->getScreen()->getWindow(), Options::captureMouse);
 	_game->setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);
 	if (Options::reload && _origin == OPT_MENU)
 	{
@@ -275,7 +275,7 @@ void OptionsBaseState::btnCancelClick(Action *)
 {
 	Options::reload = false;
 	Options::load();
-	SDL_WM_GrabInput(Options::captureMouse);
+	SDL_SetWindowMouseGrab(_game->getScreen()->getWindow(), Options::captureMouse);
 	Screen::updateScale(Options::battlescapeScale, Options::baseXBattlescape, Options::baseYBattlescape, _origin == OPT_BATTLESCAPE);
 	Screen::updateScale(Options::geoscapeScale, Options::baseXGeoscape, Options::baseYGeoscape, _origin != OPT_BATTLESCAPE);
 	_game->setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);

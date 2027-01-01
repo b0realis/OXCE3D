@@ -18,7 +18,7 @@
  */
 #include "VideoState.h"
 #include <algorithm>
-#include <SDL_mixer.h>
+#include "../Engine/Audio.h"
 #include "../Engine/Adlib/adlplayer.h"
 #include "../Engine/Logger.h"
 #include "../Engine/Game.h"
@@ -351,7 +351,6 @@ static struct AudioSequence
 					Log(LOG_DEBUG) << "Playing gmintro3";
 					m = mod->getMusic("GMINTRO3");
 					m->play(1);
-					//Mix_HookMusicFinished(_FlcPlayer::stop);
 					break;
 				}
 #endif
@@ -368,13 +367,13 @@ static struct AudioSequence
 				{
 					soundInFile *sf = (*sounds) + command;
 					int channel = trackPosition % 4; // use at most four channels to play sound effects
-					double ratio = (double)Options::soundVolume / MIX_MAX_VOLUME;
+					double ratio = (double)Options::soundVolume / Audio::MaxVolume;
 					Log(LOG_DEBUG) << "playing: " << sf->catFile << ":" << sf->sound << " for index " << command;
 					s = mod->getSound(sf->catFile, sf->sound/*, false*/);
 					if (s)
 					{
 						s->play(channel);
-						Mix_Volume(channel, sf->volume * ratio);
+						Audio::setVolume(channel, sf->volume * ratio);
 						break;
 					}
 					else Log(LOG_DEBUG) << "Couldn't play " << sf->catFile << ":" << sf->sound;
@@ -426,7 +425,7 @@ void VideoState::init()
 	int dy = (Options::baseYResolution - Screen::ORIGINAL_HEIGHT) / 2;
 
 	// We can only do a fade out in 8bpp, otherwise instantly end it
-	bool fade = (_game->getScreen()->getSurface()->format->BitsPerPixel == 8);
+	bool fade = (SDL_BITSPERPIXEL(_game->getScreen()->getSurface()->format) == 8);
 	const int FADE_DELAY = 45;
 	const int FADE_STEPS = 20;
 
@@ -457,19 +456,19 @@ void VideoState::init()
 			audioSequence = new AudioSequence(_game->getMod(), flcPlayer);
 		}
 
-		flcPlayer->init(videoFileName.c_str(),
-			 _useUfoAudioSequence ? &audioHandler : NULL,
+		const bool ready = flcPlayer->init(videoFileName.c_str(),
+			 _useUfoAudioSequence ? &audioHandler : nullptr,
 			 _game, useInternalAudio, dx, dy);
-		flcPlayer->play(_useUfoAudioSequence);
+		if (ready) flcPlayer->play(_useUfoAudioSequence);
 		if (_useUfoAudioSequence)
 		{
-			flcPlayer->delay(10000);
+			if (ready) flcPlayer->delay(10000);
 			delete audioSequence;
 			audioSequence = NULL;
 		}
 		flcPlayer->deInit();
 
-		if (flcPlayer->wasSkipped())
+		if (ready && flcPlayer->wasSkipped())
 		{
 			fade = false;
 			break;
@@ -485,23 +484,15 @@ void VideoState::init()
 	// fade out!
 	if (fade)
 	{
-		Mix_FadeOutChannel(-1, FADE_DELAY * FADE_STEPS);
-		// SDL_Mixer has trouble with native midi and volume on windows,
-		// which is the most likely use case, so f@%# it.
-		if (Mix_GetMusicType(0) != MUS_MID)
-		{
-			Mix_FadeOutMusic(FADE_DELAY * FADE_STEPS);
-			func_fade();
-		}
-		else
-		{
-			Mix_HaltMusic();
-		}
+		const int fadeMs = FADE_DELAY * FADE_STEPS;
+		Audio::stop(-1, fadeMs);
+		if (auto *track = Audio::music(); track && MIX_TrackPlaying(track))
+			MIX_StopTrack(track, MIX_TrackMSToFrames(track, fadeMs));
 	}
 	else
 	{
-		Mix_HaltChannel(-1);
-		Mix_HaltMusic();
+		Audio::stop(-1);
+		Audio::stopMusic();
 	}
 #endif
 
@@ -513,13 +504,13 @@ void VideoState::init()
 		for (int i = FADE_STEPS; i > 0; --i)
 		{
 			SDL_Event event;
-			if (SDL_PollEvent(&event) && event.type == SDL_KEYDOWN) break;
+			if (SDL_PollEvent(&event) && event.type == SDL_EVENT_KEY_DOWN) break;
 			for (int color = 0; color < 256; ++color)
 			{
 				pal2[color].r = (((int)pal[color].r) * i) / 20;
 				pal2[color].g = (((int)pal[color].g) * i) / 20;
 				pal2[color].b = (((int)pal[color].b) * i) / 20;
-				pal2[color].unused = pal[color].unused;
+				pal2[color].a = pal[color].a;
 			}
 			_game->getScreen()->setPalette(pal2, 0, 256, true);
 			_game->getScreen()->flip();

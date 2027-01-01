@@ -1,4 +1,4 @@
-	#pragma once
+#pragma once
 /*
  * Copyright 2010-2016 OpenXcom Developers.
  *
@@ -17,7 +17,8 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
-#include <SDL.h>
+#include <SDL3/SDL.h>
+#include <memory>
 #include <string>
 #include "OpenGL.h"
 #include "Surface.h"
@@ -29,40 +30,44 @@ class Surface;
 class Action;
 
 /**
- * A display screen, handles rendering onto the game window.
- * In SDL a Screen is treated like a Surface, so this is just
- * a specialized version of a Surface with functionality more
- * relevant for display screens. Contains a Surface buffer
- * where all the contents are kept, so any filters or conversions
- * can be applied before rendering the screen.
+ * Owns the window and game canvas. Software output scales into a
+ * display-sized surface, while OpenGL uploads the canvas directly.
  */
 class Screen
 {
 private:
-	SDL_Surface *_screen;
-	int _bpp;
+	std::string _title;
+	std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> _window{nullptr, SDL_DestroyWindow};
+	std::unique_ptr<SDL_GLContextState, decltype(&SDL_GL_DestroyContext)> _context{nullptr, SDL_GL_DestroyContext};
+	std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> _renderer{nullptr, SDL_DestroyRenderer};
+	std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> _texture{nullptr, SDL_DestroyTexture};
+	Surface::UniqueSurfacePtr _screen;
+	int _width = 0, _height = 0;
 	int _baseWidth, _baseHeight;
 	double _scaleX, _scaleY;
 	int _topBlackBand, _bottomBlackBand, _leftBlackBand, _rightBlackBand, _cursorTopBlackBand, _cursorLeftBlackBand;
-	Uint32 _flags;
-	SDL_Color deferredPalette[256];
-	int _numColors, _firstColor;
-	bool _pushPalette;
-	bool _flickerFix;
+	SDL_Color _palette[256] = {};
+#ifndef __NO_OPENGL
 	OpenGL glOutput;
+#endif
 	Surface::UniqueBufferPtr _buffer;
 	Surface::UniqueSurfacePtr _surface;
-	/// Sets the _flags and _bpp variables based on game options; needed in more than one place now
-	void makeVideoFlags();
+	bool openWindow(int width, int height);
+	void closeWindow();
+	void configureWindow(int width, int height);
+	void prepareBuffers();
 public:
 	static const int ORIGINAL_WIDTH;
 	static const int ORIGINAL_HEIGHT;
 
 	/// Creates a new display screen.
-	Screen();
+	explicit Screen(const std::string &title = "OpenXcom3D");
 	/// Cleans up the display screen.
 	~Screen();
-	/// Get horizontal offset.
+	SDL_Window *getWindow() const { return _window.get(); }
+	/// Final software frame, or null when rendering directly to OpenGL.
+	SDL_Surface *getDisplaySurface() const { return _screen.get(); }
+	static bool fullColorDisplay();
 	/// OpenXcom3D: where on the display the game's picture is shown (inside any black bands), in display pixels.
 	void getPictureArea(int &x, int &y, int &width, int &height) const;
 	int getDX() const;

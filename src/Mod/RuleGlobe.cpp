@@ -17,7 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "RuleGlobe.h"
-#include <SDL_endian.h>
+#include <SDL3/SDL_endian.h>
 #include "../Engine/Exception.h"
 #include "Polygon.h"
 #include "Polyline.h"
@@ -175,7 +175,7 @@ void RuleGlobe::loadDat(const std::string &filename)
 
 		for (int i = 0; i < 10; ++i)
 		{
-			value[i] = SDL_SwapLE16(value[i]);
+			value[i] = SDL_Swap16LE(value[i]);
 		}
 
 		if (value[6] != -1)

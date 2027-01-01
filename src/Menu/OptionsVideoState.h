@@ -19,7 +19,7 @@
  */
 #include "../Engine/State.h"
 #include "OptionsBaseState.h"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 namespace OpenXcom
 {
@@ -52,7 +52,7 @@ private:
 	Text *_txtOptions;
 	ToggleTextButton *_btnLetterbox, *_btnLockMouse, *_btnRootWindowedMode;
 
-	SDL_Rect** _res;
+	std::vector<SDL_Rect> _res;
 	int _resAmount, _resCurrent;
 	std::vector<std::string> _langs, _filters;
 	std::vector<int> _scales, _reverseScales;

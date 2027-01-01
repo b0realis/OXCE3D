@@ -488,7 +488,7 @@ void NextTurnState::handle(Action *action)
 		return;
 	}
 
-	if (_btnBriefingReinforcements->getVisible() && action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+	if (_btnBriefingReinforcements->getVisible() && action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 	{
 		double mx = action->getAbsoluteXMouse();
 		double my = action->getAbsoluteYMouse();
@@ -500,7 +500,7 @@ void NextTurnState::handle(Action *action)
 		}
 	}
 
-	if (action->getDetails()->type == SDL_KEYDOWN || action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+	if (action->getDetails()->type == SDL_EVENT_KEY_DOWN || action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 	{
 		close();
 	}

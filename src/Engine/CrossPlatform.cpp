@@ -68,7 +68,7 @@
 #include <iostream>
 #include <fstream>
 #include <locale>
-#include <SDL_image.h>
+#include <SDL3_image/SDL_image.h>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -84,14 +84,12 @@
 #include <dirent.h>
 #include "Unicode.h"
 #endif		/* #ifdef _WIN32 */
-#include <SDL.h>
-#include <SDL_syswm.h>
+#include <SDL3/SDL.h>
 #ifdef __HAIKU__
 #include <FindDirectory.h>
 #include <StorageDefs.h>
 #endif
 #include "FileMap.h"
-#include "SDL2Helpers.h"
 #include "../version.h"
 
 namespace OpenXcom
@@ -979,10 +977,10 @@ bool isQuitShortcut(const SDL_Event &ev)
 {
 #ifdef _WIN32
 	// Alt + F4
-	return (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_F4 && ev.key.keysym.mod & KMOD_ALT);
+	return (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_F4 && ev.key.mod & SDL_KMOD_ALT);
 #elif __APPLE__
 	// Command + Q
-	return (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_q && ev.key.keysym.mod & KMOD_LMETA);
+	return (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_Q && ev.key.mod & SDL_KMOD_LGUI);
 #else
 	//TODO add other OSs shortcuts.
     (void)ev;
@@ -1115,17 +1113,17 @@ bool copyFile(const std::string& src, const std::string& dest)
  */
 bool writeFile(const std::string& filename, const std::string& data) {
 	// Even SDL1 file IO accepts UTF-8 file names on windows.
-	SDL_RWops *rwops = SDL_RWFromFile(filename.c_str(), "w");
+	SDL_IOStream *rwops = SDL_IOFromFile(filename.c_str(), "w");
 	if (!rwops) {
 		Log(LOG_ERROR) << "Failed to write " << filename << ": " << SDL_GetError();
 		return false;
 	}
-	if (1 != SDL_RWwrite(rwops, data.c_str(), data.size(), 1)) {
+	if (data.size() != SDL_WriteIO(rwops, data.c_str(), data.size())) {
 		Log(LOG_ERROR) << "Failed to write " << filename << ": " << SDL_GetError();
-		SDL_RWclose(rwops);
+		SDL_CloseIO(rwops);
 		return false;
 	}
-	SDL_RWclose(rwops);
+	SDL_CloseIO(rwops);
 	return true;
 }
 
@@ -1137,17 +1135,17 @@ bool writeFile(const std::string& filename, const std::string& data) {
  */
 bool writeFile(const std::string& filename, const std::vector<unsigned char>& data) {
 	// Even SDL1 file IO accepts UTF-8 file names on windows.
-	SDL_RWops *rwops = SDL_RWFromFile(filename.c_str(), "wb");
+	SDL_IOStream *rwops = SDL_IOFromFile(filename.c_str(), "wb");
 	if (!rwops) {
 		Log(LOG_ERROR) << "Failed to write " << filename << ": " << SDL_GetError();
 		return false;
 	}
-	if (1 != SDL_RWwrite(rwops, data.data(), data.size(), 1)) {
+	if (data.size() != SDL_WriteIO(rwops, data.data(), data.size())) {
 		Log(LOG_ERROR) << "Failed to write " << filename << ": " << SDL_GetError();
-		SDL_RWclose(rwops);
+		SDL_CloseIO(rwops);
 		return false;
 	}
-	SDL_RWclose(rwops);
+	SDL_CloseIO(rwops);
 	return true;
 }
 
@@ -1169,7 +1167,7 @@ std::unique_ptr<std::istream> readFile(const std::string& filename)
  */
 RawData readFileRaw(const std::string& filename)
 {
-	SDL_RWops* rwops = SDL_RWFromFile(filename.c_str(), "r");
+	SDL_IOStream* rwops = SDL_IOFromFile(filename.c_str(), "r");
 	if (!rwops)
 	{
 		std::string err = "Failed to read " + filename + ": " + SDL_GetError();
@@ -1177,7 +1175,7 @@ RawData readFileRaw(const std::string& filename)
 		throw Exception(err);
 	}
 	size_t s;
-	char* data = (char*)SDL_LoadFile_RW(rwops, &s, SDL_TRUE);
+	char* data = (char*)SDL_LoadFile_IO(rwops, &s, true);
 	if (data == NULL)
 	{
 		std::string err = "Failed to read " + filename + ": " + SDL_GetError();
@@ -1207,7 +1205,7 @@ std::unique_ptr<std::istream> getYamlSaveHeader(const std::string& filename)
  */
 RawData getYamlSaveHeaderRaw(const std::string& filename)
 {
-	SDL_RWops* rwops = SDL_RWFromFile(filename.c_str(), "r");
+	SDL_IOStream* rwops = SDL_IOFromFile(filename.c_str(), "r");
 	if (!rwops)
 	{
 		std::string err = "Failed to read " + filename + ": " + SDL_GetError();
@@ -1226,7 +1224,7 @@ RawData getYamlSaveHeaderRaw(const std::string& filename)
 	}
 	while (true)
 	{
-		auto actually_read = SDL_RWread(rwops, data + offs, 1, chunksize);
+		auto actually_read = SDL_ReadIO(rwops, data + offs, chunksize);
 		if (actually_read == 0 || actually_read == -1)
 		{
 			break;
@@ -1248,7 +1246,7 @@ RawData getYamlSaveHeaderRaw(const std::string& filename)
 		data = newdata;
 		offs = size;
 	}
-	SDL_RWclose(rwops);
+	SDL_CloseIO(rwops);
 	return RawData(data, size, SDL_free);
 }
 
@@ -1257,15 +1255,11 @@ RawData getYamlSaveHeaderRaw(const std::string& filename)
  */
 void flashWindow()
 {
-#ifdef _WIN32
-	SDL_SysWMinfo wminfo;
-	SDL_VERSION(&wminfo.version)
-	if (SDL_GetWMInfo(&wminfo))
+	if (auto **windows = SDL_GetWindows(nullptr))
 	{
-		HWND hwnd = wminfo.window;
-		FlashWindow(hwnd, true);
+		if (windows[0]) SDL_FlashWindow(windows[0], SDL_FLASH_BRIEFLY);
+		SDL_free(windows);
 	}
-#endif
 }
 
 /**
@@ -1322,27 +1316,22 @@ std::string getDosPath()
  * @param unixPath Path to PNG icon for Unix.
  */
 #ifdef _WIN32
-void setWindowIcon(int winResource, const std::string &)
+void setWindowIcon(SDL_Window *window, int winResource, const std::string &)
 {
 	HINSTANCE handle = GetModuleHandle(NULL);
 	HICON icon = LoadIcon(handle, MAKEINTRESOURCE(winResource));
 
-	SDL_SysWMinfo wminfo;
-	SDL_VERSION(&wminfo.version)
-	if (SDL_GetWMInfo(&wminfo))
-	{
-		HWND hwnd = wminfo.window;
-		SetClassLongPtr(hwnd, GCLP_HICON, (LONG_PTR)icon);
-	}
+	auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+	if (hwnd) SetClassLongPtr(hwnd, GCLP_HICON, (LONG_PTR)icon);
 }
 #else
-void setWindowIcon(int, const std::string &unixPath)
+void setWindowIcon(SDL_Window *window, int, const std::string &unixPath)
 {
-	SDL_Surface *icon = IMG_Load_RW(FileMap::getRWops(unixPath), SDL_TRUE);
+	SDL_Surface *icon = IMG_Load_IO(FileMap::getRWops(unixPath), true);
 	if (icon != 0)
 	{
-		SDL_WM_SetIcon(icon, NULL);
-		SDL_FreeSurface(icon);
+		SDL_SetWindowIcon(window, icon);
+		SDL_DestroySurface(icon);
 	}
 }
 #endif
@@ -1651,11 +1640,11 @@ bool openExplorer(const std::string &url)
  */
 static bool logToFile(const std::string& filename, const std::string& data) {
 	// Even SDL1 file IO accepts UTF-8 file names on windows.
-	SDL_RWops *rwops = SDL_RWFromFile(filename.c_str(), "a+");
+	SDL_IOStream *rwops = SDL_IOFromFile(filename.c_str(), "a+");
 	if (rwops) {
-		auto rv = SDL_RWwrite(rwops, data.c_str(), data.size(), 1);
-		SDL_RWclose(rwops);
-		return rv == 1;
+		auto rv = SDL_WriteIO(rwops, data.c_str(), data.size());
+		SDL_CloseIO(rwops);
+		return rv == data.size();
 	}
 	return false;
 }
@@ -1741,37 +1730,37 @@ extern "C" {
 }
 # endif
 #endif
-SDL_RWops *getEmbeddedAsset(const std::string& assetName) {
+SDL_IOStream *getEmbeddedAsset(const std::string& assetName) {
 	std::string log_ctx = "getEmbeddedAsset('" + assetName + "'): ";
 	if (assetName.size() == 0 || assetName[0] == '/') {
 		Log(LOG_WARNING) << log_ctx << "ignoring bogus asset name";
 		return NULL;
 	}
 #if defined(EMBED_ASSETS)
-	SDL_RWops *rv = NULL;
+	SDL_IOStream *rv = NULL;
 # if defined(_WIN32)
 	if (assetName == "common.zip") {
 		if (!CommonZipAssetPtr) {
 			CommonZipAssetPtr = getWindowsResource(IDZ_COMMON_ZIP, &CommonZipAssetSize);
 		}
 		if (CommonZipAssetPtr) {
-			rv = SDL_RWFromConstMem(CommonZipAssetPtr, CommonZipAssetSize);
+			rv = SDL_IOFromConstMem(CommonZipAssetPtr, CommonZipAssetSize);
 		}
 	} else if (assetName == "standard.zip") {
 		if (!StandardZipAssetPtr) {
 			StandardZipAssetPtr = getWindowsResource(IDZ_STANDARD_ZIP, &StandardZipAssetSize);
 		}
 		if (StandardZipAssetPtr) {
-			rv = SDL_RWFromConstMem(StandardZipAssetPtr, StandardZipAssetSize);
+			rv = SDL_IOFromConstMem(StandardZipAssetPtr, StandardZipAssetSize);
 		}
 	}
 # elif defined(__MOBILE__)
-	rv = SDL_RWFromFile(assetName, "rb");
+	rv = SDL_IOFromFile(assetName, "rb");
 # else
 	if (assetName == "common.zip") {
-		rv = SDL_RWFromConstMem(common_zip, common_zip_size);
+		rv = SDL_IOFromConstMem(common_zip, common_zip_size);
 	} else if (assetName == "standard.zip") {
-		rv = SDL_RWFromConstMem(standard_zip, standard_zip_size);
+		rv = SDL_IOFromConstMem(standard_zip, standard_zip_size);
 	}
 # endif
 	if (rv == NULL) {

@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Map.h"
+#include "../Engine/Input.h"
 #include <cstring>
 #include "Camera.h"
 #include "UnitSprite.h"
@@ -509,7 +510,7 @@ void Map::drawHiddenVeil()
 	// see-through, so another stands in if the background colour is 0)
 	const Uint8 background = Palette::blockOffset(0) + _bgColor;
 	SDL_Surface *veil = _hiddenVeil->getSurface();
-	SDL_FillRect(veil, nullptr, background ? background : 1);
+	SDL_FillSurfaceRect(veil, nullptr, background ? background : 1);
 	_message->blit(veil);
 	static const Uint8 Bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 	const int taken = (int)std::lround(_hiddenShare * 16.0);
@@ -2798,7 +2799,7 @@ void Map::scrollKey()
  */
 void Map::fadeShade()
 {
-	bool hold = !_nightVisionHoldBlocked && SDL_GetKeyState(NULL)[Options::keyNightVisionHold];
+	bool hold = !_nightVisionHoldBlocked && Input::held(Options::keyNightVisionHold);
 	if ((_nightVisionOn && !hold) || (!_nightVisionOn && hold))
 	{
 		_nvColor = Options::oxceNightVisionColor;

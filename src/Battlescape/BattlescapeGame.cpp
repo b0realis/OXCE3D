@@ -3438,7 +3438,7 @@ void BattlescapeGame::playUnitResponseSound(BattleUnit *unit, int type)
 
 	if (sound != Mod::NO_SOUND)
 	{
-		if (!Mix_Playing(4))
+		if (!Audio::playing(4))
 		{
 			// use fixed channel, so that we can check if the unit isn't already/still talking
 			getMod()->getSoundByDepth(_save->getDepth(), sound)->play(4);

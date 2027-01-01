@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "../Engine/Input.h"
 #include "../fmath.h"
 #include "MiniMapView.h"
 #include "MiniMapState.h"
@@ -233,7 +234,7 @@ void MiniMapView::mousePress(Action *action, State *state)
 	{
 		_isMouseScrolling = true;
 		_isMouseScrolled = false;
-		SDL_GetMouseState(&_xBeforeMouseScrolling, &_yBeforeMouseScrolling);
+		Input::mouseState(&_xBeforeMouseScrolling, &_yBeforeMouseScrolling);
 		_posBeforeMouseScrolling = _camera->getCenterPosition();
 		if (!Options::battleDragScrollInvert && _cursorPosition.z == 0)
 		{
@@ -264,7 +265,7 @@ void MiniMapView::mouseClick(Action *action, State *state)
 	// (this part handles the release if it is missed and now an other button is used)
 	if (_isMouseScrolling) {
 		if (action->getDetails()->button.button != Options::battleDragScrollButton
-		&& 0==(SDL_GetMouseState(0,0)&SDL_BUTTON(Options::battleDragScrollButton))) { // so we missed again the mouse-release :(
+		&& 0==(Input::mouseState(0,0)&Input::buttonMask(Options::battleDragScrollButton))) { // so we missed again the mouse-release :(
 			// Check if we have to revoke the scrolling, because it was too short in time, so it was a click
 			if ((!_mouseMovedOverThreshold) && ((int)(SDL_GetTicks() - _mouseScrollingStartTime) <= (Options::dragScrollTimeTolerance)))
 				{ _camera->centerOnPosition(_posBeforeMouseScrolling); _redraw = true; }
@@ -327,13 +328,13 @@ void MiniMapView::mouseOver(Action *action, State *state)
 {
 	InteractiveSurface::mouseOver(action, state);
 
-	if (_isMouseScrolling && action->getDetails()->type == SDL_MOUSEMOTION)
+	if (_isMouseScrolling && action->getDetails()->type == SDL_EVENT_MOUSE_MOTION)
 	{
 		// The following is the workaround for a rare problem where sometimes
 		// the mouse-release event is missed for any reason.
 		// However if the SDL is also missed the release event, then it is to no avail :(
 		// (checking: is the dragScroll-mouse-button still pressed?)
-		if (0==(SDL_GetMouseState(0,0)&SDL_BUTTON(Options::battleDragScrollButton))) { // so we missed again the mouse-release :(
+		if (0==(Input::mouseState(0,0)&Input::buttonMask(Options::battleDragScrollButton))) { // so we missed again the mouse-release :(
 			// Check if we have to revoke the scrolling, because it was too short in time, so it was a click
 			if ((!_mouseMovedOverThreshold) && ((int)(SDL_GetTicks() - _mouseScrollingStartTime) <= (Options::dragScrollTimeTolerance)))
 			{
@@ -350,9 +351,9 @@ void MiniMapView::mouseOver(Action *action, State *state)
 		if (Options::touchEnabled == false)
 		{
 			// Set the mouse cursor back
-			SDL_EventState(SDL_MOUSEMOTION, SDL_IGNORE);
-			SDL_WarpMouse(_xBeforeMouseScrolling, _yBeforeMouseScrolling);
-			SDL_EventState(SDL_MOUSEMOTION, SDL_ENABLE);
+			SDL_SetEventEnabled(SDL_EVENT_MOUSE_MOTION, false);
+			Input::warpMouse(_xBeforeMouseScrolling, _yBeforeMouseScrolling);
+			SDL_SetEventEnabled(SDL_EVENT_MOUSE_MOTION, true);
 		}
 
 		// Check the threshold
@@ -452,7 +453,7 @@ void MiniMapView::stopScrolling(Action *action)
 {
 	if (!Options::battleDragScrollInvert)
 	{
-		SDL_WarpMouse(_cursorPosition.x, _cursorPosition.y);
+		Input::warpMouse(_cursorPosition.x, _cursorPosition.y);
 		action->setMouseAction(_cursorPosition.x, _cursorPosition.y, getX(), getY());
 	}
 	// reset our "mouse position stored" flag

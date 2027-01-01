@@ -50,7 +50,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/FileMap.h"
 #include "../Engine/Options.h"
 #include "../Engine/Screen.h"
@@ -58,12 +58,6 @@
 #include "FirstPersonView.h"
 #include "FirstPersonGpu.h"
 #include "../Engine/Logger.h"
-#if defined(__linux__) && !defined(__ANDROID__)
-#include <dlfcn.h>
-#endif
-#ifndef __NO_OPENGL
-#include <SDL_opengl.h>
-#endif
 
 namespace OpenXcom
 {
@@ -141,24 +135,15 @@ bool filterComposedView()
 	return viewToPresent && displayFilterBends();
 }
 
-/// SDL2's renderer has no window surface for the native presentation hook.
+// The SDL3 software frame and OpenGL compositor both support a native-size view.
 bool canPresentAtDisplaySize()
 {
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-	return false;
-#else
 	return true;
-#endif
 }
 
 bool displayTakesFullColor()
 {
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-	return false;
-#else
-	const SDL_Surface *display = SDL_GetVideoSurface();
-	return display && display->format->BytesPerPixel == 4;
-#endif
+	return Screen::fullColorDisplay();
 }
 
 /**
@@ -192,23 +177,6 @@ void setIsoFullColour(bool wanted)
 }
 
 /**
- * Whether the display keeps its video mode when the game resets it and nothing the mode is made of changed (its
- * size, colour depth and flags; Screen::resetDisplay). OK on the options screen resets the display whatever was
- * changed, and the SDL 1.2 layer over SDL2 that the Windows and macOS downloads use makes a new window for each video
- * mode set there (on Windows in fullscreen, on macOS always): the game seemed to close and open again, and a stream
- * capturing its window lost it (a player's report, on switching Voxel units). With our mod on only (the game's way
- * without it).
- */
-bool keepsVideoMode()
-{
-	for (const auto &mod : Options::mods)
-	{
-		if (mod.first == "OpenXcom3D" && mod.second) return true;
-	}
-	return false;
-}
-
-/**
  * The game's screen on a full-colour display opened for the 3D view (see wantsFullColorDisplay),
  * with the game's plain output: each pixel of the picture area takes the nearest pixel of the
  * screen. (The engine's own magnifying is for its 8-bit screen, or one of its 32-bit scalers.)
@@ -220,12 +188,12 @@ bool keepsVideoMode()
  */
 void flipFullColor(SDL_Surface *screen, SDL_Surface *display, int x, int y, int width, int height)
 {
-	if (!screen || !display || screen->format->BytesPerPixel != 4 || display->format->BytesPerPixel != 4
+	if (!screen || !display || SDL_BYTESPERPIXEL(screen->format) != 4 || SDL_BYTESPERPIXEL(display->format) != 4
 		|| width <= 0 || height <= 0 || x < 0 || y < 0 || x + width > display->w || y + height > display->h)
 	{
 		return;
 	}
-	if (SDL_MUSTLOCK(display) && SDL_LockSurface(display) != 0)
+	if (SDL_MUSTLOCK(display) && !SDL_LockSurface(display))
 	{
 		return;
 	}
@@ -251,7 +219,7 @@ void flipFullColor(SDL_Surface *screen, SDL_Surface *display, int x, int y, int 
 
 Uint32 presentKey(SDL_Surface *screen)
 {
-	return screen->format->BytesPerPixel == 1 ? 0 : SDL_MapRGB(screen->format, 0, 0, 1);
+	return SDL_BYTESPERPIXEL(screen->format) == 1 ? 0 : SDL_MapSurfaceRGB(screen, 0, 0, 1);
 }
 
 void presentView(const Surface *view, const Uint32 *fullColors)
@@ -308,12 +276,12 @@ void presentAtFlip(SDL_Surface *display, int x, int y, int width, int height)
 	static std::vector<int> viewColumn;
 	viewColumn.resize(width);
 	for (int column = 0; column < width; ++column) viewColumn[column] = (int)((long long)column * viewWidth / width);
-	const int bytes = display->format->BytesPerPixel;
+	const int bytes = SDL_BYTESPERPIXEL(display->format);
 	if (bytes != 1 && bytes != 4)
 	{
 		return;
 	}
-	if (SDL_MUSTLOCK(display) && SDL_LockSurface(display) != 0)
+	if (SDL_MUSTLOCK(display) && !SDL_LockSurface(display))
 	{
 		return;
 	}
@@ -339,12 +307,12 @@ void presentAtFlip(SDL_Surface *display, int x, int y, int width, int height)
 		const SDL_Color *palette = view->getPalette();
 		for (int index = 0; index < 256; ++index)
 		{
-			colors[index] = SDL_MapRGB(display->format, palette[index].r, palette[index].g, palette[index].b);
+			colors[index] = SDL_MapSurfaceRGB(display, palette[index].r, palette[index].g, palette[index].b);
 		}
-		const Uint32 colorBits = display->format->Rmask | display->format->Gmask | display->format->Bmask;
-		const Uint32 key = SDL_MapRGB(display->format, 0, 0, 1) & colorBits;
+		const auto *format = SDL_GetPixelFormatDetails(display->format);
+		const Uint32 colorBits = format->Rmask | format->Gmask | format->Bmask;
+		const Uint32 key = SDL_MapSurfaceRGB(display, 0, 0, 1) & colorBits;
 		// (The full colours are red, green, blue from the top byte down: most displays' own order; else each is moved to its place.)
-		const SDL_PixelFormat *format = display->format;
 		const bool sameOrder = format->Rshift == 16 && format->Gshift == 8 && format->Bshift == 0;
 		FirstPersonView::forEachBandOf(view, height, [&](int first, int end) {
 			for (int row = first; row < end; ++row)
@@ -384,6 +352,9 @@ bool onCardBroken = false;
 #ifndef __NO_OPENGL
 // The few calls of OpenGL 2.0 and sync objects the drawing needs, which the engine's OpenGL output (1.1's own calls)
 // doesn't declare everywhere: from SDL, once.
+#ifndef APIENTRY
+#define APIENTRY
+#endif
 typedef GLuint (APIENTRY *CreateShaderCall)(GLenum);
 typedef void (APIENTRY *ShaderSourceCall)(GLuint, GLsizei, const char *const *, const GLint *);
 typedef void (APIENTRY *CompileShaderCall)(GLuint);
@@ -774,14 +745,14 @@ void grabAtFlipOpenGl(int width, int height)
 	std::vector<Uint8> rows((size_t)width * height * 4);
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
 	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
-	SDL_Surface *grabbed = SDL_CreateRGBSurface(SDL_SWSURFACE, width, height, 32, 0x000000FF, 0x0000FF00, 0x00FF0000, 0);
+	SDL_Surface *grabbed = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBX32);
 	if (!grabbed) return;
 	for (int row = 0; row < height; ++row) // (OpenGL's rows from the bottom)
 	{
 		std::memcpy((Uint8 *)grabbed->pixels + (size_t)row * grabbed->pitch, &rows[(size_t)(height - 1 - row) * width * 4], (size_t)width * 4);
 	}
 	SDL_SaveBMP(grabbed, file + 1);
-	SDL_FreeSurface(grabbed);
+	SDL_DestroySurface(grabbed);
 	Log(LOG_INFO) << "OpenXcom3D: the window's picture at frame " << frames << " written to " << (file + 1) << " (OPENXCOM3D_SHOT)";
 #else
 	(void)width; (void)height;
@@ -833,21 +804,17 @@ void beforeWindowOpens(bool openGl)
 {
 	FirstPersonGpu::beforeWindow(); // (Mesa's compiler as the options' verdict asks, before the window's screen is made: see FirstPersonGpu::Compiler)
 #if defined(__linux__) && !defined(__ANDROID__) && !defined(__NO_OPENGL)
-	// SDL 2's hint and SDL 3's (through sdl2-compat), read from the environment as the window's OpenGL is loaded; one the
-	// player set is left alone. (Wayland and SDL's offscreen driver draw through EGL anyway.)
+	// Prefer a shareable EGL context on X11, unless the player already chose a driver.
 	static const char *const direct = getenv("OPENXCOM3D_GPU_DIRECT");
-	static const bool playerSet = getenv("SDL_VIDEO_X11_FORCE_EGL") || getenv("SDL_VIDEO_FORCE_EGL");
+	static const bool playerSet = SDL_GetHint(SDL_HINT_VIDEO_FORCE_EGL) != nullptr;
 	const bool wanted = openGl && Options::fpsRenderer == 1 && !eglRefused && !playerSet && !(direct && std::strcmp(direct, "0") == 0);
 	if (wanted && !eglAsked)
 	{
-		setenv("SDL_VIDEO_X11_FORCE_EGL", "1", 1);
-		setenv("SDL_VIDEO_FORCE_EGL", "1", 1);
-		eglAsked = true;
+		eglAsked = SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
 	}
 	else if (!wanted && eglAsked)
 	{
-		unsetenv("SDL_VIDEO_X11_FORCE_EGL");
-		unsetenv("SDL_VIDEO_FORCE_EGL");
+		SDL_ResetHint(SDL_HINT_VIDEO_FORCE_EGL);
 		eglAsked = false;
 	}
 #else
@@ -864,35 +831,6 @@ bool windowWouldNotOpen()
 	beforeWindowOpens(false);
 	return true;
 #else
-	return false;
-#endif
-}
-
-bool setEglSwapInterval(int interval)
-{
-#if defined(__linux__) && !defined(__ANDROID__)
-	typedef void *(*GetCurrent)();
-	typedef void *(*GetSurface)(int);
-	typedef unsigned (*SwapInterval)(void *, int);
-	static GetCurrent currentDisplay = nullptr;
-	static GetSurface currentSurface = nullptr;
-	static SwapInterval swapInterval = nullptr;
-	static bool looked = false;
-	if (!looked)
-	{
-		looked = true;
-		if (void *const library = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL)) // (SDL's, opened again: the same one)
-		{
-			currentDisplay = (GetCurrent)dlsym(library, "eglGetCurrentDisplay");
-			currentSurface = (GetSurface)dlsym(library, "eglGetCurrentSurface");
-			swapInterval = (SwapInterval)dlsym(library, "eglSwapInterval");
-		}
-	}
-	void *const display = currentDisplay ? currentDisplay() : nullptr;
-	// (EGL_DRAW: the window's surface; none with a context made current without one)
-	return display && currentSurface && currentSurface(0x3059) && swapInterval && swapInterval(display, interval);
-#else
-	(void)interval;
 	return false;
 #endif
 }
@@ -942,7 +880,7 @@ void presentAtFlipOpenGl(SDL_Surface *screen, int x, int y, int width, int heigh
 	const Inset inset = pendingInset;
 	pendingInset = {};
 	// (the picture area's size, or smaller of its shape: setting "3DIso resolution" 2x to 4x, see presentAtFlip)
-	if (!view || !screen || screen->format->BytesPerPixel != 4 || view->getWidth() > width || view->getHeight() > height || view->getWidth() <= 0
+	if (!view || !screen || SDL_BYTESPERPIXEL(screen->format) != 4 || view->getWidth() > width || view->getHeight() > height || view->getWidth() <= 0
 		|| view->getHeight() <= 0 || width <= 0 || height <= 0)
 	{
 		return;
@@ -978,8 +916,9 @@ void presentAtFlipOpenGl(SDL_Surface *screen, int x, int y, int width, int heigh
 	{
 		colors[index] = 0xFF000000u | (Uint32)palette[index].r << 16 | (Uint32)palette[index].g << 8 | palette[index].b;
 	}
-	const Uint32 colorBits = screen->format->Rmask | screen->format->Gmask | screen->format->Bmask;
-	const Uint32 key = SDL_MapRGB(screen->format, 0, 0, 1) & colorBits;
+	const auto *format = SDL_GetPixelFormatDetails(screen->format);
+	const Uint32 colorBits = format->Rmask | format->Gmask | format->Bmask;
+	const Uint32 key = SDL_MapSurfaceRGB(screen, 0, 0, 1) & colorBits;
 	for (int row = 0; row < height; ++row)
 	{
 		const Uint32 *screenRow = (const Uint32 *)((const Uint8 *)screen->pixels + (size_t)((long long)(sourceY + row) * screen->h / pictureHeight) * screen->pitch);

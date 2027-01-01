@@ -11,14 +11,14 @@ case "$BUILD_TAG" in ''|*[!A-Za-z0-9._-]*) echo "invalid build tag: $BUILD_TAG" 
 TARGET="${OX3D_TARGET:-baseline}"
 case "$TARGET" in
     baseline)
-        B="$ROOT/build-apple-silicon"
-        PREFIX="$ROOT/build-macos/deps/prefix"
+        B="$ROOT/build-native-apple-silicon"
+
         VARIANT=AppleSilicon
         CPU_FLAGS=""
         ;;
     apple-m4)
-        B="$ROOT/build-m4-optimized"
-        PREFIX="$B/deps/prefix"
+        B="$ROOT/build-native-m4"
+
         VARIANT=M4
         CPU_FLAGS="-mcpu=apple-m4"
         ;;
@@ -32,10 +32,6 @@ JOBS="${JOBS:-8}"
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || {
     echo "Build this release on an Apple silicon Mac." >&2; exit 1;
 }
-[ -f "$PREFIX/lib/libSDL2-2.0.0.dylib" ] || {
-    echo "Build the libraries first with the matching OX3D_TARGET (tools/macos/build_libs.sh)." >&2; exit 1;
-}
-check_sdl_prefix "$PREFIX"
 [ ! -e "$R" ] && [ ! -e "$R.zip" ] || {
     echo "Package already exists: $R; set a new OX3D_BUILD_TAG for another build." >&2; exit 1;
 }
@@ -44,10 +40,9 @@ check_sdl_prefix "$PREFIX"
 # the build host's compiler does not yet know apple-m5.
 # Keep normal floating-point semantics; enable ThinLTO on the -O3 release.
 FLAGS="$CPU_FLAGS -ffile-prefix-map=$ROOT/="
-PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" \
-    cmake -S "$ROOT" -B "$B" \
+cmake -S "$ROOT" -B "$B" \
     -DCMAKE_BUILD_TYPE=Release -DDEV_BUILD=OFF -DOXCE_FIRSTPERSON=ON \
-    -DBUILD_PACKAGE=OFF -DCREATE_BUNDLE=OFF -DPKG_CONFIG_ARGN=--static \
+    -DBUILD_PACKAGE=OFF -DCREATE_BUNDLE=OFF \
     -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
     -DCMAKE_POLICY_DEFAULT_CMP0069=NEW \
     -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
@@ -67,16 +62,13 @@ cp "$ROOT/tools/macos/README-macOS.txt" "$ROOT/README.md" "$ROOT/OpenXcom3D_manu
     "$ROOT/docs/logo/openxcom3d_logo.png" "$R/"
 sh "$ROOT/tools/engine_patch.sh" > "$R/openxcom3d.patch"
 cp "$ROOT/LICENSE.txt" "$R/LICENSE.txt"
-for part in $SDL_LICENSES sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
-    SDL_gfx/COPYING libpng/LICENSE libogg/COPYING libvorbis/COPYING; do
-    cp "$PREFIX/../work/$part" "$R/licenses/$(echo "$part" | tr '/' '-')"
-done
-# Keep the launcher defaults and bundle metadata in step with the upstream macOS packager.
-python3 - "$ROOT" "$C" "$VERSION" "$VARIANT" "$COMMIT" "$TARGET" "$BUILD_TAG" "$OX3D_SDL3" <<'PY'
+copy_sdl_licenses "$B" "$R/licenses"
+
+python3 - "$ROOT" "$C" "$VERSION" "$VARIANT" "$COMMIT" "$TARGET" "$BUILD_TAG" <<'PY'
 import hashlib, json, plistlib, re, subprocess, sys
 from pathlib import Path
 root, contents = map(Path, sys.argv[1:3])
-version, variant, commit, target, build_tag, sdl3 = sys.argv[3:]
+version, variant, commit, target, build_tag = sys.argv[3:]
 packager = (root / 'tools/make_release_macos.sh').read_text()
 options = re.search(r'cat > "\$C/Resources/options\.cfg" <<\x27CFG\x27\n(.*?)\nCFG', packager, re.S)
 plist = re.search(r'cat > "\$C/Info\.plist" <<PLIST\n(.*?)\nPLIST', packager, re.S)
@@ -90,10 +82,9 @@ metadata.update(CFBundleDisplayName=f'OpenXcom3D {variant}',
                 OpenXcom3DSourceRevision=commit, OpenXcom3DBuildTarget=target)
 (contents / 'Info.plist').write_bytes(plistlib.dumps(metadata))
 info = {'source_commit': commit, 'version': version, 'target': target,
-        'build_tag': build_tag, 'sdl_runtime': 3 if sdl3 == '1' else 2,
+        'build_tag': build_tag, 'sdl_runtime': 3, 'native_sdl': True,
         'source_patch_sha256': hashlib.sha256((contents.parent.parent / 'openxcom3d.patch').read_bytes()).hexdigest(),
-        'architecture': 'arm64', 'optimization': ['-O3', '-flto=thin'],
-        'png_arm_neon': target == 'apple-m4'}
+        'architecture': 'arm64', 'optimization': ['-O3', '-flto=thin']}
 if target == 'apple-m4':
     info['optimization'].append('-mcpu=apple-m4')
 source_changes = subprocess.check_output(['git', '-C', str(root), 'diff', '--binary', 'HEAD', '--',
@@ -113,12 +104,7 @@ done
 install_name_tool -add_rpath @executable_path/../Frameworks "$C/MacOS/openxcom"
 for name in $SDL_DYLIBS; do
     lib="$C/Frameworks/$name"
-    cp "$PREFIX/lib/$name" "$lib"
-    if [ "$(lipo -archs "$lib")" != arm64 ]; then
-        lipo "$lib" -thin arm64 -output "$lib.arm64"
-        mv "$lib.arm64" "$lib"
-    fi
-    # sdl2-compat opens libSDL3.dylib, while upstream gives it a versioned ID.
+    cp "$B/lib/$name" "$lib"
     install_name_tool -id "@rpath/$name" "$lib"
 done
 codesign --force --sign - "$C"/Frameworks/*.dylib
@@ -130,7 +116,7 @@ for binary in "$C/MacOS/openxcom" "$C"/Frameworks/*.dylib; do
     otool -L "$binary" | tail -n +2 | awk '{ print $1 }' | while read -r dep; do
         case "$dep" in
             /usr/lib/*|/System/Library/*) ;;
-            @rpath/libSDL-1.2.0.dylib|@rpath/libSDL2-2.0.0.dylib|@rpath/libSDL3.dylib)
+            @rpath/libSDL3.0.dylib)
                 [ -f "$C/Frameworks/${dep#@rpath/}" ] ;;
             *) echo "Unbundled dependency: $dep" >&2; exit 1 ;;
         esac
@@ -145,7 +131,7 @@ OpenXcom3D: Apple M4 release
 
 Game: arm64 only, -O3, -mcpu=apple-m4, ThinLTO, release symbols stripped.
 All bundled third-party libraries are rebuilt from the upstream pinned
-sources with -O3, -mcpu=apple-m4 and ThinLTO. PNG uses ARM NEON optimizations.
+sources with -O3, -mcpu=apple-m4 and ThinLTO.
 Game source provenance is in BUILD-INFO.json. Any local source changes are
 included as a patch. Original assets and floating-point settings are unchanged.
 
@@ -156,11 +142,7 @@ All builds use the same saves and options, in:
 Run only one build at a time when comparing them.
 
 Original UFO or TFTD game data is required (see README-macOS.txt).
-No gameplay performance gain has been measured yet. Profile-guided tuning
-requires representative gameplay data, which is not installed on the build host.
-
 Rebuild from the repository root:
-  OX3D_TARGET=apple-m4 sh tools/macos/build_libs.sh
   OX3D_TARGET=apple-m4 sh tools/macos/build_apple_silicon.sh
 TXT
 else
@@ -169,8 +151,7 @@ OpenXcom3D: local Apple silicon release (including M5)
 
 Built from the same game source as the standard macOS release, with:
   arm64 only; -O3; ThinLTO; release symbols stripped.
-  The bundled SDL libraries retain the upstream build settings and are
-  reduced to their arm64 slices. Floating-point behavior is unchanged.
+  SDL3 and the game share the same arm64 target. Floating-point behavior is unchanged.
 
 This uses the compiler's baseline Apple silicon CPU target. The installed
 Apple Clang 17 does not recognize -mcpu=apple-m5, so no M5-specific tuning is

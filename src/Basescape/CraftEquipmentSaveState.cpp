@@ -180,8 +180,8 @@ void CraftEquipmentSaveState::lstLoadoutPress(Action *action)
 */
 void CraftEquipmentSaveState::edtSaveKeyPress(Action *action)
 {
-	if (action->getDetails()->key.keysym.sym == SDLK_RETURN ||
-		action->getDetails()->key.keysym.sym == SDLK_KP_ENTER)
+	if (action->getDetails()->key.key == SDLK_RETURN ||
+		action->getDetails()->key.key == SDLK_KP_ENTER)
 	{
 		saveTemplate();
 	}

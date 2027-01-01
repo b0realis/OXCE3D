@@ -173,7 +173,7 @@ void Slider::handle(Action *action, State *state)
 {
 	InteractiveSurface::handle(action, state);
 	//_button->handle(action, state);
-	if (_pressed && (action->getDetails()->type == SDL_MOUSEMOTION || action->getDetails()->type == SDL_MOUSEBUTTONDOWN))
+	if (_pressed && (action->getDetails()->type == SDL_EVENT_MOUSE_MOTION || action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN))
 	{
 		int cursorX = action->getAbsoluteXMouse();
 		double buttonX = Clamp(cursorX + _offsetX, _minX, _maxX);

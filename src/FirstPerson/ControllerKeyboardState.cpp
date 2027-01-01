@@ -1,5 +1,4 @@
-#include <SDL.h>
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
+#include <SDL3/SDL.h>
 // GPL-3.0-or-later. Text entry without Steam or a physical keyboard.
 #include "ControllerKeyboardState.h"
 #include "../Engine/Action.h"
@@ -29,9 +28,9 @@ ControllerKeyboardState::ControllerKeyboardState(State *, TextEdit *target) : _t
     for (int shade = 0; shade < 16; ++shade)
     {
         const int light = 255 - shade * 14;
-        palette[16 + shade] = { (Uint8)light, (Uint8)light, (Uint8)light, 0 };
-        palette[32 + shade] = { (Uint8)(light / 4), (Uint8)(light / 2), (Uint8)(light * 3 / 4), 0 };
-        palette[48 + shade] = { (Uint8)light, (Uint8)(light * 3 / 4), (Uint8)(light / 4), 0 };
+        palette[16 + shade] = { (Uint8)light, (Uint8)light, (Uint8)light, 255 };
+        palette[32 + shade] = { (Uint8)(light / 4), (Uint8)(light / 2), (Uint8)(light * 3 / 4), 255 };
+        palette[48 + shade] = { (Uint8)light, (Uint8)(light * 3 / 4), (Uint8)(light / 4), 255 };
     }
     setCustomPalette(palette, 48);
     const int x = (Options::baseXResolution - 320) / 2, y = (Options::baseYResolution - 200) / 2;
@@ -78,22 +77,33 @@ void ControllerKeyboardState::refresh()
     }
 }
 
-void ControllerKeyboardState::editKey(int key, unsigned character)
+void ControllerKeyboardState::editKey(SDL_Keycode key, char character)
 {
     SDL_Event event = {};
-    event.type = SDL_KEYDOWN; event.key.keysym.sym = (SDLKey)key;
-    event.key.keysym.unicode = (Uint16)character;
+    const char text[] = {character, '\0'};
+    if (character)
+    {
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.text = text;
+    }
+    else
+    {
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.down = true;
+        event.key.key = key;
+    }
     Action action(&event, 1, 1, 0, 0);
     // The legacy KEYBOARD_OFF letter spinner must not replace the explicit keyboard.
     const auto mode = Options::keyboardMode;
     Options::keyboardMode = KEYBOARD_ON;
-    _edit->keyboardPress(&action, this);
+    // Text commits and navigation keys follow the same path as physical input.
+    _edit->handle(&action, this);
     Options::keyboardMode = mode;
 }
 
 void ControllerKeyboardState::press(int index)
 {
-    if (index < 40) editKey(SDLK_UNKNOWN, (unsigned char)_keys[index]->getText()[0]);
+    if (index < 40) editKey(SDLK_UNKNOWN, _keys[index]->getText()[0]);
     else switch (index - 40)
     {
         case 0: _upper = !_upper; refresh(); break;
@@ -135,16 +145,16 @@ void ControllerKeyboardState::cancel()
 
 void ControllerKeyboardState::handle(Action *action)
 {
-    if (action->getDetails()->type == SDL_KEYDOWN)
+    if (action->getDetails()->type == SDL_EVENT_KEY_DOWN)
     {
-        const auto key = action->getDetails()->key.keysym.sym;
+        const auto key = action->getDetails()->key.key;
         if (key == SDLK_ESCAPE) { cancel(); return; }
         if (key == SDLK_RETURN || key == SDLK_KP_ENTER) { done(); return; }
     }
     State::handle(action);
 }
 
-void ControllerKeyboardState::controller(const FirstPerson::PadSample &now, const FirstPerson::PadSample &before, Uint32 ticks)
+void ControllerKeyboardState::controller(const FirstPerson::PadSample &now, const FirstPerson::PadSample &before, Uint64 ticks)
 {
     using namespace FirstPerson;
     auto pressed = [&](int b) { return now.buttons[b] && !before.buttons[b]; };
@@ -152,7 +162,7 @@ void ControllerKeyboardState::controller(const FirstPerson::PadSample &now, cons
         now.buttons[PadRight] || now.axes[0] > 0.5 ? 1 :
         now.buttons[PadUp] || now.axes[1] < -0.5 ? 2 :
         now.buttons[PadDown] || now.axes[1] > 0.5 ? 3 : -1;
-    if (direction != _direction || (direction >= 0 && (Sint32)(ticks - _repeat) >= 0))
+    if (direction != _direction || (direction >= 0 && ticks >= _repeat))
     {
         _repeat = ticks + (direction != _direction ? 350 : 110);
         _direction = direction;
@@ -178,5 +188,3 @@ void ControllerKeyboardState::controller(const FirstPerson::PadSample &now, cons
     else if (pressed(PadA)) press(_selected);
 }
 }
-
-#endif

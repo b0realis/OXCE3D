@@ -20,8 +20,6 @@
 #include <algorithm>
 #include "Options.h"
 #include "Logger.h"
-#include "Game.h"
-#include "SDL2Helpers.h"
 #include "FileMap.h"
 #include "Adlib/fmopl.h"
 #include "Adlib/adlplayer.h"
@@ -33,7 +31,6 @@ namespace OpenXcom
 
 int AdlibMusic::delay = 0;
 int AdlibMusic::rate = 0;
-std::map<int, int> AdlibMusic::delayRates;
 
 /**
  * Initializes a new music track.
@@ -50,17 +47,7 @@ AdlibMusic::AdlibMusic(float volume) : Music(), _data(0), _size(0), _volume(volu
 	{
 		opl[1] = OPLCreate(OPL_TYPE_YM3812, 3579545, rate);
 	}
-	// magic value - length of 1 tick per sample rate
-	if (delayRates.empty())
-	{
-		delayRates[8000] = 114 * 4;
-		delayRates[11025] = 157 * 4;
-		delayRates[16000] = 228 * 4;
-		delayRates[22050] = 314 * 4;
-		delayRates[32000] = 456 * 4;
-		delayRates[44100] = 629 * 4;
-		delayRates[48000] = 685 * 4;
-	}
+
 }
 
 /**
@@ -98,9 +85,9 @@ void AdlibMusic::load(const std::string &filename)
  * Loads a music file from a specified rwops.
  * @param rwops rwops of the music data.
  */
-void AdlibMusic::load(SDL_RWops *rwops)
+void AdlibMusic::load(SDL_IOStream *rwops)
 {
-	_data = (char *)SDL_LoadFile_RW(rwops, &_size, SDL_TRUE);
+	_data = (char *)SDL_LoadFile_IO(rwops, &_size, true);
 }
 
 /**
@@ -110,14 +97,42 @@ void AdlibMusic::load(SDL_RWops *rwops)
 void AdlibMusic::play(int) const
 {
 #ifndef __NO_MUSIC
-	if (!Options::mute)
+	if (!Options::mute && Audio::music() && _data)
 	{
 		stop();
 		func_setup_music((unsigned char*)_data, _size);
 		func_set_music_volume(127 * _volume);
-		Mix_HookMusic(player, (void*)this);
+		delay = 0;
+		const auto &spec = Audio::sampleFormat();
+		auto *stream = SDL_CreateAudioStream(&spec, &spec);
+		if (!stream || !SDL_SetAudioStreamGetCallback(stream, fill, const_cast<AdlibMusic *>(this))
+			|| !MIX_SetTrackAudioStream(Audio::music(), stream))
+		{
+			Log(LOG_WARNING) << SDL_GetError();
+			if (stream) SDL_DestroyAudioStream(stream);
+		}
+		else if (!MIX_PlayTrack(Audio::music(), 0))
+		{
+			Log(LOG_WARNING) << SDL_GetError();
+			Audio::stopMusic();
+		}
 	}
 #endif
+}
+
+// SDL requests input bytes, already rounded to whole stereo frames.
+// Bound the scratch space even when a device requests a very large chunk.
+void SDLCALL AdlibMusic::fill(void *data, SDL_AudioStream *stream, int additional, int)
+{
+	Sint16 samples[2048];
+	while (additional > 0)
+	{
+		const int bytes = std::min(additional, int(sizeof samples));
+		SDL_memset(samples, 0, bytes);
+		player(data, reinterpret_cast<Uint8 *>(samples), bytes);
+		if (!SDL_PutAudioStreamData(stream, samples, bytes)) return;
+		additional -= bytes;
+	}
 }
 
 /**
@@ -129,14 +144,14 @@ void AdlibMusic::play(int) const
 void AdlibMusic::player(void *udata, Uint8 *stream, int len)
 {
 #ifndef __NO_MUSIC
-	// Check SDL volume for Background Mute functionality
-	if (Options::musicVolume == 0 || Mix_VolumeMusic(-1) == 0)
-		return;
+	// Restart the sequencer in place. Replacing the track here would
+	// destroy the stream from inside its own audio callback.
 	if (Options::musicAlwaysLoop && !func_is_music_playing())
 	{
-		AdlibMusic *music = (AdlibMusic*)udata;
-		music->play();
-		return;
+		const auto *music = static_cast<AdlibMusic *>(udata);
+		func_setup_music((unsigned char*)music->_data, music->_size);
+		func_set_music_volume(127 * music->_volume);
+		delay = 0;
 	}
 	while (len != 0)
 	{
@@ -145,7 +160,7 @@ void AdlibMusic::player(void *udata, Uint8 *stream, int len)
 		int i = std::min(delay, len);
 		if (i)
 		{
-			float volume = Game::volumeExponent(Options::musicVolume);
+			const float volume = 1.0f; // Music track gain applies the user volume.
 			YM3812UpdateOne(opl[0], (INT16*)stream, i / 2, 2, volume);
 			YM3812UpdateOne(opl[1], ((INT16*)stream) + 1, i / 2, 2, volume);
 			stream += i;
@@ -156,7 +171,8 @@ void AdlibMusic::player(void *udata, Uint8 *stream, int len)
 			return;
 		func_play_tick();
 
-		delay = delayRates[rate];
+		// One tick at 70 Hz, in bytes of 16-bit stereo PCM.
+		delay = 4 * std::max(1, (rate - 1) / 70);
 	}
 #endif
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Link the isometric presentation regression against an already built OXCE engine.
 
-Usage: python3 tools/ci/check_iso_display.py build-m4-optimized
+Usage: python3 tools/ci/check_iso_display.py build-native-m4
 Requires a CMake Makefiles build, its engine objects, and the matching libraries.
 No game data or save is needed. The default tests run without a window.
 --filters tests the desktop filter matrix without a GPU. --presentation also
@@ -21,7 +21,7 @@ def run(command, **kwargs):
         raise SystemExit(result.returncode)
 
 build = Path(sys.argv[1]).resolve()
-source = build.parent
+source = root
 work = build / "iso-display-test"
 work.mkdir(exist_ok=True)
 link = shlex.split((build / "src/CMakeFiles/openxcom.dir/link.txt").read_text())
@@ -45,12 +45,12 @@ while at < len(link):
         command += [arg, str(binary)]
         at += 2
         continue
-    if arg.endswith("/main.cpp.o") or arg.endswith("/apple/SDLMain.m.o") or arg == "-lSDLmain":
+    if arg.endswith("/main.cpp.o"):
+        command.append(str(obj))
         at += 1
         continue
     command.append(arg)
     at += 1
-command.append(str(obj))
 run(command, cwd=build / "src")
 env = dict(os.environ)
 prefix = build / "deps/prefix/lib"
@@ -64,13 +64,13 @@ if presentation:
         env.pop("OPENXCOM3D_GPU_DIRECT", None)
         if route == "readback":
             env["OPENXCOM3D_GPU_DIRECT"] = "0"
-        env.update(OPENXCOM3D_SHOT="1:frame.bmp", SDL_AUDIODRIVER="dummy")
+        env.update(OPENXCOM3D_SHOT="1:frame.bmp", SDL_AUDIO_DRIVER="dummy")
         with tempfile.TemporaryDirectory() as output:
             run([str(binary), route, mode, str(source / "bin")], env=env, cwd=output)
     # A migrated profile can request GL on a display which cannot open it.
     # The dummy driver intentionally refuses both GL video modes.
     env.pop("OPENXCOM3D_GPU_DIRECT", None)
-    env.update(SDL_VIDEODRIVER="dummy")
+    env.update(SDL_VIDEO_DRIVER="dummy")
     with tempfile.TemporaryDirectory() as output:
         run([str(binary), "direct", "fallback", str(source / "bin")], env=env, cwd=output)
 else:

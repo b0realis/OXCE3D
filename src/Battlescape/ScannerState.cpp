@@ -88,7 +88,7 @@ ScannerState::~ScannerState()
 void ScannerState::handle(Action *action)
 {
 	State::handle(action);
-	if (action->getDetails()->type == SDL_MOUSEBUTTONDOWN && _game->isRightClick(action))
+	if (action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN && _game->isRightClick(action))
 	{
 		exitClick(action);
 	}

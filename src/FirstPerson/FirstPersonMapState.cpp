@@ -44,6 +44,7 @@
 /*
  * FirstPersonMapState.cpp: the tactical map (see FirstPersonMapState.h).
  */
+#include "../Engine/Input.h"
 #include "FirstPersonMapState.h"
 #include "FirstPersonApi.h"
 #include "FirstPersonController.h"
@@ -1276,7 +1277,7 @@ void FirstPersonMapState::viewOver(Action *action)
 	_mouseX = x;
 	_mouseY = y;
 	// (a release missed, the pointer off the window: no button is down any more)
-	if (_pressed && !(SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(Options::battleDragScrollButton)))) _pressed = false;
+	if (_pressed && !(Input::mouseState(nullptr, nullptr) & (Input::buttonMask(SDL_BUTTON_LEFT) | Input::buttonMask(Options::battleDragScrollButton)))) _pressed = false;
 	if (_pressed)
 	{
 		if (std::abs(x - _pressX) > big(DragStart) || std::abs(y - _pressY) > big(DragStart)) _dragged = true;
@@ -1300,7 +1301,7 @@ void FirstPersonMapState::handle(Action *action)
 {
 	State::handle(action);
 	const SDL_Event *event = action->getDetails();
-	if (event->type == SDL_MOUSEBUTTONDOWN && (event->button.button == SDL_BUTTON_WHEELUP || event->button.button == SDL_BUTTON_WHEELDOWN))
+	if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && (event->button.button == SDL_BUTTON_WHEELUP || event->button.button == SDL_BUTTON_WHEELDOWN))
 	{
 		const int by = event->button.button == SDL_BUTTON_WHEELUP ? 1 : -1;
 		// (where the wheel turned, as the view was told of it; never told: where the pointer was last, else the middle)
@@ -1312,11 +1313,11 @@ void FirstPersonMapState::handle(Action *action)
 		else if (x >= 0 && y >= 0) zoomAt(by, x, y);
 		else changeZoom(by);
 	}
-	else if (event->type == SDL_KEYDOWN && !embedded()) // (in a window the keys are the battle's)
+	else if (event->type == SDL_EVENT_KEY_DOWN && !embedded()) // (in a window the keys are the battle's)
 	{
-		const SDLKey key = event->key.keysym.sym;
+		const SDL_Keycode key = event->key.key;
 		const double step = std::max(1.0, big(24) / (double)cell());
-		if (key == Options::keyCancel || key == Options::keyBattleMap || key == Options::keyOk || (key == SDLK_m && FirstPerson::deckProfile())) { close(); return; }
+		if (key == Options::keyCancel || key == Options::keyBattleMap || key == Options::keyOk || (key == SDLK_M && FirstPerson::deckProfile())) { close(); return; }
 		else if (key == SDLK_LEFT) _centreX -= step;
 		else if (key == SDLK_RIGHT) _centreX += step;
 		else if (key == SDLK_UP) _centreY -= step;

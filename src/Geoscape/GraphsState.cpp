@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "../Engine/Input.h"
 #include "GraphsState.h"
 #include <sstream>
 #include "../Engine/Game.h"

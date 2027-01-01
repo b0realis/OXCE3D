@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "../Engine/Input.h"
 #include "SoldierInfoState.h"
 #include "SoldierDiaryOverviewState.h"
 #include <algorithm>
@@ -618,13 +619,13 @@ void SoldierInfoState::handle(Action* action)
 {
 	State::handle(action);
 
-	if (Options::oxceThumbButtons && action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+	if (Options::oxceThumbButtons && action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 	{
-		if (action->getDetails()->button.button == SDL_BUTTON_X1)
+		if (action->getDetails()->button.button == Input::Extra1)
 		{
 			btnNextClick(action);
 		}
-		else if (action->getDetails()->button.button == SDL_BUTTON_X2)
+		else if (action->getDetails()->button.button == Input::Extra2)
 		{
 			btnPrevClick(action);
 		}

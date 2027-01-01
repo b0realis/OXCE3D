@@ -547,9 +547,9 @@ void OptionsAdvancedState::btnGroupPress(Action*)
 void OptionsAdvancedState::handle(Action *action)
 {
 	const SDL_Event &event = *action->getDetails();
-	if (event.type == SDL_KEYDOWN)
+	if (event.type == SDL_EVENT_KEY_DOWN)
 	{
-		const SDLKey key = event.key.keysym.sym;
+		const SDL_Keycode key = event.key.key;
 		if (_searching && key == SDLK_ESCAPE)
 		{
 			endSearch();
@@ -559,23 +559,25 @@ void OptionsAdvancedState::handle(Action *action)
 		{
 			return;
 		}
-		const unsigned typed = event.key.keysym.unicode;
-		const bool plain = !(SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_META));
+		const bool plain = !(SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI));
 		// (the quick search key, Q, as the game's lists have it: the search started empty, the key not typed into it, #291)
 		if (!_searching && plain && key == Options::keyToggleQuickSearch)
 		{
 			startSearch();
 			return;
 		}
-		if (!_searching && typed > ' ' && typed != 127 && plain)
+		if (!_searching && key > ' ' && key < 127 && plain)
 		{
+			// Text input was inactive when this first printable key arrived.
 			startSearch();
+			_edtSearch->setText(std::string(1, char(key)));
+			updateList();
 		}
 		if (_searching) _edtSearch->setFocus(true, false); // (again, after the line was clicked: see below)
 	}
 	OptionsBaseState::handle(action);
 	// (a click on the search line focuses it for its keys alone, the list no longer clicked: back to sharing them)
-	if (_searching && event.type == SDL_MOUSEBUTTONDOWN && _edtSearch->isFocused())
+	if (_searching && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && _edtSearch->isFocused())
 	{
 		_edtSearch->setFocus(false);
 		_edtSearch->setFocus(true, false);

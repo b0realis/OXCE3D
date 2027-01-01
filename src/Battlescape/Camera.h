@@ -19,7 +19,7 @@
  */
 #include "Position.h"
 #include <functional>
-#include <SDL_stdinc.h> // (OpenXcom3D: Uint32)
+#include <SDL3/SDL_stdinc.h> // (OpenXcom3D: Uint32)
 
 namespace OpenXcom
 {

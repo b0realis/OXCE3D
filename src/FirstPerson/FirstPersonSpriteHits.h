@@ -49,7 +49,7 @@
  * (setting "Hitboxes"), and with the aim under the crosshair.
  */
 #include <vector>
-#include <SDL_types.h>
+#include <SDL3/SDL_stdinc.h>
 #include "../Battlescape/Position.h"
 
 namespace OpenXcom

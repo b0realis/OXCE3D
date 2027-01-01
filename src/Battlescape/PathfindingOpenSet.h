@@ -18,7 +18,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <queue>
-#include <SDL_stdinc.h>
+#include <SDL3/SDL_stdinc.h>
 
 namespace OpenXcom
 {

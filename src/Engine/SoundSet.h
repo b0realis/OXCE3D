@@ -17,7 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
-#include <SDL_mixer.h>
+#include "Audio.h"
 #include <map>
 
 namespace OpenXcom
@@ -38,7 +38,7 @@ private:
 	int _sharedSounds;
 
 	int convertSampleRate(Uint8 *oldsound, size_t oldsize, Uint8 *newsound) const;
-	void writeWAV(SDL_RWops *dest, Uint8 *sound, size_t size, bool resample) const;
+	void writeWAV(SDL_IOStream *dest, Uint8 *sound, size_t size, bool resample) const;
 
 public:
 	/// Crates a sound set.

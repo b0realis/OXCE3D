@@ -51,7 +51,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Battlescape/Position.h"
 #include "../Mod/RuleItem.h"
 #include "FirstPersonSdl.h"
@@ -162,13 +162,11 @@ public:
 	bool blit();
 	/// Should the mouse be captured for mouse look right now?
 	bool wantsMouseCapture() const;
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
 	static FirstPersonMode *controllerMode(BattlescapeState *state);
 	bool deckFreeCamera() const { return _isoFree; }
 	bool deckInput(const FirstPerson::PadSample &pad, const FirstPerson::PadSample &previous, Uint32 now, bool usingPad);
 	void resetDeck();
 	bool desktopWheel() const { return _deck.desktop; }
-#endif
 	/// Puts our surfaces right after the screen was resized, and remakes the 3D view at the new size.
 	void resized(int widthChange, int heightChange);
 
@@ -325,13 +323,8 @@ private:
 	unsigned _deckHintsShown = 0;
 	bool commandWheelOpen() const
 	{
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
 		return _deck.wheel;
-#else
-		return false;
-#endif
 	}
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
 	// Input, wheel and hints live with this battle, never with a save file.
 	struct DeckControls
 	{
@@ -358,7 +351,6 @@ private:
 	void openWheel(BattleUnit *unit);
 	int deckChoices(BattleUnit *unit, bool describe = false);
 	void deckSelect(BattleUnit *unit, int sector);
-#endif
 	// =====================================================================================
 	// The game, the screen and switching views (FirstPersonMode.cpp)
 	// =====================================================================================
@@ -610,7 +602,7 @@ private:
 	double landingDip() const;
 
 	/// Turns the view by a mouse movement.
-	void turnByMouse(int mouseDeltaX, int mouseDeltaY);
+	void turnByMouse(double mouseDeltaX, double mouseDeltaY);
 	/// Eases the zoom in while the zoom key or the right button is held, and back out.
 	void updateZoom(double elapsedSeconds);
 	/// The field of view the 3D view shows now, in degrees: the setting's, narrowed by the zoom.

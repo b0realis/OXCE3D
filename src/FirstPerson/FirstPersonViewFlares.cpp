@@ -52,7 +52,7 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Options.h"
 #include "../Savegame/BattleUnit.h" // not used here, but its PARTS_STRING constants are part of this file's object code
 #include "../Savegame/SavedBattleGame.h"

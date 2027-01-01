@@ -18,7 +18,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <string>
-#include <SDL_mixer.h>
+#include "Audio.h"
 
 namespace OpenXcom
 {
@@ -30,8 +30,7 @@ namespace OpenXcom
 class Music
 {
 private:
-	Mix_Music *_music;
-	SDL_RWops *_rwops;
+	MIX_Audio *_music;
 public:
 	/// Creates a blank music track.
 	Music();
@@ -40,7 +39,7 @@ public:
 	/// Loads music from the specified file.
 	virtual void load(const std::string &filename);
 	/// Loads music from the specified rwops.
-	virtual void load(SDL_RWops *rwops);
+	virtual void load(SDL_IOStream *rwops);
 	/// Plays the music.
 	virtual void play(int loop = -1) const;
 	/// Stops all music.
@@ -51,6 +50,8 @@ public:
 	static void resume();
 	/// Checks if music is playing.
 	static bool isPlaying();
+	/// Name of the decoder shown on the audio options page.
+	static std::string format();
 };
 
 }

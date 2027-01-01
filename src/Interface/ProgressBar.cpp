@@ -17,7 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "ProgressBar.h"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 namespace OpenXcom
 {

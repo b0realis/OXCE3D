@@ -48,7 +48,7 @@
 #include <functional>
 #include <string>
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/State.h"
 #include "../Battlescape/Position.h"
 

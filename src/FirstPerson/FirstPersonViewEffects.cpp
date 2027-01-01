@@ -57,7 +57,7 @@
 #include <cstring>
 #include <set>
 #include <string>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "FirstPersonAmbience.h"
 #include "FirstPersonApi.h"
 #include "../Engine/Script.h"

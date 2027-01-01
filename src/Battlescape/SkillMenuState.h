@@ -30,7 +30,7 @@ class SkillMenuState : public ActionMenuState
 {
 private:
 	/// Adds a new menu item for an action.
-	void addItem(const RuleSkill* skill, int *id, SDLKey key);
+	void addItem(const RuleSkill* skill, int *id, SDL_Keycode key);
 	/// Choose an action weapon based on given parameters.
 	void chooseWeaponForSkill(BattleAction* action, const RuleSkill* skillRules);
 public:

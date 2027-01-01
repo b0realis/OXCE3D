@@ -115,10 +115,10 @@ void FirstPersonMode::drawIncomingFire(SDL_Surface *target, Uint32 now) const
 {
 	if (!isActive() || _hudHidden || _feedOverlays || !_trackedUnit || _cameraBurstAt ||
 		(!Options::fpsIncomingFire && !Options::fpsNearMissIndicator)) return;
-	const bool indexed = target->format->BytesPerPixel == 1;
-	if (!indexed && target->format->BytesPerPixel != 4) return;
+	const bool indexed = SDL_BYTESPERPIXEL(target->format) == 1;
+	if (!indexed && SDL_BYTESPERPIXEL(target->format) != 4) return;
 	const auto ink = [&](int r, int g, int b) -> Uint32 {
-		return indexed ? nearestColor(_state->getPalette(), r, g, b) : SDL_MapRGB(target->format, r, g, b);
+		return indexed ? nearestColor(_state->getPalette(), r, g, b) : SDL_MapSurfaceRGB(target, r, g, b);
 	};
 	// A fixed screen-door pattern gives a soft halo and fade in the original palette.
 	auto put = [&](int x, int y, Uint32 colour, float alpha) {

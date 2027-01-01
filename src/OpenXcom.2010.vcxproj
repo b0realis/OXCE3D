@@ -1048,7 +1048,6 @@
     <ClInclude Include="Engine\Screen.h" />
     <ClInclude Include="Engine\Script.h" />
     <ClInclude Include="Engine\ScriptBind.h" />
-    <ClInclude Include="Engine\SDL2Helpers.h" />
     <ClInclude Include="Engine\ShaderDraw.h" />
     <ClInclude Include="Engine\ShaderDrawHelper.h" />
     <ClInclude Include="Engine\ShaderMove.h" />

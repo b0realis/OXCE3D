@@ -20,7 +20,7 @@
 #include "../Engine/Yaml.h"
 #include <string>
 #include <map>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 namespace OpenXcom
 {
@@ -39,15 +39,15 @@ private:
 	std::string _id, _desc, _cat;
 	OptionType _type;
 	OptionOwner _owner;
-	union { bool *b; int *i; std::string *s; SDLKey *k; } _ref;
-	union { bool b; int i; const char *s; SDLKey k; } _def; // can't put strings in unions
+	union { bool *b; int *i; std::string *s; SDL_Keycode *k; } _ref;
+	union { bool b; int i; const char *s; SDL_Keycode k; } _def; // can't put strings in unions
 public:
 	/// Creates a bool option.
 	OptionInfo(OptionOwner owner, const std::string &id, bool *option, bool def, const std::string &desc = "", const std::string &cat = "");
 	/// Creates a int option.
 	OptionInfo(OptionOwner owner, const std::string &id, int *option, int def, const std::string &desc = "", const std::string &cat = "");
 	/// Creates a key option.
-	OptionInfo(OptionOwner owner, const std::string &id, SDLKey *option, SDLKey def, const std::string &desc = "", const std::string &cat = "");
+	OptionInfo(OptionOwner owner, const std::string &id, SDL_Keycode *option, SDL_Keycode def, const std::string &desc = "", const std::string &cat = "");
 	/// Creates a string option.
 	OptionInfo(OptionOwner owner, const std::string &id, std::string *option, const char *def, const std::string &desc = "", const std::string &cat = "");
 	/// Gets a bool option pointer.
@@ -57,7 +57,7 @@ public:
 	/// Gets a string option pointer.
 	std::string *asString() const;
 	/// Gets a key option pointer.
-	SDLKey *asKey() const;
+	SDL_Keycode *asKey() const;
 	/// Loads the option from YAML.
 	void load(const YAML::YamlNodeReader& reader) const;
 	/// Loads the option from a map.

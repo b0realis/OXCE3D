@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 #include "../Engine/Yaml.h"
-#include <SDL_types.h>
+#include <SDL3/SDL_stdinc.h>
 #include "../Engine/RNG.h"
 #include "../Savegame/WeightedOptions.h"
 

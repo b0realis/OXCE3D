@@ -18,7 +18,7 @@
  */
 #include "Cursor.h"
 #include <cmath>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Action.h"
 
 namespace OpenXcom
@@ -52,7 +52,7 @@ Cursor::~Cursor()
  */
 void Cursor::handle(Action *action)
 {
-	if (action->getDetails()->type == SDL_MOUSEMOTION)
+	if (action->getDetails()->type == SDL_EVENT_MOUSE_MOTION)
 	{
 		setX((int)floor((action->getDetails()->motion.x - action->getLeftBlackBand()) / action->getXScale()));
 		setY((int)floor((action->getDetails()->motion.y - action->getTopBlackBand()) / action->getYScale()));

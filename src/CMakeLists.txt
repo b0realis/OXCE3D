@@ -136,6 +136,7 @@ set ( battlescape_src
 )
 
 set ( engine_src
+  Engine/Audio.cpp
   Engine/Action.cpp
   Engine/Adlib/adlplayer.cpp
   Engine/Adlib/fmopl.cpp
@@ -651,8 +652,6 @@ if ( UNIX AND NOT APPLE )
   set_property ( SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS INSTALLDIR="${data_install_dir}/" )
 endif ()
 if ( APPLE )
-  set ( sdl_src "${MACOS_SDLMAIN_M_PATH}" )
-  set ( openxcom_src ${openxcom_src} ${sdl_src} )
   set ( openxcom_icon "${PROJECT_SOURCE_DIR}/res/mac/AppIcon.icns" )
   if ( CREATE_BUNDLE )
     set ( application_type MACOSX_BUNDLE )
@@ -703,9 +702,9 @@ if ( WIN32 )
   if ( MINGW )
     set ( basic_windows_libs ${basic_windows_libs} mingw32 -mwindows )
     set ( static_flags  -static )
-    set ( SDLMIXER_LIBRARY "${SDLMIXER_LIBRARY} -lwinmm" )
+    list(APPEND basic_windows_libs winmm)
   endif ()
-  set ( system_libs ${basic_windows_libs} SDLmain ${static_flags} )
+  set ( system_libs ${basic_windows_libs} ${static_flags} )
 endif ()
 
 # backtrace(3) requires libexecinfo on some *BSD systems
@@ -723,7 +722,7 @@ endif(WIN32)
 # the first-person view renders on several threads
 find_package ( Threads REQUIRED )
 
-target_link_libraries ( openxcom ${system_libs} ${PKG_DEPS_LDFLAGS} ${EXTRA_XCOM_LIBS} ${WIN32_LIBS} Threads::Threads ${CMAKE_DL_LIBS} )
+target_link_libraries ( openxcom ${system_libs} SDL3_image::SDL3_image SDL3_mixer::SDL3_mixer SDL3::SDL3 ${OPENGL_LIBRARIES} ${EXTRA_XCOM_LIBS} ${WIN32_LIBS} Threads::Threads ${CMAKE_DL_LIBS} )
 if ( APPLE AND OXCE_FIRSTPERSON )
 	target_link_libraries ( openxcom "-framework IOSurface" "-framework CoreFoundation" )
 endif()
@@ -752,21 +751,19 @@ if ( NOT EMBED_ASSETS )
   endforeach ()
 endif ()
 
-# Copy Windows DLLs to bin folder
-if ( WIN32 )
-  if ( CMAKE_CL_64 )
-    file ( GLOB Windows_dll "${DEPS_DIR}/lib/x64/*.dll" )
-  else ( )
-    file ( GLOB Windows_dll "${DEPS_DIR}/lib/Win32/*.dll" )
-  endif()
-  foreach ( dll ${Windows_dll} )
-    add_custom_command ( TARGET openxcom
-      POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:openxcom>"
-	  VERBATIM )
-    install ( FILES ${dll} DESTINATION bin)
-  endforeach()
-endif ()
+# Package the very same shared library that the executable linked against.
+if(WIN32)
+  add_custom_command(TARGET openxcom POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:openxcom>"
+    VERBATIM)
+  install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION bin)
+else()
+  add_custom_command(TARGET openxcom POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/lib"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>"
+      "${CMAKE_BINARY_DIR}/lib/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>"
+    VERBATIM)
+endif()
 
 if(MSVC)
   # Include headers in Solution Explorer beside the code they describe.
@@ -805,6 +802,5 @@ if ( MSVC OR "${CMAKE_GENERATOR}" STREQUAL "Xcode" )
   source_group ( "Savegame" FILES ${savegame_src} )
   source_group ( "Ufopedia" FILES ${ufopedia_src} )
   if ( APPLE )
-    source_group ( "SDL" FILES ${sdl_src} )
   endif ()
 endif ()

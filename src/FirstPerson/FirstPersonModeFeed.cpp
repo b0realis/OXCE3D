@@ -53,6 +53,7 @@
  * night vision or monochrome, or a smaller-scale 3DIso view. Names and boxes work in all four views.
  * The drone, the tactical map and the inventory go on as the soldier moves and fires.
  */
+#include "../Engine/Input.h"
 #include "FirstPersonMode.h"
 #include <algorithm>
 #include <cmath>
@@ -63,7 +64,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <SDL_mixer.h>
+#include "../Engine/Audio.h"
 #include "FirstPersonApi.h"
 #include "FirstPersonMapState.h"
 #include "FirstPersonView.h"
@@ -183,7 +184,7 @@ void fill(SDL_Surface *screen, int x, int y, int width, int height, Uint8 colour
 {
 	if (width <= 0 || height <= 0) return;
 	SDL_Rect rect = makeRect(x, y, width, height);
-	SDL_FillRect(screen, &rect, colour);
+	SDL_FillSurfaceRect(screen, &rect, colour);
 }
 
 /// A rectangle's outline, this thick.
@@ -667,17 +668,17 @@ void FirstPersonMode::updateFeed()
 	feedButtons();
 	placeFeedScreen();
 	// (a button let go somewhere the feed didn't hear: an arrow, the squad table's thumb, a press on the drone)
-	const Uint8 buttons = SDL_GetMouseState(nullptr, nullptr);
-	if (!(buttons & SDL_BUTTON(SDL_BUTTON_LEFT)))
+	const Uint8 buttons = Input::mouseState(nullptr, nullptr);
+	if (!(buttons & Input::buttonMask(SDL_BUTTON_LEFT)))
 	{
 		feed.moving = -1;
 		feed.squadDragging = false;
 	}
-	if (!(buttons & (SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(SDL_BUTTON_MIDDLE) | SDL_BUTTON(SDL_BUTTON_RIGHT))))
+	if (!(buttons & (Input::buttonMask(SDL_BUTTON_LEFT) | Input::buttonMask(SDL_BUTTON_MIDDLE) | Input::buttonMask(SDL_BUTTON_RIGHT))))
 	{
 		feed.pressedOnDrone = false;
 	}
-	if (feed.drag.button && !(buttons & SDL_BUTTON(feed.drag.button))) feed.drag = {};
+	if (feed.drag.button && !(buttons & Input::buttonMask(feed.drag.button))) feed.drag = {};
 	if (feed.moving < 0)
 	{
 		feed.flyRest = 0.0;
@@ -1344,18 +1345,18 @@ void FirstPersonMode::feedInventoryMouse(Action *action, int x, int y)
 	const SDL_Event &details = *action->getDetails();
 	// A right click: the inventory's only to put an item held back. Its own screen closes itself with one (Inventory pops
 	// the state on top, which here is the battle: a player's habit would have ended it), so it never gets one here.
-	if ((details.type == SDL_MOUSEBUTTONDOWN || details.type == SDL_MOUSEBUTTONUP) && details.button.button == SDL_BUTTON_RIGHT)
+	if ((details.type == SDL_EVENT_MOUSE_BUTTON_DOWN || details.type == SDL_EVENT_MOUSE_BUTTON_UP) && details.button.button == SDL_BUTTON_RIGHT)
 	{
-		if (details.type == SDL_MOUSEBUTTONDOWN && feed.inventoryGrid->getSelectedItem()) releaseFeedItem();
+		if (details.type == SDL_EVENT_MOUSE_BUTTON_DOWN && feed.inventoryGrid->getSelectedItem()) releaseFeedItem();
 		return;
 	}
 	// The buttons the background draws, as on the inventory's screen (a left press): the soldier before or the next
 	// (selected for the 3D window too), unload the weapon held, more of the ground (Shift: back).
-	if (details.type == SDL_MOUSEBUTTONDOWN)
+	if (details.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 	{
 		_state->_battleGame->cancelAllActions(); // (as the game's inventory button does first)
 	}
-	if (details.type == SDL_MOUSEBUTTONDOWN && details.button.button == SDL_BUTTON_LEFT)
+	if (details.type == SDL_EVENT_MOUSE_BUTTON_DOWN && details.button.button == SDL_BUTTON_LEFT)
 	{
 		auto on = [&](const int box[4]) { return pictureX >= box[0] && pictureY >= box[1] && pictureX < box[0] + box[2] && pictureY < box[1] + box[3]; };
 		if (on(FeedInventoryPrevious) || on(FeedInventoryNext))
@@ -1381,7 +1382,7 @@ void FirstPersonMode::feedInventoryMouse(Action *action, int x, int y)
 	SDL_Event event = details;
 	const Uint16 eventX = (Uint16)std::lround(pictureX * action->getXScale() + action->getLeftBlackBand());
 	const Uint16 eventY = (Uint16)std::lround(pictureY * action->getYScale() + action->getTopBlackBand());
-	if (event.type == SDL_MOUSEMOTION)
+	if (event.type == SDL_EVENT_MOUSE_MOTION)
 	{
 		event.motion.x = eventX;
 		event.motion.y = eventY;
@@ -1484,7 +1485,7 @@ bool FirstPersonMode::feedCameraMouse(Action *action, int x, int y, bool overPic
 	auto *camera = _state->_map->getCamera();
 	if (drag.button)
 	{
-		if (event.type == SDL_MOUSEMOTION)
+		if (event.type == SDL_EVENT_MOUSE_MOTION)
 		{
 			const int dx = x-drag.x, dy = y-drag.y;
 			if (!drag.moved && std::abs(dx)+std::abs(dy) < 3) return true;
@@ -1498,7 +1499,7 @@ bool FirstPersonMode::feedCameraMouse(Action *action, int x, int y, bool overPic
 			drag.x = x;
 			drag.y = y;
 		}
-		if (event.type == SDL_MOUSEBUTTONUP && event.button.button == drag.button)
+		if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == drag.button)
 		{
 			const bool click = !drag.moved && overPicture;
 			drag = {};
@@ -1509,7 +1510,7 @@ bool FirstPersonMode::feedCameraMouse(Action *action, int x, int y, bool overPic
 	if (!overPicture) return false;
 	for (const auto &button : feed.buttons) if (inside(button.box,x,y)) return false;
 	const int wheel = wheelStep(event);
-	if (wheel && !(SDL_GetModState() & KMOD_CTRL))
+	if (wheel && !(SDL_GetModState() & SDL_KMOD_CTRL))
 	{
 		const auto &picture = feed.dronePictureNow();
 		const double old = feed.zoom();
@@ -1519,7 +1520,7 @@ bool FirstPersonMode::feedCameraMouse(Action *action, int x, int y, bool overPic
 			int(std::lround((y-picture.y-picture.h/2.0)*change)),true);
 		return true;
 	}
-	if (event.type == SDL_MOUSEBUTTONDOWN && (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE))
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE))
 	{
 		camera->stopMouseScrolling();
 		drag = {event.button.button,x,y,false};
@@ -1646,10 +1647,10 @@ void FirstPersonMode::blitFeedUnder(SDL_Surface *screen)
 		// (ISO: the map as the isometric map draws it, in its own colours, still. Not the game's hidden movement: its box
 		// stands in the screen's middle, and the window showed a corner of it (the owner, play-testing: "It should just
 		// say hidden movement like drone feed does"): the drone's own screen, below)
-		SDL_SetClipRect(screen, &picture);
+		SDL_SetSurfaceClipRect(screen, &picture);
 		drawFeedIso(screen, picture);
 		if (feed.names || feed.boxes) markSoldiers(screen, picture);
-		SDL_SetClipRect(screen, nullptr);
+		SDL_SetSurfaceClipRect(screen, nullptr);
 		return;
 	}
 	if (!feed.stabiliser && !feed.iso)
@@ -1659,7 +1660,7 @@ void FirstPersonMode::blitFeedUnder(SDL_Surface *screen)
 		feed.swayY = (int)std::lround(most * (0.65 * std::sin(turn * now / FeedSwayPeriods[2] + 1.3) + 0.35 * std::sin(turn * now / FeedSwayPeriods[3] + 0.4)));
 	}
 	fill(screen, picture.x, picture.y, picture.w, picture.h, feed.black);
-	SDL_SetClipRect(screen, &picture);
+	SDL_SetSurfaceClipRect(screen, &picture);
 	Map *map = _state->_map;
 	if (map->showsHiddenMovement())
 	{
@@ -1672,7 +1673,7 @@ void FirstPersonMode::blitFeedUnder(SDL_Surface *screen)
 		const std::string words = _state->tr("STR_HIDDEN_MOVEMENT");
 		feed.writer->setText(words);
 		feedWrite(screen, words, picture.x + (picture.w - feed.writer->getTextWidth() * feed.ui) / 2, picture.y + (picture.h - FeedWordsH * feed.ui) / 2, feed.wordsColour, 0, true);
-		SDL_SetClipRect(screen, nullptr);
+		SDL_SetSurfaceClipRect(screen, nullptr);
 		return;
 	}
 	map->setX(feed.swayX);
@@ -1697,7 +1698,7 @@ void FirstPersonMode::blitFeedUnder(SDL_Surface *screen)
 	{
 		markSoldiers(screen, picture);
 	}
-	SDL_SetClipRect(screen, nullptr);
+	SDL_SetSurfaceClipRect(screen, nullptr);
 }
 
 /**
@@ -1728,16 +1729,16 @@ void FirstPersonMode::blitFeed(SDL_Surface *gameScreen)
 {
 	CommandFeed &feed = *_feed;
 	SDL_Surface *screen = gameScreen;
-	if (gameScreen->format->BytesPerPixel != 1)
+	if (SDL_BYTESPERPIXEL(gameScreen->format) != 1)
 	{
 		if (!feed.paletteScreen || feed.paletteScreen->getWidth() != gameScreen->w || feed.paletteScreen->getHeight() != gameScreen->h)
 		{
 			feed.paletteScreen.reset(new Surface(gameScreen->w, gameScreen->h, 0, 0));
-			SDL_SetColorKey(feed.paletteScreen->getSurface(), 0, 0); // (all of it goes over: colour 0 too, as on the game's 8-bit screen)
+			SDL_SetSurfaceColorKey(feed.paletteScreen->getSurface(), false, 0); // (all of it goes over: colour 0 too, as on the game's 8-bit screen)
 		}
 		feed.paletteScreen->setPalette(_game->getScreen()->getPalette()); // (the colours the game's screen shows)
 		screen = feed.paletteScreen->getSurface();
-		SDL_FillRect(screen, nullptr, 0); // (as the game clears its own screen each frame: the gaps between the windows)
+		SDL_FillSurfaceRect(screen, nullptr, 0); // (as the game clears its own screen each frame: the gaps between the windows)
 	}
 	feed.sharp = false;
 	if (feed.maximised != CommandFeed::MAX_TABS)
@@ -1747,13 +1748,13 @@ void FirstPersonMode::blitFeed(SDL_Surface *gameScreen)
 		if (feed.hudShown > 0.0)
 		{
 			SDL_Rect picture = feed.dronePictureNow();
-			SDL_SetClipRect(screen, &picture);
+			SDL_SetSurfaceClipRect(screen, &picture);
 		}
 		for (Surface *surface : _state->_surfaces)
 		{
 			if (!_ownSurfaces.count(surface) && feedDrawsGameSurface(surface)) surface->blit(screen);
 		}
-		SDL_SetClipRect(screen, nullptr);
+		SDL_SetSurfaceClipRect(screen, nullptr);
 	}
 	blitFeedOver(screen);
 	_feedOverlays = true;
@@ -2010,7 +2011,7 @@ void FirstPersonMode::blitFeedOver(SDL_Surface *screen)
 		{
 			const SDL_Rect &picture = feed.viewPicture;
 			SDL_Rect clip = picture;
-			SDL_SetClipRect(screen, &clip);
+			SDL_SetSurfaceClipRect(screen, &clip);
 			fill(screen, picture.x, picture.y, picture.w, picture.h, feed.black);
 			for (int speck = 0; speck < picture.w * picture.h / FeedSnowEvery; ++speck)
 			{
@@ -2021,7 +2022,7 @@ void FirstPersonMode::blitFeedOver(SDL_Surface *screen)
 			feed.writer->setText(words);
 			feedWrite(screen, words, picture.x + std::max(0, (picture.w - feed.writer->getTextWidth() * ui) / 2),
 				picture.y + (picture.h - FeedWordsH * ui) / 2, feed.wordsColour, picture.w, true);
-			SDL_SetClipRect(screen, nullptr);
+			SDL_SetSurfaceClipRect(screen, nullptr);
 		}
 	}
 
@@ -2085,12 +2086,12 @@ void FirstPersonMode::blitFeedOver(SDL_Surface *screen)
  */
 bool FirstPersonMode::handleFeedKey(Action *action)
 {
-	const SDLKey key = action->getDetails()->key.keysym.sym;
+	const SDL_Keycode key = action->getDetails()->key.key;
 	if (!feedShown() || key == SDLK_UNKNOWN || (key != Options::keyBattleOptions && key != Options::keyCancel))
 	{
 		return false;
 	}
-	const bool down = action->getDetails()->type == SDL_KEYDOWN;
+	const bool down = action->getDetails()->type == SDL_EVENT_KEY_DOWN;
 	if (key == Options::keyBattleOptions)
 	{
 		if (down)
@@ -2138,7 +2139,7 @@ bool FirstPersonMode::handleFeedMouse(Action *action)
 	CommandFeed &feed = *_feed;
 	const SDL_Event &event = *action->getDetails();
 	int eventX = 0, eventY = 0;
-	if (event.type == SDL_MOUSEMOTION)
+	if (event.type == SDL_EVENT_MOUSE_MOTION)
 	{
 		eventX = event.motion.x;
 		eventY = event.motion.y;
@@ -2150,19 +2151,19 @@ bool FirstPersonMode::handleFeedMouse(Action *action)
 	action->setMouseAction(eventX, eventY, 0, 0);
 	const int x = (int)std::floor(action->getAbsoluteXMouse()), y = (int)std::floor(action->getAbsoluteYMouse());
 	const int wheel = wheelStep(event);
-	const bool press = event.type == SDL_MOUSEBUTTONDOWN && wheel == 0, leftPress = press && event.button.button == SDL_BUTTON_LEFT;
+	const bool press = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && wheel == 0, leftPress = press && event.button.button == SDL_BUTTON_LEFT;
 
 	// (an event the map gets: with the drone floating, at the map's own point under the pointer)
 	auto toMap = [&]() {
 		if (!feed.swayX && !feed.swayY) return;
 		SDL_Event *details = action->getDetails();
 		const int byX = (int)std::lround(feed.swayX * action->getXScale()), byY = (int)std::lround(feed.swayY * action->getYScale());
-		if (details->type == SDL_MOUSEMOTION)
+		if (details->type == SDL_EVENT_MOUSE_MOTION)
 		{
 			details->motion.x = (decltype(details->motion.x))std::max(0, (int)details->motion.x - byX);
 			details->motion.y = (decltype(details->motion.y))std::max(0, (int)details->motion.y - byY);
 		}
-		else if (details->type == SDL_MOUSEBUTTONDOWN || details->type == SDL_MOUSEBUTTONUP)
+		else if (details->type == SDL_EVENT_MOUSE_BUTTON_DOWN || details->type == SDL_EVENT_MOUSE_BUTTON_UP)
 		{
 			details->button.x = (decltype(details->button.x))std::max(0, (int)details->button.x - byX);
 			details->button.y = (decltype(details->button.y))std::max(0, (int)details->button.y - byY);
@@ -2170,15 +2171,15 @@ bool FirstPersonMode::handleFeedMouse(Action *action)
 	};
 	feed.mouseX = x;
 	feed.mouseY = y;
-	if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT)
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
 	{
 		feed.moving = -1; // (an arrow let go)
 	}
 	if (feed.squadDragging)
 	{
 		// (the squad table's thumb follows the mouse wherever it goes until the button comes up)
-		if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) feed.squadDragging = false;
-		else if (event.type == SDL_MOUSEMOTION) feedSquadMouse(x, y, 0, false);
+		if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT) feed.squadDragging = false;
+		else if (event.type == SDL_EVENT_MOUSE_MOTION) feedSquadMouse(x, y, 0, false);
 		return true;
 	}
 	const bool onStrip = inside(feed.handStrip, x, y);
@@ -2208,7 +2209,7 @@ bool FirstPersonMode::handleFeedMouse(Action *action)
 			_state->_mouseOverIcons = !onDrone || overIcons;
 			_state->_map->invalidate();
 		}
-		if (event.type == SDL_MOUSEBUTTONUP) feed.pressedOnDrone = false;
+		if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) feed.pressedOnDrone = false;
 		toMap();
 		return false;
 	}
@@ -2314,7 +2315,7 @@ void FirstPersonMode::pressFeedButton(int index)
 {
 	CommandFeed &feed = *_feed;
 	const CommandFeed::Button button = feed.buttons[index];
-	if (TextButton::soundPress && !moveArrow(button.kind)) TextButton::soundPress->play(Mix_GroupAvailable(0)); // (an arrow flies quietly)
+	if (TextButton::soundPress && !moveArrow(button.kind)) TextButton::soundPress->play(Audio::uiChannel()); // (an arrow flies quietly)
 	if (button.kind == CommandFeed::FB_NIGHT || button.kind == CommandFeed::FB_THERMAL)
 	{
 		_state->_map->invalidate(); // (its mask drawn for the new vision, see updateFeed)
@@ -2675,7 +2676,7 @@ void FirstPersonMode::feedSquadMouse(int x, int y, int wheel, bool leftPress)
 		const int place = feed.squadScroll + (y - feed.squadRows.y) / (FeedRowH * feed.ui);
 		if (place >= 0 && place < total)
 		{
-			if (TextButton::soundPress) TextButton::soundPress->play(Mix_GroupAvailable(0));
+			if (TextButton::soundPress) TextButton::soundPress->play(Audio::uiChannel());
 			selectUnit(feed.squadUnits[place]);
 		}
 	}
@@ -3267,8 +3268,9 @@ int FirstPersonMode::feedWrite(SDL_Surface *screen, const std::string &text, int
 	}
 	// (each lit pixel of the words a block of the magnification, written straight into the screen within its clip: the
 	// feed draws on a screen in the palette, see blitFeed)
-	const SDL_Rect &clip = screen->clip_rect;
-	const bool direct = screen->format->BytesPerPixel == 1;
+	SDL_Rect clip;
+	SDL_GetSurfaceClipRect(screen, &clip);
+	const bool direct = SDL_BYTESPERPIXEL(screen->format) == 1;
 	for (int row = 0; row < writer.getHeight(); ++row)
 	{
 		for (int column = 0; column <= letters && column < writer.getWidth(); ++column)

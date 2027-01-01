@@ -19,7 +19,7 @@
 #include "MapDataSet.h"
 #include "MapData.h"
 #include <sstream>
-#include <SDL_endian.h>
+#include <SDL3/SDL_endian.h>
 #include "../Engine/Exception.h"
 #include "../Engine/SurfaceSet.h"
 #include "../Engine/FileMap.h"
@@ -191,7 +191,7 @@ void MapDataSet::loadData(MCDPatch *patch, bool validate)
 		to->setFuel((int)mcd.Fuel);
 		to->setExplosiveType((int)mcd.HE_Type);
 		to->setExplosive((int)mcd.HE_Strength);
-		mcd.ScanG = SDL_SwapLE16(mcd.ScanG);
+		mcd.ScanG = SDL_Swap16LE(mcd.ScanG);
 		to->setMiniMapIndex(mcd.ScanG);
 
 		for (int layer = 0; layer < 12; layer++)
@@ -276,7 +276,7 @@ void MapDataSet::loadLOFTEMPS(const std::string &filename, std::vector<Uint16> *
 
 	while (mapFile->read((char*)&value, sizeof(value)))
 	{
-		value = SDL_SwapLE16(value);
+		value = SDL_Swap16LE(value);
 		voxelData->push_back(value);
 	}
 

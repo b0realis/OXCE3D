@@ -81,12 +81,12 @@ void Font::loadTerminal()
 	image.spacing = 0;
 	_monospace = true;
 
-	SDL_RWops *rw = SDL_RWFromConstMem(dosFont, DOSFONT_SIZE);
-	SDL_Surface *s = SDL_LoadBMP_RW(rw, SDL_TRUE);
+	SDL_IOStream *rw = SDL_IOFromConstMem(dosFont, DOSFONT_SIZE);
+	SDL_Surface *s = SDL_LoadBMP_IO(rw, true);
 	image.surface = new Surface(s->w, s->h);
 	image.surface->setPalette(TerminalColors, 0, std::size(TerminalColors));
 	SDL_BlitSurface(s, 0, image.surface->getSurface(), 0);
-	SDL_FreeSurface(s);
+	SDL_DestroySurface(s);
 	_images.push_back(image);
 
 	UString chars = Unicode::convUtf8ToUtf32(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~");

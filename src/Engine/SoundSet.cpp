@@ -16,11 +16,11 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "ReadStream.h"
 #include "SoundSet.h"
 #include "CatFile.h"
 #include "Sound.h"
 #include "Logger.h"
-#include "SDL2Helpers.h"
 #include <climits>
 #include <cassert>
 
@@ -64,24 +64,24 @@ static const Uint8 header[] = {  'R',  'I',  'F',  'F', 0x00, 0x00, 0x00, 0x00, 
  * @param size  size of sound data
  * @param resample if resampling is needed.
  */
-void SoundSet::writeWAV(SDL_RWops *dest, Uint8 *sound, size_t size, bool resample) const {
-	SDL_RWwrite(dest, header, sizeof(header), 1);
+void SoundSet::writeWAV(SDL_IOStream *dest, Uint8 *sound, size_t size, bool resample) const {
+	SDL_WriteIO(dest, header, sizeof(header));
 	int newsize = size;
 
 	if (resample) {
 		auto newsound = SDL_malloc(2*size);
 		newsize = convertSampleRate(sound, size, (Uint8 *)newsound);
-		SDL_RWwrite(dest, newsound, newsize, 1);
+		SDL_WriteIO(dest, newsound, newsize);
 		SDL_free(newsound);
 	} else {
-		SDL_RWwrite(dest, sound, size, 1);
+		SDL_WriteIO(dest, sound, size);
 	}
 
 	// update the header
-	SDL_RWseek(dest, 4, RW_SEEK_SET);	// write WAVE chunk size
-	SDL_WriteLE32(dest, newsize + 36);
-	SDL_RWseek(dest, 40, RW_SEEK_SET); 	// write data subchunk size
-	SDL_WriteLE32(dest, newsize);
+	SDL_SeekIO(dest, 4, SDL_IO_SEEK_SET);	// write WAVE chunk size
+	SDL_WriteU32LE(dest, newsize + 36);
+	SDL_SeekIO(dest, 40, SDL_IO_SEEK_SET); 	// write data subchunk size
+	SDL_WriteU32LE(dest, newsize);
 }
 
 /**
@@ -177,8 +177,8 @@ void SoundSet::loadCatByIndex(CatFile &catFile, int index, bool tftd)
 		Log(LOG_VERBOSE) << "SoundSet::loadCatByIndex(" << catFile.fileName() << ", " << index << "): got NULL.";
 		return;
 	}
-	int namesize = SDL_ReadU8(rwops);
-	SDL_RWseek(rwops, namesize, RW_SEEK_CUR); // skip "name".
+	int namesize = readLittleEndian<Uint8>(rwops);
+	SDL_SeekIO(rwops, namesize, SDL_IO_SEEK_CUR); // skip "name".
 	// NB: the original code after ce548c29d5742e26a442a44ef2a5fcce3f80dace
 	// did not adjust the size for the namesize byte when skipping the name
 	// and thus submitted one trailing byte of garbage.
@@ -188,7 +188,7 @@ void SoundSet::loadCatByIndex(CatFile &catFile, int index, bool tftd)
 	// comparing what's in the WAV header to cat item size without name.
 
 	size_t size;
-	Uint8 *sound = (Uint8 *)SDL_LoadFile_RW(rwops, &size, SDL_TRUE);
+	Uint8 *sound = (Uint8 *)SDL_LoadFile_IO(rwops, &size, true);
 
 	// Skip short data
 	if (size < 12) {
@@ -233,14 +233,14 @@ void SoundSet::loadCatByIndex(CatFile &catFile, int index, bool tftd)
 	}
 	size_t dest_size = 44 + 2 * size; // worst-case estimation
 	auto dest_mem = SDL_malloc(dest_size);
-	auto dest_rwops = SDL_RWFromMem(dest_mem, dest_size);
+	auto dest_rwops = SDL_IOFromMem(dest_mem, dest_size);
 
 	if (do_resample) {
 		writeWAV(dest_rwops, samples, samplecount, !tftd);
 	} else { // nothing to do.
-		SDL_RWwrite(dest_rwops, sound, size, 1);
+		SDL_WriteIO(dest_rwops, sound, size);
 	}
-	SDL_RWseek(dest_rwops, 0, RW_SEEK_SET);
+	SDL_SeekIO(dest_rwops, 0, SDL_IO_SEEK_SET);
 	_sounds[set_index].load(dest_rwops);  // this frees the dest_rwops
 	SDL_free(dest_mem);
 	SDL_free(sound);

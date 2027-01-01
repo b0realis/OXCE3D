@@ -17,8 +17,8 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
-#include <SDL_rwops.h>
-#include <SDL_mixer.h>
+#include <SDL3/SDL_iostream.h>
+#include "Audio.h"
 #include <string>
 #include <memory>
 
@@ -34,13 +34,13 @@ class Sound
 public:
 	struct UniqueSoundDeleter
 	{
-		void operator()(Mix_Chunk*);
+		void operator()(MIX_Audio*);
 	};
 
-	using UniqueSoundPtr = std::unique_ptr<Mix_Chunk, UniqueSoundDeleter>;
+	using UniqueSoundPtr = std::unique_ptr<MIX_Audio, UniqueSoundDeleter>;
 
-	/// Smart pointer for for Mix_Chunk.
-	static UniqueSoundPtr NewSound(Mix_Chunk* sound);
+	/// Attach the engine deleter for samples that might still be playing.
+	static UniqueSoundPtr NewSound(MIX_Audio* sound);
 
 private:
 	UniqueSoundPtr _sound;
@@ -57,8 +57,8 @@ public:
 
 	/// Loads sound from the specified file.
 	void load(const std::string &filename);
-	/// Loads sound from SDL_RWops
-	void load(SDL_RWops *rw);
+	/// Loads sound from SDL_IOStream
+	void load(SDL_IOStream *rw);
 	/// Plays the sound; returns the channel it plays on (-1: none).
 	int play(int channel = -1, int angle = 0, int distance = 0) const;
 	/// Packs a distance (0 near .. 255 far) into a stereo angle, for callers that pass only an

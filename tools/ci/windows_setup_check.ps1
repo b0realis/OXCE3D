@@ -39,8 +39,7 @@ Check (!(Test-Path "$old\installed.flag")) 'Portable ZIP has no install marker'
 Run-Setup $Setup "/S /IMPORT=`"$work`"" $false
 Check (!(Test-Path $app)) 'Invalid import rejected before installing'
 Run-Setup $Setup '/S'
-$binaries = 'openxcom.exe', 'SDL.dll', 'SDL2.dll'
-if ($env:OX3D_SDL3 -eq '1') { $binaries += 'SDL3.dll' }
+$binaries = 'openxcom.exe', 'SDL3.dll'
 foreach ($file in $binaries) {
     Check ((Get-FileHash "$old\bin\$file").Hash -eq (Get-FileHash "$app\bin\$file").Hash) "Identical ZIP and installed $file"
 }

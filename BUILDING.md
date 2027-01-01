@@ -9,36 +9,17 @@ cd OXCE3D
 
 ## SDL3 experiment
 
-The `Oxce3D-SDL3` branch tests SDL3 as the desktop runtime. The engine calls SDL 1.2 through [sdl12-compat](https://github.com/libsdl-org/sdl12-compat). That library and our controller code both call [sdl2-compat](https://github.com/libsdl-org/sdl2-compat), which opens SDL3. The game still uses its existing CPU and OpenGL renderers. A native SDL3 port and the SDL GPU API are outside this experiment.
+Switch to the experimental branch with `git switch Oxce3D-SDL3`. Use a fresh build directory. This is a desktop port. The separate Android/Quest wrapper is outside this experiment.
 
-For a packaged build, select the runtime **before** building dependencies and keep the same setting through packaging. Run these commands in a fresh checkout.
+The game calls SDL3 directly. [NativeSDL.cmake](cmake/NativeSDL.cmake) pins and checks the three source archives at configure time. The executable loads one shared SDL3 library. SDL3_image and SDL3_mixer link statically with built-in codecs. For an offline build, set `FETCHCONTENT_SOURCE_DIR_SDL3`, `FETCHCONTENT_SOURCE_DIR_SDL3_IMAGE` and `FETCHCONTENT_SOURCE_DIR_SDL3_MIXER` to the corresponding unpacked source directories. MIDI requires a TiMidity configuration and instrument bank.
 
-```sh
-git switch Oxce3D-SDL3
-export OX3D_SDL3=1
-```
+For a separate test profile, copy your data, mods and saves into a temporary directory. Launch with `-user /path/to/profile/ -cfg /path/to/profile/`. The usual launchers can share your existing profile. Use the portable Windows ZIP for comparisons because Setup updates the installed game. The options reader translates existing numeric key bindings and saves shared keys in the original numbering. Keep a backup before trying the experiment.
 
-Then follow the macOS steps below or the Linux, Steam Deck or Windows cross-build in the [workflow](.github/workflows/build.yml). CI enables the experiment for all four package targets. Direct CMake and Visual Studio builds keep their usual dependencies. For a control build set `OX3D_SDL3=0` in a separate clean checkout at the same commit. Both adapters have the same SDL2 library filename. Keep each package together and use separate test profiles copied from the same starting save.
-
-For a side-by-side trial, extract the Windows or Deck ZIP or the Linux tarball into its own folder. Windows Setup upgrades the installed game and the AppImage shares the usual profile. On macOS, run the launcher from the extracted folder with a separate profile, for example `OPENXCOM3D_PROFILE="$HOME/OXCE3D-SDL3-test" ./Play-UFO.command`. Keep the test copy of your game data and mods in that profile.
-
-The SDL3 build checks the [pinned sources](tools/sdl3.sh) by SHA-256. To see the loaded runtime on macOS or Linux, launch the executable with `SDL2COMPAT_DEBUG_LOGGING=1` and look for `talking to SDL3`. On Windows, check that the running game loads all three DLLs from its own `bin` folder. For comparisons use the same screen size, renderer, zoom, camera path and frame limit. Check mouse capture, palette changes, sound and controller input as well as frame times.
-
-### First M4 comparison
-
-The table gives median uncapped frames per second over six runs per build and view. A local benchmark linked the release engine objects, polled events, moved the camera and presented each frame in a 1920 × 1080 Cocoa window. Each run used 60 warm-up frames and 300 timed frames on the same 50 × 50 × 4 UFO crash site with 21 units, fire and smoke. Each of the six possible build orders ran once.
-
-| View | OpenXcom3D 1.21 (`f568acf`) | OXCE3D SDL2 (`6364feb1e`) | OXCE3D SDL3 |
-|---|---:|---:|---:|
-| Classic ISO | 1,210.1 | 1,212.8 | 1,237.9 |
-| 3DIso, GPU | 104.7 | 104.7 | 105.1 |
-| First person, GPU | 120.6 | 120.1 | 120.3 |
-
-The two OXCE3D columns use the same 8.7.2 executable with different runtime libraries. Both GPU views were within 0.4% of the SDL2 control. Terrain, unit and gameplay RNG checks matched across all 54 runs. These are rendering measurements for one scene on one Mac.
+To verify the runtime, run `python3 tools/ci/sdl3_smoke.py build-macos/lib` or substitute your Linux build's lib directory. On macOS, `otool -L build-macos/bin/openxcom` should list only one SDL library, `@rpath/libSDL3.0.dylib`. For linked tests, run `sh tools/ci/check_native_audio.sh build-macos` and `python3 tools/ci/check_iso_display.py build-macos --filters`. Use `--presentation` on a Mac with hardware OpenGL. The [workflow](.github/workflows/build.yml) also builds Linux, Steam Deck, Windows and the universal macOS app.
 
 ## Visual Studio 2022
 
-1. Install the **Desktop development with C++** workload with MSVC, the Windows SDK and CMake tools. The repository includes OXCE’s x64 SDL development libraries in `deps`.
+1. Install the **Desktop development with C++** workload with MSVC, the Windows SDK and CMake tools. CMake builds the native SDL libraries alongside the game.
 2. Run `cmake --preset vs2022` and open **build-vs2022/OpenXcom.sln**. The generated solution includes the 3D sources. The legacy 2010 project under `src` predates them.
 3. Before the first build, put your game data in `build-vs2022/user/UFO` or `build-vs2022/user/TFTD`. The folder should contain `GEODATA`, `GEOGRAPH`, `MAPS` and `UFOGRAPH` directly. Directory junctions also work.
 4. Choose **RelWithDebInfo** and press **F5**. The startup target is `openxcom`. Building refreshes the 3D mod in the test profile and writes initial options only once. UFO is selected if both games are present. Use the Mods menu to change games.
@@ -52,7 +33,7 @@ For an installed game on Linux, `python3 install.py --check` lists missing packa
 For a development build on Debian or Ubuntu, install the prerequisites and build with Make.
 
 ```sh
-sudo apt install build-essential cmake pkg-config python3 libsdl1.2-dev libsdl-image1.2-dev libsdl-mixer1.2-dev libsdl-gfx1.2-dev zlib1g-dev libgl-dev libglu1-mesa-dev
+sudo apt install build-essential cmake pkg-config python3 libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev libasound2-dev libpulse-dev libudev-dev libwayland-dev libxkbcommon-dev libegl-dev wayland-protocols zlib1g-dev libgl-dev libglu1-mesa-dev
 cmake -S . -B build-dev -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DDEV_BUILD=OFF -DBUILD_PACKAGE=OFF
 cmake --build build-dev --parallel 4
 build-dev/bin/openxcom -version
@@ -65,13 +46,12 @@ For a private test profile, copy `mod/OpenXcom3D` into `build-dev/user/mods/` an
 Install Xcode command line tools, CMake and pkg-config. The release scripts download the pinned library sources, verify their checksums and build the dependencies locally. They use the engine in this checkout.
 
 ```sh
-sh tools/macos/build_libs.sh
 sh tools/macos/configure.sh
 cmake --build build-macos --parallel 4
 sh tools/make_release_macos.sh
 ```
 
-The universal app appears in `release/`. For a local Apple silicon build on M4 or newer, run `OX3D_TARGET=apple-m4 sh tools/macos/build_libs.sh` followed by `OX3D_TARGET=apple-m4 sh tools/macos/build_apple_silicon.sh`.
+The universal app appears in `release/`. For a local Apple silicon build on M4 or newer, run `OX3D_TARGET=apple-m4 sh tools/macos/build_apple_silicon.sh`.
 
 ## Automated builds
 

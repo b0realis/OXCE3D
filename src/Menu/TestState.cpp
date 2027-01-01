@@ -581,7 +581,7 @@ int TestState::checkPalette(const std::string& fullPath, int width, int height)
 	Surface *image = new Surface(width, height);
 	image->loadImage(fullPath);
 
-	SDL_Palette *palette = image->getSurface()->format->palette;
+	SDL_Palette *palette = SDL_GetSurfacePalette(image->getSurface());
 	if (!palette)
 	{
 		Log(LOG_ERROR) << "Image doesn't have a palette at all! Full path: " << fullPath;
@@ -589,7 +589,7 @@ int TestState::checkPalette(const std::string& fullPath, int width, int height)
 		return 1;
 	}
 
-	int ncolors = image->getSurface()->format->palette->ncolors;
+	int ncolors = SDL_GetSurfacePalette(image->getSurface())->ncolors;
 	if (ncolors != 256)
 	{
 		Log(LOG_ERROR) << "Image palette doesn't have 256 colors! Full path: " << fullPath;
@@ -624,7 +624,7 @@ int TestState::checkPalette(const std::string& fullPath, int width, int height)
 
 int TestState::matchPalette(Surface *image, int index, Palette *test)
 {
-	SDL_Color *colors = image->getSurface()->format->palette->colors;
+	SDL_Color *colors = SDL_GetSurfacePalette(image->getSurface())->colors;
 	int matched = 0;
 
 	int firstIndexToCheck = _paletteMetadataMap[index].firstIndexToCheck;

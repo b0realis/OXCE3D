@@ -46,7 +46,7 @@
  * FirstPersonSounds.h: the sounds the add-on makes itself.
  */
 #include <vector>
-#include <SDL_mixer.h>
+#include "../Engine/Audio.h"
 
 namespace OpenXcom
 {
@@ -88,13 +88,12 @@ public:
 	/// ... frees the stutter once it has stopped by itself.
 	void tidyFreeze();
 private:
-	bool _ready = false;                 // True once the sounds are made (they never are when the mixer isn't 16-bit).
+	bool _ready = false;                 // True once the device is open and the sounds are made.
 	int _addedChannels = 0;              // The mixer channels added for them (see the constructor), given back as they go.
 	std::vector<Sint16> _samples[COUNT]; // Each sound's samples in the mixer's format; its chunk plays straight from them.
-	Mix_Chunk *_chunks[COUNT] = {};      // Each sound as a chunk the mixer can play (null if not made).
-	std::vector<Uint8> _frozenSamples;   // The stutter's stretch, copied from the start of the sound it froze; its chunk plays from it.
-	Mix_Chunk *_frozenChunk = nullptr;   // The stretch as a chunk the mixer loops (null: no stutter).
-	const Mix_Chunk *_frozenSound = nullptr; // The game's sound it froze (only compared: the same sound started again).
+	MIX_Audio *_chunks[COUNT] = {};      // Each sound as a chunk the mixer can play (null if not made).
+	Uint64 _frozenUntil = 0;            // Trim a partial last loop on the next update.
+	const MIX_Audio *_frozenSound = nullptr; // The game's sound it froze (only compared: the same sound started again).
 	int _frozenChannel = -1;             // The channel it stutters on.
 	/// Is the stutter still playing?
 	bool stuttering() const;

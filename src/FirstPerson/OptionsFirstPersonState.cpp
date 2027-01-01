@@ -1610,7 +1610,7 @@ void OptionsFirstPersonState::lstOptionsKeyPress(Action *action)
 	// Bind the key, unless it's unknown or a Shift, Alt or Ctrl key (the lean key and the facing key,
 	// both held, may be one), or Esc (it cancels, see handle; a player, GitHub issue #83). The key
 	// shows again.
-	const SDL_Keycode key = action->getDetails()->key.keysym.sym;
+	const SDL_Keycode key = action->getDetails()->key.key;
 	const bool modifier = key == SDLK_LSHIFT || key == SDLK_LALT || key == SDLK_LCTRL || key == SDLK_RSHIFT || key == SDLK_RALT || key == SDLK_RCTRL;
 	const bool ufopaediaConflict = _selKey->id() == "keyFpsIsoReach" && key == Options::keyGeoUfopedia;
 	if (key != 0 && key != SDLK_ESCAPE && !ufopaediaConflict && (!modifier || _selKey->asKey() == &Options::keyFpsLeanHold || _selKey->asKey() == &Options::keyFpsShowFacing))
@@ -1647,7 +1647,7 @@ void OptionsFirstPersonState::lstOptionsKeyPress(Action *action)
 void OptionsFirstPersonState::handle(Action *action)
 {
 	const SDL_Event &event = *action->getDetails();
-	if (_selectedKey != -1 && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)
+	if (_selectedKey != -1 && event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)
 	{
 		_lstOptions->setCellText(_selectedKey, 1, keyName(*_selKey->asKey()));
 		_lstOptions->setCellColor(_selectedKey, 0, _colorNormal);
@@ -1661,9 +1661,9 @@ void OptionsFirstPersonState::handle(Action *action)
 	// list shows every row of the three sub-tabs whose name, description, heading or key has all the words typed, under
 	// their headings, each changed there as on its sub-tab. Esc ends it (not the options: the Cancel button takes Esc too),
 	// as does rubbing it all out; Enter does nothing then (the OK button takes it too).
-	if (event.type == SDL_KEYDOWN && _selectedKey == -1)
+	if (event.type == SDL_EVENT_KEY_DOWN && _selectedKey == -1)
 	{
-		const SDLKey key = event.key.keysym.sym;
+		const SDL_Keycode key = event.key.key;
 		if (_searching && key == SDLK_ESCAPE)
 		{
 			endSearch();
@@ -1673,8 +1673,7 @@ void OptionsFirstPersonState::handle(Action *action)
 		{
 			return;
 		}
-		const unsigned typed = event.key.keysym.unicode;
-		const bool plain = !(SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_META));
+		const bool plain = !(SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI));
 		// (the game's quick search key, Q, as its lists have it: the search started empty, the key not typed into it; a
 		// player, #291: "Q key also types q in query first ... you must press backspace first")
 		if (!_searching && plain && key == Options::keyToggleQuickSearch)
@@ -1682,15 +1681,18 @@ void OptionsFirstPersonState::handle(Action *action)
 			startSearch();
 			return;
 		}
-		if (!_searching && typed > ' ' && typed != 127 && plain)
+		if (!_searching && key > ' ' && key < 127 && plain)
 		{
+			// Text input was inactive when this first printable key arrived.
 			startSearch();
+			_edtSearch->setText(std::string(1, char(key)));
+			updateList();
 		}
 		if (_searching) _edtSearch->setFocus(true, false); // (again, after a key was bound or the line was clicked: see below)
 	}
 	OptionsBaseState::handle(action);
 	// (a click on the search line focuses it for its keys alone, the list no longer clicked: back to sharing them)
-	if (_searching && event.type == SDL_MOUSEBUTTONDOWN && _edtSearch->isFocused())
+	if (_searching && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && _edtSearch->isFocused())
 	{
 		_edtSearch->setFocus(false);
 		_edtSearch->setFocus(true, false);

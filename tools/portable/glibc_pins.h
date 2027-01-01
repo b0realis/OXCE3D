@@ -3,7 +3,7 @@
  * to their old versions, which every newer glibc still carries (for programs built before), so
  * what is built here starts on glibc 2.34 too: hypot, hypotf (new versions in glibc 2.35), fmod, fmodf
  * (2.38), sqrtf, asinf, acosf, atan2f, log10f, remainder, remainderf (2.43). glibc_compat.h
- * puts it in front of the game's sources; build_libs.sh in front of the bundled libraries' (on
+ * includes it in the game's sources. configure.sh uses it for the C dependencies too (on
  * its own: it includes nothing, so their sources still choose their own glibc features).
  */
 #ifndef OPENXCOM3D_GLIBC_PINS_H

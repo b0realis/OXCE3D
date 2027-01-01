@@ -1,7 +1,7 @@
 #pragma once
 // GPL-3.0-or-later. Native, mapped gamepad input shared by all game screens.
 #include <array>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 namespace OpenXcom
 {
@@ -26,8 +26,7 @@ struct PadSample
 /// Radial deadzone with continuous output, without accelerating diagonal input.
 void controllerDeadzone(double &x, double &y, double deadzone);
 /// First-person analog input; zero outside the focused, captured battle screen.
-#if defined(OXCE_NO_FIRSTPERSON) || SDL_VERSION_ATLEAST(2, 0, 0)
-// Classic-only and Quest builds omit the desktop controller implementation.
+#ifdef OXCE_NO_FIRSTPERSON
 inline double controllerAxis(int) { return 0; }
 inline bool controllerButton(int) { return false; }
 inline bool deckProfile() { return false; }

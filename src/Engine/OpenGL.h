@@ -13,9 +13,11 @@
 
 #ifdef __APPLE__
 #define GL_SILENCE_DEPRECATION
+#include <OpenGL/gl.h>
+#include <OpenGL/glext.h>
+#else
+#include <SDL3/SDL_opengl.h>
 #endif
-
-#include <SDL_opengl.h>
 #include <string>
 
 #include "Surface.h"
@@ -53,21 +55,13 @@ public:
   bool linear;
   bool shader_support;
 
-  uint32_t *buffer;
-  Surface::UniqueBufferPtr buffer_surface;
-  Surface::UniqueSurfacePtr surface;
-  unsigned iwidth, iheight, iformat, ibpp;
-
+  unsigned iwidth, iheight;
   static bool checkErrors;
-
-  /// call to resize internal buffer; internal use
   void resize(unsigned width, unsigned height);
-  /// actually returns pointer to data buffer where one is to write the image
-  bool lock(uint32_t *&data, unsigned &pitch);
   /// make all the pixels go away
   void clear();
   /// make the buffer show up on screen
-  void refresh(bool smooth, unsigned inwidth, unsigned inheight, unsigned outwidth, unsigned outheight, int topBlackBand, int bottomBlackBand, int leftBlackBand, int rightBlackBand, Pass pass = Pass::Normal);
+  void refresh(const SDL_Surface *surface, bool smooth, unsigned inwidth, unsigned inheight, unsigned outwidth, unsigned outheight, int topBlackBand, int bottomBlackBand, int leftBlackBand, int rightBlackBand, Pass pass = Pass::Normal);
   /// set a shader! but what kind?
   bool set_shader(const char *source);
   /// same but for fragment shader?

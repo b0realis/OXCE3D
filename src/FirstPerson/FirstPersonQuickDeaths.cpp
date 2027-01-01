@@ -49,7 +49,7 @@
 #include "FirstPersonApi.h"
 #include <algorithm>
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "FirstPersonMode.h"
 #include "FirstPersonViewShared.h"
 #include "../Battlescape/TileEngine.h"

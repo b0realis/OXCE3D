@@ -22,7 +22,7 @@
 /*
  * Based on http://www.libsdl.org/projects/flxplay/
  */
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 namespace OpenXcom
 {
@@ -69,28 +69,11 @@ private:
 	int _offset;
 	int _playingState;
 	bool _hasAudio, _useInternalAudio;
-	int _videoDelay;
+	int _videoDelay = 0;
 	double _volume;
 
-	typedef struct AudioBuffer
-	{
-		Sint16 *samples;
-		int sampleCount;
-		int sampleBufSize;
-		int currSamplePos;
-	}AudioBuffer;
-
-
-	typedef struct AudioData
-	{
-		int sampleRate;
-		AudioBuffer *loadingBuffer;
-		AudioBuffer *playingBuffer;
-		SDL_sem *sharedLock;
-
-	}AudioData;
-
-	AudioData _audioData;
+	SDL_AudioStream *_audioStream = nullptr;
+	Uint16 _audioRate = 0;
 
 	Game *_game;
 
@@ -117,12 +100,10 @@ private:
 	void black();
 
 	void playAudioFrame(Uint16 sampleRate);
-	void initAudio(Uint16 format, Uint8 channels);
 	void deInitAudio();
 
 	bool isEndOfFile(Uint8 *pos);
 
-	static void audioCallback(void *userData, Uint8 *stream, int len);
 
 public:
 

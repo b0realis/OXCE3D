@@ -44,7 +44,7 @@ Uint32 ticks=1000;
 const int VoxelFallShapeTime=170, ObliterationCryLeast=250;
 const double MeleeUpright[]={0.3,-1.0,0.25};
 int fades=0;
-void Mix_FadeOutChannel(int,int){++fades;}
+namespace Audio { void stop(int,int){++fades;} }
 #define Log(level) std::cerr
 struct Position { static constexpr int TileXY=16,TileZ=24; int x=0,y=0,z=0; Position(int a=0,int b=0,int c=0):x(a),y(b),z(c){} };
 struct Stats { int health=40; };

@@ -48,7 +48,7 @@
  */
 #include <string>
 #include <vector>
-#include <SDL_mixer.h>
+#include "../Engine/Audio.h"
 
 namespace OpenXcom
 {
@@ -98,9 +98,9 @@ private:
 	/// The game's channels 0..4 are reserved (the interface, its ambience, the units' voices);
 	/// ours come right after them.
 	static const int FirstChannel = 5;
-	bool _made = false;                    // the loops have been made (or found impossible: a mixer that isn't 16-bit)
+	bool _made = false;                    // the first attempt to generate the loops has run
 	std::vector<Sint16> _samples[LOOP_COUNT]; // each loop in the mixer's format; its chunk plays straight from it
-	Mix_Chunk *_chunks[LOOP_COUNT] = {};   // each loop as a chunk the mixer plays (null: not needed in this battle)
+	MIX_Audio *_chunks[LOOP_COUNT] = {};   // each loop as a chunk the mixer plays (null: not needed in this battle)
 	float _gain[LOOP_COUNT] = {};          // each loop's loudness now, 0..1, eased towards what the scene asks
 	bool _channelsTaken = false;           // our six channels have been added to the mixer's and reserved
 	int _panLeft = -1, _panRight = -1;     // the fire's panning last set (-1: none yet)

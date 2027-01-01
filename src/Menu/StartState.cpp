@@ -35,8 +35,8 @@
 #include "../Interface/Text.h"
 #include "MainMenuState.h"
 #include "CutsceneState.h"
-#include <SDL_mixer.h>
-#include <SDL_thread.h>
+
+#include <SDL3/SDL_thread.h>
 
 namespace OpenXcom
 {
@@ -138,12 +138,11 @@ void StartState::init()
 	Music::stop();
 	if (!Options::mute && Options::reload)
 	{
-		Mix_CloseAudio();
 		_game->initAudio();
 	}
 
 	// Load the game data in a separate thread
-	_thread = SDL_CreateThread(load, (void*)_game);
+	_thread = SDL_CreateThread(load, "Load game data", (void*)_game);
 	if (_thread == 0)
 	{
 		// If we can't create the thread, just load it as usual
@@ -218,7 +217,7 @@ void StartState::handle(Action *action)
 	State::handle(action);
 	if (loading == LOADING_DONE)
 	{
-		if (action->getDetails()->type == SDL_KEYDOWN)
+		if (action->getDetails()->type == SDL_EVENT_KEY_DOWN)
 		{
 			_game->quit();
 		}

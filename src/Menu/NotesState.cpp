@@ -228,8 +228,8 @@ void NotesState::lstNotesPress(Action* action)
  */
 void NotesState::edtNoteKeyPress(Action* action)
 {
-	if (action->getDetails()->key.keysym.sym == SDLK_RETURN ||
-		action->getDetails()->key.keysym.sym == SDLK_KP_ENTER)
+	if (action->getDetails()->key.key == SDLK_RETURN ||
+		action->getDetails()->key.key == SDLK_KP_ENTER)
 	{
 		// update the selected note
 		_selectedNote = _edtNote->getText();

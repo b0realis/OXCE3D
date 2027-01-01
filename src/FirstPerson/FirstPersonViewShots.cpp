@@ -54,7 +54,7 @@
 #include <climits>
 #include <map>
 #include <cmath>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Game.h"
 #include "../Engine/Options.h"
 #include "../Engine/Script.h"
@@ -1847,7 +1847,7 @@ void FirstPersonView::spawnPartnerEffects()
 			if (_partnerTrail == TRAIL_BEAM)
 			{
 				_beams.push_back({ { _partnerOrigin[0], _partnerOrigin[1], _partnerOrigin[2] },
-					{ _partnerHead[0], _partnerHead[1], _partnerHead[2] }, SDL_GetTicks(), _partnerColor, _partnerCalibre });
+					{ _partnerHead[0], _partnerHead[1], _partnerHead[2] }, Uint32(SDL_GetTicks()), _partnerColor, _partnerCalibre });
 			}
 		}
 		if (partner)
@@ -2614,7 +2614,7 @@ void FirstPersonView::landShot(const LandedShot &shot)
 		if (inMap) spawnShotImpact(_partnerHead, _partnerOrigin, _partnerTrail);
 		if (_partnerTrail == TRAIL_BEAM)
 		{
-			_beams.push_back({ { _partnerOrigin[0], _partnerOrigin[1], _partnerOrigin[2] }, { end[0], end[1], end[2] }, SDL_GetTicks(), _partnerColor, _partnerCalibre });
+			_beams.push_back({ { _partnerOrigin[0], _partnerOrigin[1], _partnerOrigin[2] }, { end[0], end[1], end[2] }, Uint32(SDL_GetTicks()), _partnerColor, _partnerCalibre });
 		}
 		_lastPartnerShot = nullptr;
 		return;
@@ -2646,7 +2646,7 @@ void FirstPersonView::landShot(const LandedShot &shot)
 	if (inMap) spawnShotImpact(end, from, trail);
 	if (trail == TRAIL_BEAM)
 	{
-		_beams.push_back({ { from[0], from[1], from[2] }, { end[0], end[1], end[2] }, SDL_GetTicks(), color, calibre });
+		_beams.push_back({ { from[0], from[1], from[2] }, { end[0], end[1], end[2] }, Uint32(SDL_GetTicks()), color, calibre });
 	}
 }
 
@@ -2790,7 +2790,7 @@ void FirstPersonView::finishShot()
 	if (_lastProjectile && !_lastProjectileThrown && !flyingOn && _shotTrail == TRAIL_BEAM)
 	{
 		_beams.push_back({ { _shotTrailOrigin[0], _shotTrailOrigin[1], _shotTrailOrigin[2] },
-			{ _lastShotHead[0], _lastShotHead[1], _lastShotHead[2] }, SDL_GetTicks(), _shotTrailColor, _shotCalibre });
+			{ _lastShotHead[0], _lastShotHead[1], _lastShotHead[2] }, Uint32(SDL_GetTicks()), _shotTrailColor, _shotCalibre });
 	}
 }
 

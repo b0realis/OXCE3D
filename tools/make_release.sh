@@ -1,7 +1,7 @@
 #!/bin/sh
 # Package the portable Linux tarball and AppImage, or the Zen 2 Steam Deck ZIP.
 # Both use the same libraries, controller layouts and launchers.
-set -e
+set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/tools/sdl3.sh"
 . "$ROOT/tools/portable/sdl_runtime.sh"
@@ -18,9 +18,7 @@ esac
 NAME=OpenXcom3D-$VERSION-$TARGET-x86_64
 R="$ROOT/release/$NAME"
 B="$BUILD/bin"
-W="$ROOT/build/portable"
 [ -x "$B/openxcom" ] || { echo "build $BUILD first"; exit 1; }
-check_sdl_prefix "$W/prefix"
 # Exercise both launchers before replacing the output of a previous build.
 python3 "$ROOT/tools/ci/check_deck_launcher.py"
 # Validate both presentation routes before replacing a release. Builders
@@ -34,7 +32,7 @@ fi
 # the release build must run on old and new Linux systems with only the libraries it comes with,
 # and carry no home paths (tools/portable/build_libs.sh and configure.sh set it up; check.sh
 # says what's wrong if they didn't)
-sh "$ROOT/tools/portable/check.sh" "$B/openxcom" "$W/prefix/lib" || { echo "set up the release build with tools/portable/build_libs.sh and configure.sh"; exit 1; }
+sh "$ROOT/tools/portable/check.sh" "$B/openxcom" "$BUILD/lib" || { echo "set up the release build with tools/portable/build_libs.sh and configure.sh"; exit 1; }
 rm -rf "$R"
 mkdir -p "$R/bin" "$R/lib" "$R/data" "$R/user/mods" "$R/licenses"
 mkdir -p "$R/docs"
@@ -42,28 +40,16 @@ cp "$ROOT/docs/CONTROLLERS.md" "$R/docs/"
 # without their symbol tables (the crash log only reads the exported symbols, which stay)
 strip -o "$R/bin/openxcom" "$B/openxcom"
 for lib in $SDL_LIBS; do
-	strip --strip-unneeded -o "$R/lib/$lib" "$W/prefix/lib/$lib"
+	strip --strip-unneeded -o "$R/lib/$lib" "$BUILD/lib/$lib"
 done
 check_sdl_runtime "$R/bin/openxcom"
 # the libraries' licences (all allow this; the game itself is GPL 3, see LICENSE in the source)
-for part in $SDL_LICENSES sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
-	SDL_gfx/COPYING zlib/LICENSE libpng/LICENSE libogg/COPYING libvorbis/COPYING; do
-	cp "$W/work/$part" "$R/licenses/$(echo "$part" | tr '/' '-')"
-done
+copy_sdl_licenses "$BUILD" "$R/licenses"
 cat > "$R/licenses/README.txt" <<TXT
-The libraries in lib/ (and linked into bin/openxcom), built from their unchanged sources by
-tools/portable/build_libs.sh in the OpenXcom3D repository:
+The game ships SDL3 in lib/ and links SDL3_image and SDL3_mixer into bin/openxcom.
+The versions and source checksums are in cmake/NativeSDL.cmake.
 
 $SDL_NOTICE
-  sdl12-compat 1.2.72   zlib licence        https://github.com/libsdl-org/sdl12-compat
-  SDL_image 1.2.12      zlib licence        https://github.com/libsdl-org/SDL_image (SDL-1.2 branch)
-  SDL_mixer 1.2.12      zlib licence        https://github.com/libsdl-org/SDL_mixer (SDL-1.2 branch)
-                        (its TiMidity: Perl Artistic Licence)
-  SDL_gfx 2.0.26        zlib licence        https://www.ferzkopp.net/wordpress/2016/01/02/sdl_gfx-sdl2_gfx/
-  zlib 1.3.1            zlib licence        https://zlib.net
-  libpng 1.6.47         libpng licence      https://github.com/pnggroup/libpng
-  libogg 1.3.5          BSD 3-clause        https://xiph.org/ogg/
-  libvorbis 1.3.7       BSD 3-clause        https://xiph.org/vorbis/
 TXT
 cp -r "$B/common" "$B/standard" "$R/data/"
 # Standard mods load before user mods. Copying an old profile must never
@@ -120,7 +106,7 @@ fi
 
 # The AppImage: the same files, with play.sh as its AppRun (the profile in the XDG places: ~/.local/share/openxcom3d,
 # the options in ~/.config/openxcom3d, the log in ~/.local/state/openxcom3d), made with a pinned appimagetool and runtime.
-A="$W/appimage"
+A="$BUILD/portable/appimage"
 mkdir -p "$A"
 fetch() { # file URL SHA-256
 	[ -f "$A/$1" ] || curl -sSfL -o "$A/$1" "$2"

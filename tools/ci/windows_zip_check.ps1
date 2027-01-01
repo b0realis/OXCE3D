@@ -65,13 +65,9 @@ $profileDir = Join-Path $game 'user'
 Write-Host "the game: $game"
 Check ((Get-Content (Join-Path $game 'play.bat') -Raw) -match "`r`n") 'play.bat has Windows line ends'
 
-# The game starts on this Windows (its DLLs load) and says its version. (SDL 1.2's start on
-# Windows sends a game's text to bin\stdout.txt; SDL_STDIO_REDIRECT=0 keeps it on the output,
-# for this check only.)
+# The game starts with the packaged SDL3 runtime and reports its revision.
 $versionFile = Join-Path $env:RUNNER_TEMP 'version.txt'
-$env:SDL_STDIO_REDIRECT = '0'
 $process = Start-Process -FilePath (Join-Path $game 'bin\openxcom.exe') -ArgumentList '-version' -RedirectStandardOutput $versionFile -NoNewWindow -Wait -PassThru
-Remove-Item Env:SDL_STDIO_REDIRECT
 $version = "$(Get-Content $versionFile -Raw -ErrorAction SilentlyContinue)".Trim()
 Check ($process.ExitCode -eq 0 -and $version -ne '') "openxcom.exe -version ran (exit $($process.ExitCode)): $version"
 if ($env:GITHUB_SHA) {
@@ -109,14 +105,9 @@ Check ($options -match "active: true\r?\n\s+id: xcom1" -and $options -match "act
 Check ($null -ne (Get-Process -Name openxcom -ErrorAction SilentlyContinue)) 'the game is running'
 Start-Sleep -Seconds 6
 Check (Test-Path (Join-Path $profileDir 'openxcom.log')) 'the game wrote its log in user\'
-if ($env:OX3D_SDL3 -eq '1') {
-	# Both compatibility layers load their backend at runtime. Checking
-	# the PE imports or running -version alone would miss a broken chain.
-	$modules = (Get-Process -Name openxcom).Modules.FileName
-	foreach ($dll in 'SDL.dll', 'SDL2.dll', 'SDL3.dll') {
-		Check ($modules -contains "$game\bin\$dll") "The running game loaded the packaged $dll"
-	}
-}
+$modules = (Get-Process -Name openxcom).Modules.FileName
+Check ($modules -contains "$game\bin\SDL3.dll") 'The game loaded the packaged SDL3.dll'
+Check (!(Test-Path "$game\bin\SDL.dll") -and !(Test-Path "$game\bin\SDL2.dll")) 'No SDL compatibility DLLs in the ZIP'
 Stop-Game
 $interrupted = (Get-FileHash (Join-Path $profileDir 'openxcom.log')).Hash
 

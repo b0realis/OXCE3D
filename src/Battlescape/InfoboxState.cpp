@@ -88,7 +88,7 @@ void InfoboxState::handle(Action *action)
 {
 	State::handle(action);
 
-	if (action->getDetails()->type == SDL_KEYDOWN || action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+	if (action->getDetails()->type == SDL_EVENT_KEY_DOWN || action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 	{
 		close();
 	}

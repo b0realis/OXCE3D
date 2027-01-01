@@ -50,7 +50,7 @@
 #include <cctype>
 #include <climits>
 #include <string>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "FirstPersonSdl.h"
 #include "../Mod/RuleItem.h"
 

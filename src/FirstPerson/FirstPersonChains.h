@@ -48,7 +48,7 @@
  * map as it was where the ripple hasn't passed yet, and its dead standing until it has.
  */
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Battlescape/Position.h"
 
 namespace OpenXcom

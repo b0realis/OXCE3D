@@ -345,7 +345,7 @@ void SoldierVoiceState::lstVoiceClickRight(Action *action)
 			int sound = sounds[RNG::seedless(0, sounds.size() - 1)];
 			if (sound != Mod::NO_SOUND)
 			{
-				if (!Mix_Playing(4))
+				if (!Audio::playing(4))
 				{
 					// use fixed channel, so that we can check if the unit isn't already/still talking
 					_game->getMod()->getSoundByDepth(0 /* depth */, sound)->play(4);

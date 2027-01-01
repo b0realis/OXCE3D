@@ -34,7 +34,7 @@ class ToggleTextButton;
 class OptionsAudioState : public OptionsBaseState
 {
 private:
-	static const std::string musFormats[], sndFormats[];
+	static const std::string sndFormats[];
 	Text *_txtMusicVolume, *_txtSoundVolume, *_txtUiVolume;
 	Slider *_slrMusicVolume, *_slrSoundVolume, *_slrUiVolume;
 	Text *_txtMusicFormat, *_txtCurrentMusic, *_txtSoundFormat, *_txtCurrentSound, *_txtVideoFormat;

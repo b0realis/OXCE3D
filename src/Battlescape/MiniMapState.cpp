@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include "../Engine/Input.h"
 #include "MiniMapState.h"
 #include "../Engine/Game.h"
 #include "../Engine/Screen.h"
@@ -103,7 +104,7 @@ MiniMapState::~MiniMapState()
 void MiniMapState::handle(Action *action)
 {
 	State::handle(action);
-	if (action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+	if (action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 	{
 		if (action->getDetails()->button.button == SDL_BUTTON_WHEELUP)
 		{

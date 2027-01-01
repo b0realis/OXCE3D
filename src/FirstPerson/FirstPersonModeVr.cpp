@@ -84,6 +84,7 @@
  * The desktop's preview (the setting's third value) shows both eyes side by side with the HUD over
  * each at its depth.
  */
+#include "../Engine/Input.h"
 #include "FirstPersonMode.h"
 #include <algorithm>
 #include <cmath>
@@ -438,7 +439,7 @@ void FirstPersonMode::vrStandIn(double elapsedSeconds)
 		FirstPerson::vrHeadOrientation(_vrStandInAimYaw, _vrStandInAimPitch, 0.0, hand.orientation);
 		_vrRightAim = _vrRightGrip = hand;
 		_vrRightAimOk = _vrRightGripOk = true;
-		_vrLeftGripHeld = _vrLeftAimOk = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_RIGHT)) != 0;
+		_vrLeftGripHeld = _vrLeftAimOk = (Input::mouseState(nullptr, nullptr) & Input::buttonMask(SDL_BUTTON_RIGHT)) != 0;
 		if (_vrLeftAimOk)
 		{
 			const double ahead[3] = { 0.0, 0.0, -1.0 };
@@ -1254,7 +1255,7 @@ void FirstPersonMode::vrBlitPreview(SDL_Surface *screen)
 	// Each eye's half: as big as fits, side by side in the middle, on the panels' colour.
 	Uint8 backdrop, border;
 	panelColors(backdrop, border);
-	SDL_FillRect(screen, nullptr, backdrop);
+	SDL_FillSurfaceRect(screen, nullptr, backdrop);
 	const int halfWidth = screen->w / 2;
 	const double scale = std::min(halfWidth / (double)width, screen->h / (double)height);
 	const int shownWidth = (int)(width * scale), shownHeight = (int)(height * scale);

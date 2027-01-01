@@ -8,11 +8,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Exercise the SDL3 runtime in every packaged target on this branch.
-# The separate VS developer build continues to test the original SDL stack.
-env:
-  OX3D_SDL3: "1"
-
 permissions:
   contents: read
 
@@ -53,7 +48,7 @@ jobs:
           foreach ($source in 'ProjectileFlyBState.cpp', 'ProjectileFlyBState.h', 'FirstPersonMode.cpp', 'FirstPersonMode.h') {
             if (!$project.Contains($source)) { throw "Missing $source from Solution Explorer" }
           }
-          foreach ($file in 'bin/RelWithDebInfo/SDL.dll', 'bin/common', 'bin/standard', 'user/options.cfg', 'user/mods/OpenXcom3D/metadata.yml') {
+          foreach ($file in 'bin/RelWithDebInfo/SDL3.dll', 'bin/common', 'bin/standard', 'user/options.cfg', 'user/mods/OpenXcom3D/metadata.yml') {
             if (!(Test-Path $file)) { throw "Missing $file" }
           }
           # A GUI program returns control to PowerShell before it finishes.
@@ -99,18 +94,12 @@ jobs:
           fetch-depth: 0
       - name: Libraries
         run: sh tools/portable/build_libs.sh
-      - name: SDL3 drivers and display modes
-        if: env.OX3D_SDL3 == '1'
-        run: |
-          export LD_LIBRARY_PATH="$PWD/build/portable/prefix/lib"
-          python3 tools/ci/sdl3_smoke.py "$LD_LIBRARY_PATH"
-      - name: SDL2 has the releases' features
-        if: env.OX3D_SDL3 == '0'
-        run: sh tools/ci/sdl2_features.sh build/portable/prefix/include/SDL2/SDL_config.h tools/ci/sdl2_linux_features.txt
       - name: Game
         run: |
           sh tools/portable/configure.sh ${{ matrix.target }}
           make -C ${{ matrix.build }} -j4
+      - name: SDL3 drivers and display modes
+        run: python3 tools/ci/sdl3_smoke.py "${{ matrix.build }}/lib"
       - name: Package ${{ matrix.label }}
         run: |
           # The host runner owns the checkout. Trust only this path for the export.
@@ -232,12 +221,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Libraries
-        run: |
-          command -v pkg-config > /dev/null || brew install pkgconf
-          sh tools/macos/build_libs.sh
       - name: Game
         run: sh tools/macos/configure.sh && cmake --build build-macos -j "$(sysctl -n hw.ncpu)"
+      - name: SDL3 mixer channels and streaming
+        run: sh tools/ci/check_native_audio.sh build-macos
       - name: The app
         run: sh tools/make_release_macos.sh
       # The game starts (its Apple silicon half here, its Intel half under Rosetta), and the
@@ -247,9 +234,7 @@ jobs:
         run: |
           ditto -x -k release/*-macos.zip "$RUNNER_TEMP/unpacked"
           APP=$(ls -d "$RUNNER_TEMP"/unpacked/OpenXcom3D-*-macos/OpenXcom3D.app)
-          if [ "$OX3D_SDL3" = 1 ]; then
-            python3 tools/ci/sdl3_smoke.py "$APP/Contents/Frameworks"
-          fi
+          python3 tools/ci/sdl3_smoke.py "$APP/Contents/Frameworks"
           "$APP/Contents/MacOS/openxcom" -version | grep -F "OpenXcom3D build $GITHUB_SHA"
           /usr/bin/pgrep -q oahd || sudo softwareupdate --install-rosetta --agree-to-license > /dev/null
           arch -x86_64 "$APP/Contents/MacOS/openxcom" -version | grep -F "OpenXcom3D build $GITHUB_SHA"

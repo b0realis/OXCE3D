@@ -528,41 +528,41 @@ void GeoscapeState::handle(Action *action)
 		State::handle(action);
 	}
 
-	if (action->getDetails()->type == SDL_KEYDOWN)
+	if (action->getDetails()->type == SDL_EVENT_KEY_DOWN)
 	{
 		if (!_dogfights.empty() && _dogfights.size() > _minimizedDogfights)
 		{
-			if (action->getDetails()->key.keysym.sym == SDLK_1)
+			if (action->getDetails()->key.key == SDLK_1)
 			{
 				Options::dogfightSpeed = 50;
 				_dogfightTimer->setInterval(Options::dogfightSpeed);
 			}
-			else if (action->getDetails()->key.keysym.sym == SDLK_2)
+			else if (action->getDetails()->key.key == SDLK_2)
 			{
 				Options::dogfightSpeed = 35;
 				_dogfightTimer->setInterval(Options::dogfightSpeed);
 			}
-			else if (action->getDetails()->key.keysym.sym == SDLK_3)
+			else if (action->getDetails()->key.key == SDLK_3)
 			{
 				Options::dogfightSpeed = 20;
 				_dogfightTimer->setInterval(Options::dogfightSpeed);
 			}
 		}
 		// "ctrl-d" - enable debug mode
-		if (Options::debug && action->getDetails()->key.keysym.sym == SDLK_d && _game->isCtrlPressed())
+		if (Options::debug && action->getDetails()->key.key == SDLK_D && _game->isCtrlPressed())
 		{
 			btnDebugClick(nullptr);
 		}
 		if (Options::debug && _game->getSavedGame()->getDebugMode() && _game->isCtrlPressed())
 		{
 			// "ctrl-1"
-			if (action->getDetails()->key.keysym.sym == SDLK_1)
+			if (action->getDetails()->key.key == SDLK_1)
 			{
 				_txtDebug->setText("I'M A BILLIONAIRE! ALMOST...");
 				_game->getSavedGame()->setFunds(999999999);
 			}
 			// "ctrl-2"
-			if (action->getDetails()->key.keysym.sym == SDLK_2)
+			if (action->getDetails()->key.key == SDLK_2)
 			{
 				_txtDebug->setText("ALL FACILITY CONSTRUCTION COMPLETED");
 				for (auto* xbase : *_game->getSavedGame()->getBases())
@@ -575,7 +575,7 @@ void GeoscapeState::handle(Action *action)
 				}
 			}
 			// "ctrl-3"
-			if (action->getDetails()->key.keysym.sym == SDLK_3)
+			if (action->getDetails()->key.key == SDLK_3)
 			{
 				_txtDebug->setText("+50 SCIENTISTS/ENGINEERS");
 				for (auto* xbase : *_game->getSavedGame()->getBases())
@@ -585,7 +585,7 @@ void GeoscapeState::handle(Action *action)
 				}
 			}
 			// "ctrl-4"
-			if (action->getDetails()->key.keysym.sym == SDLK_4)
+			if (action->getDetails()->key.key == SDLK_4)
 			{
 				_txtDebug->setText("+2 ALL ITEMS");
 				for (auto* xbase : *_game->getSavedGame()->getBases())
@@ -601,7 +601,7 @@ void GeoscapeState::handle(Action *action)
 				}
 			}
 			// "ctrl-5"
-			if (action->getDetails()->key.keysym.sym == SDLK_5)
+			if (action->getDetails()->key.key == SDLK_5)
 			{
 				_txtDebug->setText("+2 ALL LIVE ALIENS");
 				for (auto* xbase : *_game->getSavedGame()->getBases())
@@ -617,7 +617,7 @@ void GeoscapeState::handle(Action *action)
 				}
 			}
 			// "ctrl-6"
-			if (action->getDetails()->key.keysym.sym == SDLK_6)
+			if (action->getDetails()->key.key == SDLK_6)
 			{
 				_txtDebug->setText("XCOM/ALIEN ACTIVITY FOR THIS MONTH RESET");
 				size_t invertedEntry = _game->getSavedGame()->getFundsList().size() - 1;
@@ -633,7 +633,7 @@ void GeoscapeState::handle(Action *action)
 				}
 			}
 			// "ctrl-7"
-			if (action->getDetails()->key.keysym.sym == SDLK_7)
+			if (action->getDetails()->key.key == SDLK_7)
 			{
 				_txtDebug->setText("BIG BROTHER SEES ALL");
 				for (auto* ufo : *_game->getSavedGame()->getUfos())
@@ -647,7 +647,7 @@ void GeoscapeState::handle(Action *action)
 				}
 			}
 			// "ctrl-a"
-			if (action->getDetails()->key.keysym.sym == SDLK_a)
+			if (action->getDetails()->key.key == SDLK_A)
 			{
 				_txtDebug->setText("SOLDIER DIARIES DELETED");
 				for (auto* xbase : *_game->getSavedGame()->getBases())
@@ -659,7 +659,7 @@ void GeoscapeState::handle(Action *action)
 				}
 			}
 			// "ctrl-c"
-			if (action->getDetails()->key.keysym.sym == SDLK_c)
+			if (action->getDetails()->key.key == SDLK_C)
 			{
 				_txtDebug->setText("SOLDIER COMMENDATIONS DELETED");
 				for (auto* xbase : *_game->getSavedGame()->getBases())
@@ -678,15 +678,15 @@ void GeoscapeState::handle(Action *action)
 		// quick save and quick load
 		if (!_game->getSavedGame()->isIronman())
 		{
-			if (action->getDetails()->key.keysym.sym == Options::keyQuickSave)
+			if (action->getDetails()->key.key == Options::keyQuickSave)
 			{
 				popup(new SaveGameState(OPT_GEOSCAPE, SAVE_QUICK, _palette));
 			}
-			else if (action->getDetails()->key.keysym.sym == Options::keyInstaSave)
+			else if (action->getDetails()->key.key == Options::keyInstaSave)
 			{
 				popup(new SaveGameState(OPT_GEOSCAPE, SAVE_INSTA, _palette));
 			}
-			else if (action->getDetails()->key.keysym.sym == Options::keyQuickLoad)
+			else if (action->getDetails()->key.key == Options::keyQuickLoad)
 			{
 				popup(new LoadGameState(OPT_GEOSCAPE, SAVE_QUICK, _palette));
 			}
@@ -3378,7 +3378,7 @@ void GeoscapeState::handleDogfightMultiAction(int button)
 			continue;
 
 		SDL_Event ev;
-		ev.type = SDL_MOUSEBUTTONDOWN;
+		ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
 		ev.button.button = SDL_BUTTON_LEFT;
 		Action a = Action(&ev, 0.0, 0.0, 0, 0);
 
@@ -4709,7 +4709,7 @@ bool GeoscapeState::processCommand(RuleMissionScript *command)
 void GeoscapeState::btnTimerClick(Action *action)
 {
 	SDL_Event ev;
-	ev.type = SDL_MOUSEBUTTONDOWN;
+	ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
 	ev.button.button = SDL_BUTTON_LEFT;
 	Action a = Action(&ev, 0.0, 0.0, 0, 0);
 	action->getSender()->mousePress(&a, this);

@@ -104,7 +104,7 @@ namespace Options
 {
 bool fpsSoldierReadiness = false;
 bool fpsFriendlyFireWarning = true;
-constexpr SDL_Keycode IsoReachDefault = SDLK_QUOTE;
+constexpr SDL_Keycode IsoReachDefault = SDLK_APOSTROPHE;
 SDL_Keycode keyFpsIsoReach = IsoReachDefault;
 bool fpsController = true, fpsControllerInvertY = false;
 bool fpsControllerHints = true, fpsControllerGyro = false;
@@ -149,28 +149,6 @@ int &viewsAlive()
 {
 	static int count = 0;
 	return count;
-}
-
-/**
- * A key option of the add-on's, as the build's SDL has it: SDL 1.2's key code is a type of its
- * own (OptionInfo takes it as a key), SDL2's a plain number, which OptionInfo would take for a
- * number setting (the Controls list wouldn't show it, the Settings list would, as a number); the
- * SDL2 build's core has KeyOptionInfo for keys.
- * @param owner Whose option it is.
- * @param id Its name in options.cfg.
- * @param key The key it sets.
- * @param def Its default key.
- * @param desc Its description's string.
- * @param cat Its category's string.
- * @return The option.
- */
-OptionInfo keyOption(OptionOwner owner, const std::string &id, SDL_Keycode *key, SDL_Keycode def, const std::string &desc, const std::string &cat)
-{
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-	return KeyOptionInfo(owner, id, key, def, desc, cat);
-#else
-	return OptionInfo(owner, id, key, def, desc, cat);
-#endif
 }
 
 }
@@ -602,10 +580,10 @@ void settleOptions()
 	{
 		Options::fpsDualWield = Options::fpsAkimboRealistic = false;
 	}
-	if (Options::keyFpsNextMode != SDLK_f)
+	if (Options::keyFpsNextMode != SDLK_F)
 	{
 		Options::keyFpsNextFireMode = Options::keyFpsNextMode;
-		Options::keyFpsNextMode = SDLK_f;
+		Options::keyFpsNextMode = SDLK_F;
 	}
 	// The second key for the isometric / 3D switch is V by default, which the auto shot had; the auto shot has no key
 	// by default. So too on a profile from before (the owner: "The V key should be bound to 3d view by default and
@@ -614,10 +592,10 @@ void settleOptions()
 	// auto shot, and V is the switch's second key where it has none. After that the two keys are the player's own.
 	if (Options::fpsKeyDefaults < 1)
 	{
-		if (Options::keyFpsModeAuto == SDLK_v)
+		if (Options::keyFpsModeAuto == SDLK_V)
 		{
 			Options::keyFpsModeAuto = SDLK_UNKNOWN;
-			if (Options::keyBattleFirstPerson2 == SDLK_UNKNOWN) Options::keyBattleFirstPerson2 = SDLK_v;
+			if (Options::keyBattleFirstPerson2 == SDLK_UNKNOWN) Options::keyBattleFirstPerson2 = SDLK_V;
 		}
 		Options::fpsKeyDefaults = 1;
 	}
@@ -633,9 +611,9 @@ void settleOptions()
 	// a profile from before, with the first defaults, has them taken away once; a key the player gave one stays.
 	if (Options::fpsKeyDefaults < 3)
 	{
-		const std::pair<SDLKey*, SDLKey> firstDefaults[] = { { &Options::keyFpsIsoZoomIn, SDLK_EQUALS }, { &Options::keyFpsIsoZoomOut, SDLK_MINUS },
+		const std::pair<SDL_Keycode*, SDL_Keycode> firstDefaults[] = { { &Options::keyFpsIsoZoomIn, SDLK_EQUALS }, { &Options::keyFpsIsoZoomOut, SDLK_MINUS },
 			{ &Options::keyFpsIsoTurnLeft, SDLK_LEFTBRACKET }, { &Options::keyFpsIsoTurnRight, SDLK_RIGHTBRACKET },
-			{ &Options::keyFpsIsoTiltFlatter, SDLK_SEMICOLON }, { &Options::keyFpsIsoTiltSteeper, SDLK_QUOTE }, { &Options::keyFpsIsoFree, SDLK_SLASH } };
+			{ &Options::keyFpsIsoTiltFlatter, SDLK_SEMICOLON }, { &Options::keyFpsIsoTiltSteeper, SDLK_APOSTROPHE }, { &Options::keyFpsIsoFree, SDLK_SLASH } };
 		for (const auto &key : firstDefaults)
 		{
 			if (*key.first == key.second) *key.first = SDLK_UNKNOWN;
@@ -649,9 +627,9 @@ void settleOptions()
 	// key (the 3D view's, the battlescape's and the game's general ones: P is the Geoscape's and the bases' too).
 	if (Options::fpsKeyDefaults < 4)
 	{
-		const struct { SDLKey *key; SDLKey was, now; } moves[] = { { &Options::keyFpsTurnLeft, SDLK_COMMA, SDLK_UNKNOWN },
-			{ &Options::keyFpsTurnRight, SDLK_PERIOD, SDLK_UNKNOWN }, { &Options::keyFpsHideHud, SDLK_p, SDLK_RIGHTBRACKET },
-			{ &Options::keyFpsEnPassant, SDLK_BACKQUOTE, SDLK_p }, { &Options::keyBattlePrevUnit, SDLK_UNKNOWN, SDLK_BACKQUOTE },
+		const struct { SDL_Keycode *key; SDL_Keycode was, now; } moves[] = { { &Options::keyFpsTurnLeft, SDLK_COMMA, SDLK_UNKNOWN },
+			{ &Options::keyFpsTurnRight, SDLK_PERIOD, SDLK_UNKNOWN }, { &Options::keyFpsHideHud, SDLK_P, SDLK_RIGHTBRACKET },
+			{ &Options::keyFpsEnPassant, SDLK_GRAVE, SDLK_P }, { &Options::keyBattlePrevUnit, SDLK_UNKNOWN, SDLK_GRAVE },
 			{ &Options::keyFpsEmergencyClimb, SDLK_UNKNOWN, SDLK_COMMA } };
 		for (const auto &move : moves)
 		{
@@ -681,7 +659,7 @@ void settleOptions()
 	if (Options::fpsKeyDefaults < 7)
 	{
 		auto &reach = Options::keyFpsIsoReach;
-		if (reach == SDLK_u && reach == Options::keyGeoUfopedia) reach = Options::IsoReachDefault;
+		if (reach == SDLK_U && reach == Options::keyGeoUfopedia) reach = Options::IsoReachDefault;
 		if (reach == Options::IsoReachDefault && battleKeyTaken(reach, &reach)) reach = SDLK_UNKNOWN;
 		Options::fpsKeyDefaults = 7;
 	}
@@ -1785,7 +1763,6 @@ void createOptions(std::vector<OptionInfo> &options)
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsCameraArtifacts", &fpsCameraArtifacts, 1, "STR_FPS_CAMERA_ARTIFACTS", category));
 	// Mouse look: how fast the view turns (1 to 20), up and down swapped or not, and the field
 	// of view across the screen, in degrees (50 to 110).
-#if !SDL_VERSION_ATLEAST(2, 0, 0) // Desktop controller bridge; Quest keeps its existing VR input.
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsController", &fpsController, true, "STR_FPS_CONTROLLER", category));
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsControllerProfile", &fpsControllerProfile, 0, "STR_FPS_CONTROLLER_PROFILE", category));
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsSoldierReadiness", &fpsSoldierReadiness, false, "STR_FPS_SOLDIER_READINESS", category));
@@ -1796,7 +1773,6 @@ void createOptions(std::vector<OptionInfo> &options)
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsControllerPointerSpeed", &fpsControllerPointerSpeed, 5, "STR_FPS_CONTROLLER_POINTER", category));
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsControllerLookSpeed", &fpsControllerLookSpeed, 5, "STR_FPS_CONTROLLER_LOOK", category));
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsControllerInvertY", &fpsControllerInvertY, false, "STR_FPS_CONTROLLER_INVERT", category));
-#endif
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsMouseSensitivity", &fpsMouseSensitivity, 5, "STR_FPS_MOUSE_SENSITIVITY", category));
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsInvertMouse", &fpsInvertMouse, false, "STR_FPS_INVERT_MOUSE", category));
 	options.push_back(OptionInfo(OPTION_OTHER, "fpsFieldOfView", &fpsFieldOfView, 75, "STR_FPS_FIELD_OF_VIEW", category));
@@ -2269,101 +2245,101 @@ void createOptions(std::vector<OptionInfo> &options)
 
 	// The add-on's own keys, in the order the Controls list shows them, with their default keys.
 	// Switching views, freeing the cursor from mouse look, and showing the classic HUD.
-	options.push_back(keyOption(OPTION_OTHER, "keyBattleFirstPerson", &keyBattleFirstPerson, SDLK_F8, "STR_FPS_KEY_TOGGLE_VIEW", category));
+	options.emplace_back(OPTION_OTHER, "keyBattleFirstPerson", &keyBattleFirstPerson, SDLK_F8, "STR_FPS_KEY_TOGGLE_VIEW", category);
 	// (A second key for it, under the left hand: GitHub issue #167. The auto shot, which had V, has no key of its own
 	// by default now: the wheel and the next fire mode key reach it. On a profile from before too: see settleOptions.)
-	options.push_back(keyOption(OPTION_OTHER, "keyBattleFirstPerson2", &keyBattleFirstPerson2, SDLK_v, "STR_FPS_KEY_TOGGLE_VIEW_2", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsMouseMode", &keyFpsMouseMode, SDLK_c, "STR_FPS_KEY_MOUSE_MODE", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsClassicHud", &keyFpsClassicHud, SDLK_h, "STR_FPS_KEY_CLASSIC_HUD", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsHideHud", &keyFpsHideHud, SDLK_RIGHTBRACKET, "STR_FPS_KEY_HIDE_HUD", category)); // (P before GitHub issue #299)
+	options.emplace_back(OPTION_OTHER, "keyBattleFirstPerson2", &keyBattleFirstPerson2, SDLK_V, "STR_FPS_KEY_TOGGLE_VIEW_2", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsMouseMode", &keyFpsMouseMode, SDLK_C, "STR_FPS_KEY_MOUSE_MODE", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsClassicHud", &keyFpsClassicHud, SDLK_H, "STR_FPS_KEY_CLASSIC_HUD", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsHideHud", &keyFpsHideHud, SDLK_RIGHTBRACKET, "STR_FPS_KEY_HIDE_HUD", category); // (P before GitHub issue #299)
 	// Walking and strafing (W, A, S, D).
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsForward", &keyFpsForward, SDLK_w, "STR_FPS_KEY_FORWARD", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsBack", &keyFpsBack, SDLK_s, "STR_FPS_KEY_BACK", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsStrafeLeft", &keyFpsStrafeLeft, SDLK_a, "STR_FPS_KEY_STRAFE_LEFT", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsStrafeRight", &keyFpsStrafeRight, SDLK_d, "STR_FPS_KEY_STRAFE_RIGHT", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsForward", &keyFpsForward, SDLK_W, "STR_FPS_KEY_FORWARD", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsBack", &keyFpsBack, SDLK_S, "STR_FPS_KEY_BACK", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsStrafeLeft", &keyFpsStrafeLeft, SDLK_A, "STR_FPS_KEY_STRAFE_LEFT", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsStrafeRight", &keyFpsStrafeRight, SDLK_D, "STR_FPS_KEY_STRAFE_RIGHT", category);
 	// Turning and looking up and down with the keys (the arrows): the 3D view's own, not the map's
 	// scroll keys it used before (a player, GitHub issue #81: with the map scrolled on W, A, S, D,
 	// those keys walked and turned at once).
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsLookLeft", &keyFpsLookLeft, SDLK_LEFT, "STR_FPS_KEY_TURN_LEFT", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsLookRight", &keyFpsLookRight, SDLK_RIGHT, "STR_FPS_KEY_TURN_RIGHT", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsLookUp", &keyFpsLookUp, SDLK_UP, "STR_FPS_KEY_LOOK_UP", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsLookDown", &keyFpsLookDown, SDLK_DOWN, "STR_FPS_KEY_LOOK_DOWN", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsLookLeft", &keyFpsLookLeft, SDLK_LEFT, "STR_FPS_KEY_TURN_LEFT", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsLookRight", &keyFpsLookRight, SDLK_RIGHT, "STR_FPS_KEY_TURN_RIGHT", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsLookUp", &keyFpsLookUp, SDLK_UP, "STR_FPS_KEY_LOOK_UP", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsLookDown", &keyFpsLookDown, SDLK_DOWN, "STR_FPS_KEY_LOOK_DOWN", category);
 	// Two ways of walking, each on and off with its key: sprinting (the game's run; Caps Lock,
 	// Doom's own "always run" key; it walks on past enemies coming into sight too) and en passant
 	// (walking on past them, as Shift does on the map; the key left of 1, as Shift is the lean key).
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsSprint", &keyFpsSprint, SDLK_CAPSLOCK, "STR_FPS_KEY_SPRINT", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsEnPassant", &keyFpsEnPassant, SDLK_p, "STR_FPS_KEY_EN_PASSANT", category)); // (~ before GitHub issue #299)
+	options.emplace_back(OPTION_OTHER, "keyFpsSprint", &keyFpsSprint, SDLK_CAPSLOCK, "STR_FPS_KEY_SPRINT", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsEnPassant", &keyFpsEnPassant, SDLK_P, "STR_FPS_KEY_EN_PASSANT", category); // (~ before GitHub issue #299)
 	// Fire modes (the next one, or snap, aimed and auto directly) and switching hands. The next
 	// fire mode is J (the game's "reserve TUs for kneel", which keeps it on the map), as F is the
 	// flashlight. (1.0 saved it as keyFpsNextMode, on F: the new name leaves F behind, and a key
 	// the player had picked instead carries over, see settleOptions.)
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsNextFireMode", &keyFpsNextFireMode, SDLK_j, "STR_FPS_KEY_NEXT_MODE", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsNextMode", &keyFpsNextMode, SDLK_f, "STR_FPS_KEY_NEXT_MODE", "STR_FIRST_PERSON_SAVED"));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsModeSnap", &keyFpsModeSnap, SDLK_z, "STR_FPS_KEY_MODE_SNAP", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsModeAimed", &keyFpsModeAimed, SDLK_x, "STR_FPS_KEY_MODE_AIMED", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsModeAuto", &keyFpsModeAuto, SDLK_UNKNOWN, "STR_FPS_KEY_MODE_AUTO", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsSwitchHand", &keyFpsSwitchHand, SDLK_g, "STR_FPS_KEY_SWITCH_HAND", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsNextFireMode", &keyFpsNextFireMode, SDLK_J, "STR_FPS_KEY_NEXT_MODE", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsNextMode", &keyFpsNextMode, SDLK_F, "STR_FPS_KEY_NEXT_MODE", "STR_FIRST_PERSON_SAVED");
+	options.emplace_back(OPTION_OTHER, "keyFpsModeSnap", &keyFpsModeSnap, SDLK_Z, "STR_FPS_KEY_MODE_SNAP", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsModeAimed", &keyFpsModeAimed, SDLK_X, "STR_FPS_KEY_MODE_AIMED", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsModeAuto", &keyFpsModeAuto, SDLK_UNKNOWN, "STR_FPS_KEY_MODE_AUTO", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsSwitchHand", &keyFpsSwitchHand, SDLK_G, "STR_FPS_KEY_SWITCH_HAND", category);
 	// Akimbo on and off in battle (Y: one of the letters the battlescape leaves free).
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsAkimbo", &keyFpsAkimbo, SDLK_y, "STR_FPS_KEY_AKIMBO", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsAkimbo", &keyFpsAkimbo, SDLK_Y, "STR_FPS_KEY_AKIMBO", category);
 	// Akimbo's style, both at once or in turn (setting "Akimbo in turn"): unbound unless the player binds one.
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsAkimboStyle", &keyFpsAkimboStyle, SDLK_UNKNOWN, "STR_FPS_KEY_AKIMBO_STYLE", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsAkimboStyle", &keyFpsAkimboStyle, SDLK_UNKNOWN, "STR_FPS_KEY_AKIMBO_STYLE", category);
 	// Turning 45 degrees at a time, without stepping (comma and period: "<" and ">").
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsTurnLeft", &keyFpsTurnLeft, SDLK_UNKNOWN, "STR_FPS_KEY_SNAP_LEFT", category)); // (the comma and the period before GitHub issue #299)
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsTurnRight", &keyFpsTurnRight, SDLK_UNKNOWN, "STR_FPS_KEY_SNAP_RIGHT", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsTurnLeft", &keyFpsTurnLeft, SDLK_UNKNOWN, "STR_FPS_KEY_SNAP_LEFT", category); // (the comma and the period before GitHub issue #299)
+	options.emplace_back(OPTION_OTHER, "keyFpsTurnRight", &keyFpsTurnRight, SDLK_UNKNOWN, "STR_FPS_KEY_SNAP_RIGHT", category);
 	// Leaning out (setting "Lean"): the lean key held with a strafe key (Left Shift and A or D),
 	// so Q and E stay the game's hand keys; and a key of its own for each side, held, unbound
 	// unless the player binds one. (0.9's own lean keys, Q and E, were saved as keyFpsLeanLeft
 	// and keyFpsLeanRight: the new names leave those behind, so Q and E are the hands again.)
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsLeanHold", &keyFpsLeanHold, SDLK_LSHIFT, "STR_FPS_KEY_LEAN_HOLD", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsLeanLeftOwn", &keyFpsLeanLeftOwn, SDLK_UNKNOWN, "STR_FPS_KEY_LEAN_LEFT", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsLeanRightOwn", &keyFpsLeanRightOwn, SDLK_UNKNOWN, "STR_FPS_KEY_LEAN_RIGHT", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsLeanHold", &keyFpsLeanHold, SDLK_LSHIFT, "STR_FPS_KEY_LEAN_HOLD", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsLeanLeftOwn", &keyFpsLeanLeftOwn, SDLK_UNKNOWN, "STR_FPS_KEY_LEAN_LEFT", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsLeanRightOwn", &keyFpsLeanRightOwn, SDLK_UNKNOWN, "STR_FPS_KEY_LEAN_RIGHT", category);
 	// Opening doors (O, as E is the game's "use right hand"), flares, flight, jumping, night
 	// vision, going up and down a level, and doom mode.
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsOpenDoor", &keyFpsOpenDoor, SDLK_o, "STR_FPS_KEY_OPEN_DOOR", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsOpenDoor", &keyFpsOpenDoor, SDLK_O, "STR_FPS_KEY_OPEN_DOOR", category);
 	// Grabbing the item underfoot into a free hand, in 3D and on the map (GitHub issue #54): no key until
 	// the player gives it one (every letter is the game's or ours).
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsGrabItem", &keyFpsGrabItem, SDLK_UNKNOWN, "STR_FPS_KEY_GRAB_ITEM", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsGrabItem", &keyFpsGrabItem, SDLK_UNKNOWN, "STR_FPS_KEY_GRAB_ITEM", category);
 	// A move on the map by the safe way, the key held as it's clicked: no key until the player gives it one (a player, GitHub
 	// issue #312; the owner: "not bound to any key - player decides!").
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsSafePath", &keyFpsSafePath, SDLK_UNKNOWN, "STR_FPS_KEY_SAFE_PATH", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsFlare", &keyFpsFlare, SDLK_t, "STR_FPS_KEY_FLARE", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsFlight", &keyFpsFlight, SDLK_b, "STR_FPS_KEY_FLIGHT", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsSafePath", &keyFpsSafePath, SDLK_UNKNOWN, "STR_FPS_KEY_SAFE_PATH", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsFlare", &keyFpsFlare, SDLK_T, "STR_FPS_KEY_FLARE", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsFlight", &keyFpsFlight, SDLK_B, "STR_FPS_KEY_FLIGHT", category);
 	// 3DIso (research): the map drawn by the 3D renderer, its art, its effects, and its camera.
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoToggle", &keyFpsIsoToggle, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TOGGLE", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoArt", &keyFpsIsoArt, SDLK_F11, "STR_FPS_KEY_ISO_ART", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoEffects", &keyFpsIsoEffects, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_EFFECTS", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoZoomIn", &keyFpsIsoZoomIn, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_ZOOM_IN", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoZoomOut", &keyFpsIsoZoomOut, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_ZOOM_OUT", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoTurnLeft", &keyFpsIsoTurnLeft, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TURN_LEFT", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoTurnRight", &keyFpsIsoTurnRight, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TURN_RIGHT", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoTiltFlatter", &keyFpsIsoTiltFlatter, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TILT_FLATTER", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoTiltSteeper", &keyFpsIsoTiltSteeper, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TILT_STEEPER", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoReset", &keyFpsIsoReset, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_RESET", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoReach", &keyFpsIsoReach, IsoReachDefault, "STR_FPS_KEY_ISO_REACH", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsIsoFree", &keyFpsIsoFree, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_FREE", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoToggle", &keyFpsIsoToggle, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TOGGLE", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoArt", &keyFpsIsoArt, SDLK_F11, "STR_FPS_KEY_ISO_ART", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoEffects", &keyFpsIsoEffects, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_EFFECTS", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoZoomIn", &keyFpsIsoZoomIn, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_ZOOM_IN", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoZoomOut", &keyFpsIsoZoomOut, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_ZOOM_OUT", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoTurnLeft", &keyFpsIsoTurnLeft, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TURN_LEFT", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoTurnRight", &keyFpsIsoTurnRight, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TURN_RIGHT", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoTiltFlatter", &keyFpsIsoTiltFlatter, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TILT_FLATTER", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoTiltSteeper", &keyFpsIsoTiltSteeper, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_TILT_STEEPER", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoReset", &keyFpsIsoReset, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_RESET", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoReach", &keyFpsIsoReach, IsoReachDefault, "STR_FPS_KEY_ISO_REACH", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsIsoFree", &keyFpsIsoFree, SDLK_UNKNOWN, "STR_FPS_KEY_ISO_FREE", category);
 	// A tank's turret switch (a player's report: turning the view turned the whole tank, at its full
 	// cost; the TURRET button on the top bar too): no key until the player gives it one.
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsTurret", &keyFpsTurret, SDLK_UNKNOWN, "STR_FPS_KEY_TURRET", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsTurret", &keyFpsTurret, SDLK_UNKNOWN, "STR_FPS_KEY_TURRET", category);
 	// The flashlight on and off (F, as in the first-person shooters).
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsFlashlight", &keyFpsFlashlight, SDLK_f, "STR_FPS_KEY_FLASHLIGHT", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsFlashlight", &keyFpsFlashlight, SDLK_F, "STR_FPS_KEY_FLASHLIGHT", category);
 	// Space is the map's night vision hold key; in 3D it jumps, and night vision has its own key (N).
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsJump", &keyFpsJump, SDLK_SPACE, "STR_FPS_KEY_JUMP", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsJump", &keyFpsJump, SDLK_SPACE, "STR_FPS_KEY_JUMP", category);
 	// The emergency climb (the owner: "a bindable key ... 50 TUs ... sometimes units can get stuck in level depressions
 	// with no way out"): out of a pit, up a ledge, over a fence (see FirstPersonMode::emergencyClimb). No key at first.
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsEmergencyClimb", &keyFpsEmergencyClimb, SDLK_COMMA, "STR_FPS_KEY_EMERGENCY_CLIMB", category)); // (none before GitHub issue #299)
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsNightVision", &keyFpsNightVision, SDLK_n, "STR_FPS_KEY_NIGHT_VISION", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsEmergencyClimb", &keyFpsEmergencyClimb, SDLK_COMMA, "STR_FPS_KEY_EMERGENCY_CLIMB", category); // (none before GitHub issue #299)
+	options.emplace_back(OPTION_OTHER, "keyFpsNightVision", &keyFpsNightVision, SDLK_N, "STR_FPS_KEY_NIGHT_VISION", category);
 	// Zoom, held: no key until the player gives it one; the right button zooms in mouse look. (U had it until GitHub
 	// issue #301: U is the game's UFOpedia key on the map, and in 3D too now. On a profile from before: see settleOptions.)
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsZoom", &keyFpsZoom, SDLK_UNKNOWN, "STR_FPS_KEY_ZOOM", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsZoom", &keyFpsZoom, SDLK_UNKNOWN, "STR_FPS_KEY_ZOOM", category);
 	// The rangefinder on demand, held (setting "Rangefinder"; GitHub issue #139): no key until the
 	// player gives it one (every letter is taken by the game or the add-on).
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsRange", &keyFpsRange, SDLK_UNKNOWN, "STR_FPS_KEY_RANGE", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsRange", &keyFpsRange, SDLK_UNKNOWN, "STR_FPS_KEY_RANGE", category);
 	// Which way the units in sight face, held (Left Alt, as the map's own Alt shows its unit
 	// indicators): a ring with an arrow on the floor round each, over everything.
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsShowFacing", &keyFpsShowFacing, SDLK_LALT, "STR_FPS_KEY_SHOW_FACING", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsUp", &keyFpsUp, SDLK_PAGEUP, "STR_FPS_KEY_UP", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsDown", &keyFpsDown, SDLK_PAGEDOWN, "STR_FPS_KEY_DOWN", category));
-	options.push_back(keyOption(OPTION_OTHER, "keyFpsDoomMode", &keyFpsDoomMode, SDLK_INSERT, "STR_FPS_KEY_DOOM_MODE", category));
+	options.emplace_back(OPTION_OTHER, "keyFpsShowFacing", &keyFpsShowFacing, SDLK_LALT, "STR_FPS_KEY_SHOW_FACING", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsUp", &keyFpsUp, SDLK_PAGEUP, "STR_FPS_KEY_UP", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsDown", &keyFpsDown, SDLK_PAGEDOWN, "STR_FPS_KEY_DOWN", category);
+	options.emplace_back(OPTION_OTHER, "keyFpsDoomMode", &keyFpsDoomMode, SDLK_INSERT, "STR_FPS_KEY_DOOM_MODE", category);
 }
 
 void mapIconColors(const SDL_Color *palette, Uint8 *colors)

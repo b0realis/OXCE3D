@@ -48,6 +48,58 @@ static void checkFilters(bool direct)
 	check(!FirstPerson::beforeDisplay(), "CPU renderer forced GL");
 }
 
+// The dummy driver takes the same native renderer path as the desktop.
+// Odd widths exercise both engine pitch alignment and asymmetric letterboxing.
+static void checkSoftware(Screen &screen)
+{
+	const SDL_WindowID window = SDL_GetWindowID(screen.getWindow());
+	Options::fpsRenderer = 0;
+	Options::fpsTrueColor = false;
+	Options::allowResize = Options::keepAspectRatio = true;
+	Options::baseXResolution = 321;
+	Options::baseYResolution = 201;
+	Options::displayWidth = 647;
+	Options::displayHeight = 402;
+	screen.resetDisplay();
+	check(SDL_GetWindowID(screen.getWindow()) == window, "Resize replaced the window");
+	check(screen.getSurface()->format == SDL_PIXELFORMAT_INDEX8, "Missing indexed canvas");
+	int x, y, w, h;
+	screen.getPictureArea(x, y, w, h);
+	check(x == 2 && y == 0 && w == 642 && h == 402, "Incorrect letterboxing");
+
+	SDL_Color palette[256] = {};
+	palette[7] = {23, 67, 133, 255};
+	screen.setPalette(palette);
+	SDL_FillSurfaceRect(screen.getSurface(), nullptr, 7);
+	screen.flip();
+	const SDL_Color replacement = {218, 81, 19, 255};
+	screen.setPalette(&replacement, 7, 1);
+	screen.flip();
+	for (bool raw : {false, true})
+	{
+		Options::oxceRawScreenShots = raw;
+		screen.screenshot("software.png");
+		Surface::UniqueSurfacePtr image(SDL_LoadPNG("software.png"));
+		check(image && image->w == (raw ? 321 : 647) && image->h == (raw ? 201 : 402), "Screenshot lost pixels");
+		Uint8 r, g, b, a;
+		check(SDL_ReadSurfacePixel(image.get(), raw ? 320 : 643, image->h - 1, &r, &g, &b, &a)
+			&& r == 218 && g == 81 && b == 19, "Wrong palette or pitch on final row");
+		if (!raw) check(SDL_ReadSurfacePixel(image.get(), 644, 401, &r, &g, &b, &a)
+			&& !r && !g && !b, "Scaling crossed a black band");
+	}
+
+	FirstPerson::setIsoFullColour(true);
+	screen.resetDisplay(false);
+	check(SDL_GetWindowID(screen.getWindow()) == window && screen.getSurface()->format == SDL_PIXELFORMAT_XRGB8888,
+		"True colour replaced the window or kept an indexed surface");
+	SDL_FillSurfaceRect(screen.getSurface(), nullptr, 0x5634AB);
+	screen.flip();
+	Uint8 r, g, b, a;
+	check(SDL_ReadSurfacePixel(screen.getDisplaySurface(), 643, 401, &r, &g, &b, &a)
+		&& r == 0x56 && g == 0x34 && b == 0xAB, "Full colour scaling lost a channel or row");
+	FirstPerson::setIsoFullColour(false);
+}
+
 static void checkFrame(bool direct, const std::string &data, bool fallback)
 {
 	// On X11 the SDL window requests the bundled application icon.
@@ -60,14 +112,14 @@ static void checkFrame(bool direct, const std::string &data, bool fallback)
 	// Exercise both unfiltered GL and a player-selected GL window with sharing off.
 	Options::useOpenGL = !direct;
 	if (!direct) Options::useOpenGLShader.clear();
-	check(SDL_Init(SDL_INIT_VIDEO) == 0, "SDL video unavailable");
-	SDL_WM_SetCaption("Oxce3D presentation test", nullptr);
-	Screen screen;
+	check(SDL_Init(SDL_INIT_VIDEO), "SDL video unavailable");
+	Screen screen("Oxce3D presentation test");
 	if (fallback)
 	{
 		check(!Screen::useOpenGL() && screen.getWidth()==w && screen.getHeight()==h, "GL refusal lost the software display");
 		screen.resetDisplay(false);
 		check(!Screen::useOpenGL() && Options::fpsRenderer==1, "Software retry changed renderer preferences");
+		checkSoftware(screen);
 		return;
 	}
 	check(Screen::useOpenGL() && Options::useOpenGL == !direct, "GL output unavailable or filter changed");
@@ -121,24 +173,25 @@ static void checkFrame(bool direct, const std::string &data, bool fallback)
 	worker.join();
 	check(drawn && texture, "Renderer could not complete its frame");
 	auto *hud = screen.getSurface();
-	SDL_FillRect(hud, nullptr, FirstPerson::presentKey(hud));
+	SDL_FillSurfaceRect(hud, nullptr, FirstPerson::presentKey(hud));
 	SDL_Rect box = {0, 0, 32, 32};
-	SDL_FillRect(hud, &box, SDL_MapRGB(hud->format, 0, 255, 0));
+	SDL_FillSurfaceRect(hud, &box, SDL_MapSurfaceRGB(hud, 0, 255, 0));
 	SDL_Color palette[256] = {};
 	if (direct) FirstPerson::presentOnCard(texture, nullptr, canvas.getSurface(), 1, palette);
 	FirstPerson::presentView(&view, direct ? nullptr : pixels.data());
 	screen.flip();
-	SDL_Surface *grab = SDL_LoadBMP("frame.bmp");
+	Surface::UniqueSurfacePtr bmp(SDL_LoadBMP("frame.bmp"));
+	SDL_Surface *grab = bmp ? SDL_ConvertSurface(bmp.get(), SDL_PIXELFORMAT_BGR24) : nullptr;
 	check(grab && grab->w == w && grab->h == h, "No display capture");
 	for (int y = 0; y < h; ++y)
 		for (int x = 0; x < w; ++x)
 		{
-			const Uint8 *p = (Uint8 *)grab->pixels + y * grab->pitch + x * grab->format->BytesPerPixel;
+			const Uint8 *p = (Uint8 *)grab->pixels + y * grab->pitch + x * SDL_BYTESPERPIXEL(grab->format);
 			const bool green = x < 32 && y < 32;
 			check(p[0] == (y >= h / 2 ? 255 : 0) && p[1] == (green ? 255 : 0)
 				&& p[2] == (!green && y < h / 2 ? 255 : 0), "Window lost the frame or HUD");
 		}
-	SDL_FreeSurface(grab);
+	SDL_DestroySurface(grab);
 }
 
 int main(int argc, char **argv)
@@ -150,6 +203,7 @@ int main(int argc, char **argv)
 		checkFilters(direct);
 		const std::string mode(argv[2]);
 		if (mode == "frame" || mode == "fallback") checkFrame(direct, argv[3], mode == "fallback");
+		SDL_Quit();
 		std::cout << "PASS presentation " << argv[1] << " " << argv[2] << "\n";
 	}
 	catch (const std::exception &error)

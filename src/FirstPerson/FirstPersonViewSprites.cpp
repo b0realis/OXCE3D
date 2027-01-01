@@ -58,7 +58,7 @@
 #include <unordered_set>
 #include <string>
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "FirstPersonApi.h"
 #include "FirstPersonDamageNumbers.h"
 #include "FirstPersonMode.h"
@@ -2812,7 +2812,7 @@ void FirstPersonView::fadeObliterated(const BattleUnit *unit, int burn, bool hot
 		const std::vector<Uint8> &blood = bloodOf(unit);
 		tint = blood.empty() ? _colors.blood[0] : blood.front();
 	}
-	_obliterationFades[unit] = { SDL_GetTicks(), tint, flesh };
+	_obliterationFades[unit] = { Uint32(SDL_GetTicks()), tint, flesh };
 }
 
 /**
@@ -2982,7 +2982,7 @@ bool FirstPersonView::fatalShotEffect(const BattleUnit *unit, CorpseEffect effec
 	// Stock UFO caps acid damage at zero HP. Its normal collapse would
 	// otherwise leave an intact soldier standing among the falling pieces.
 	// Keep the separate corpse item and every gameplay rule intact.
-	_charFalls[unit] = { SDL_GetTicks(), true };
+	_charFalls[unit] = { Uint32(SDL_GetTicks()), true };
 	charPuff(unit);
 	return true;
 }

@@ -356,10 +356,10 @@ void NewBattleState::handle(Action* action)
 {
 	State::handle(action);
 
-	if (action->getDetails()->type == SDL_KEYDOWN)
+	if (action->getDetails()->type == SDL_EVENT_KEY_DOWN)
 	{
 		// F11 - show/hide "UFO crashed" toggle button
-		if (action->getDetails()->key.keysym.sym == SDLK_F11)
+		if (action->getDetails()->key.key == SDLK_F11)
 		{
 			_btnUfoLanded->setVisible(!_btnUfoLanded->getVisible());
 			_txtTitle->setAlign(_btnUfoLanded->getVisible() ? ALIGN_LEFT : ALIGN_CENTER);

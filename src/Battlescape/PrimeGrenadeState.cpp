@@ -111,7 +111,7 @@ PrimeGrenadeState::PrimeGrenadeState(BattleAction *action, bool inInventoryView,
 		_number[i]->setVerticalAlign(ALIGN_MIDDLE);
 	}
 
-	_button[0]->onKeyboardRelease((ActionHandler)&PrimeGrenadeState::btnClick, SDLK_q); // FIXME: this is just a workaround, fix it better!
+	_button[0]->onKeyboardRelease((ActionHandler)&PrimeGrenadeState::btnClick, SDLK_Q); // FIXME: this is just a workaround, fix it better!
 	_button[0]->onKeyboardPress((ActionHandler)&PrimeGrenadeState::btnClick, SDLK_0);
 	_button[1]->onKeyboardPress((ActionHandler)&PrimeGrenadeState::btnClick, SDLK_1);
 	_button[2]->onKeyboardPress((ActionHandler)&PrimeGrenadeState::btnClick, SDLK_2);
@@ -136,12 +136,12 @@ PrimeGrenadeState::~PrimeGrenadeState()
 void PrimeGrenadeState::handle(Action *action)
 {
 	State::handle(action);
-	if (action->getDetails()->type == SDL_MOUSEBUTTONDOWN && _game->isRightClick(action))
+	if (action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN && _game->isRightClick(action))
 	{
 		if (!_inInventoryView) _action->value = -1;
 		_game->popState();
 	}
-	else if (action->getDetails()->type == SDL_KEYDOWN && action->getDetails()->key.keysym.sym == Options::keyCancel)
+	else if (action->getDetails()->type == SDL_EVENT_KEY_DOWN && action->getDetails()->key.key == Options::keyCancel)
 	{
 		if (!_inInventoryView) _action->value = -1;
 		_game->popState();

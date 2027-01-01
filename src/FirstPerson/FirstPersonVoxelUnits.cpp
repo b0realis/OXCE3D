@@ -1268,7 +1268,7 @@ const VoxelUnitModel *VoxelUnits::remember(const BattleUnit *unit, const std::sh
 		if (body)
 		{
 			++_spriteWaitsDone;
-			_spriteWaitLongest = std::max(_spriteWaitLongest, SDL_GetTicks() - wait->second.since);
+			_spriteWaitLongest = std::max(_spriteWaitLongest, Uint32(SDL_GetTicks()) - wait->second.since);
 		}
 		_spriteWaits.erase(wait);
 	}

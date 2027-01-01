@@ -1,6 +1,4 @@
-#include <SDL.h>
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
-// GPL-3.0-or-later. SDL2 GameController input, also in the SDL 1.2 engine.
+// GPL-3.0-or-later. Native SDL3 gamepad input for menus, movies and the battlescape.
 #include "FirstPersonController.h"
 #include "FirstPersonMode.h"
 #include "ControllerKeyboardState.h"
@@ -13,12 +11,11 @@
 #include "../Interface/TextEdit.h"
 #include "../Battlescape/BattlescapeState.h"
 #include "../Menu/StartState.h"
-#include <SDL_loadso.h>
+#include "../Engine/Input.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <string>
 
 namespace OpenXcom
 {
@@ -37,80 +34,55 @@ bool deckProfile()
 
 namespace
 {
-// Only opaque handles and SDL2's stable scalar ABI cross this boundary. In particular, never
-// pass an SDL 1.2 event, surface, joystick or RWops to SDL2 (their layouts differ).
-struct ControllerApi
+// SDL3 instance IDs stay valid when another device is disconnected. Open only
+// the selected pad and enumerate devices only when no pad is in use.
+struct Controller
 {
-    void *library = nullptr, *pad = nullptr;
+    SDL_Gamepad *pad = nullptr;
     bool attempted = false, initialized = false;
-    int (*init)(Uint32) = nullptr;
-    void (*quit)(Uint32) = nullptr;
-    int (*count)() = nullptr;
-    int (*mapped)(int) = nullptr;
-    void *(*open)(int) = nullptr;
-    void (*close)(void*) = nullptr;
-    void (*update)() = nullptr;
-    int (*attached)(void*) = nullptr;
-    Sint16 (*axis)(void*, int) = nullptr;
-    Uint8 (*button)(void*, int) = nullptr;
-    const char *(*name)(void*) = nullptr;
-    const char *(*deviceName)(int) = nullptr;
-    int (*sensorEnable)(void*, int, int) = nullptr;
-    int (*sensorRead)(void*, int, float*, int) = nullptr;
     bool gyroRequested = false, gyroReady = false;
-    Uint32 scan = 0;
+    Uint64 nextScan = 0;
 
-    template<class T> bool symbol(T &target, const char *symbolName)
+    void connect()
     {
-        target = reinterpret_cast<T>(SDL_LoadFunction(library, symbolName));
-        return target != nullptr;
-    }
-
-    bool load()
-    {
-        if (attempted) return initialized;
-        attempted = true;
-#ifdef _WIN32
-        const char *libraries[] = { "SDL2.dll" };
-#elif defined(__APPLE__)
-        const char *libraries[] = { "@rpath/libSDL2-2.0.0.dylib", "libSDL2-2.0.0.dylib" };
-#else
-        const char *libraries[] = { "libSDL2-2.0.so.0", "libSDL2.so" };
-#endif
-        for (auto path : libraries) if ((library = SDL_LoadObject(path))) break;
-        if (!library || !symbol(init, "SDL_InitSubSystem") || !symbol(quit, "SDL_QuitSubSystem") ||
-            !symbol(count, "SDL_NumJoysticks") || !symbol(mapped, "SDL_IsGameController") ||
-            !symbol(open, "SDL_GameControllerOpen") || !symbol(close, "SDL_GameControllerClose") ||
-            !symbol(update, "SDL_GameControllerUpdate") || !symbol(attached, "SDL_GameControllerGetAttached") ||
-            !symbol(axis, "SDL_GameControllerGetAxis") || !symbol(button, "SDL_GameControllerGetButton") ||
-            !symbol(name, "SDL_GameControllerName"))
+        int count = 0;
+        SDL_JoystickID *devices = SDL_GetGamepads(&count);
+        if (!devices) return;
+        // Prefer Steam Input when the Deck also exposes the underlying hardware.
+        const bool preferSteam = deckProfile() && count > 1;
+        for (int pass = preferSteam ? 0 : 1; pass < 2 && !pad; ++pass)
+        for (int i = 0; i < count && !pad; ++i)
         {
-            Log(LOG_WARNING) << "Controller support: SDL2 GameController API unavailable.";
-            return false;
+            if (pass == 0)
+            {
+                const char *name = SDL_GetGamepadNameForID(devices[i]);
+                if (!name || (!std::strstr(name, "Steam Virtual") && !std::strstr(name, "Xbox 360"))) continue;
+            }
+            pad = SDL_OpenGamepad(devices[i]);
         }
-        // Optional in older SDL2 runtimes. Basic gamepad support stands alone.
-        symbol(deviceName, "SDL_GameControllerNameForIndex");
-        symbol(sensorEnable, "SDL_GameControllerSetSensorEnabled");
-        symbol(sensorRead, "SDL_GameControllerGetSensorData");
-        // SDL_INIT_GAMECONTROLLER also initializes its joystick dependency, reference counted.
-        initialized = init(0x00002000u) == 0;
-        if (!initialized) { Log(LOG_WARNING) << "Controller support: could not initialize gamepads."; }
-        return initialized;
+        SDL_free(devices);
+        if (pad)
+        {
+            const char *name = SDL_GetGamepadName(pad);
+            Log(LOG_INFO) << "Controller connected: " << (name ? name : "Gamepad")
+                          << (deckProfile() ? " (Steam Deck layout)" : " (Gamepad layout)");
+        }
     }
 
+    /// Convert SDL's pitch and yaw rates from radians to degrees per second.
     void motion(double *degrees)
     {
-        constexpr int gyro = 2; // SDL_SENSOR_GYRO, radians per second
-        if (!pad || !sensorEnable || !sensorRead) return;
         if (gyroRequested != Options::fpsControllerGyro)
         {
             gyroRequested = Options::fpsControllerGyro;
-            gyroReady = sensorEnable(pad, gyro, gyroRequested) == 0 && gyroRequested;
+            gyroReady = SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, gyroRequested) && gyroRequested;
             if (gyroRequested && !gyroReady)
+            {
                 Log(LOG_INFO) << "Controller gyro unavailable. Use Steam Input gyro as mouse on a virtual gamepad.";
+            }
         }
         float rate[3] = {};
-        if (!gyroReady || sensorRead(pad, gyro, rate, 3) != 0) return;
+        if (!gyroReady || !SDL_GetGamepadSensorData(pad, SDL_SENSOR_GYRO, rate, 3)) return;
         const double sensitivity = 57.29578 * std::clamp(Options::fpsControllerGyroSpeed, 1, 20) / 5.0;
         for (int i = 0; i < 2; ++i)
         {
@@ -119,130 +91,47 @@ struct ControllerApi
         }
     }
 
-    bool read(PadSample &sample, Uint32 ticks)
+    /// SDL updates the gamepad during the normal event pump.
+    bool read(PadSample &sample, Uint64 ticks)
     {
-        if (!load()) return false;
-        update();
-        if (pad && !attached(pad))
+        if (!attempted)
         {
-            // Report the disconnect even if another pad is already attached.
-            // The new pad must pass the same neutral check as a fresh connection.
-            close(pad); pad = nullptr; scan = 0;
+            attempted = true;
+            initialized = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+            if (!initialized) { Log(LOG_WARNING) << "Could not initialize gamepads: " << SDL_GetError(); }
+        }
+        if (!initialized) return false;
+        if (pad && !SDL_GamepadConnected(pad))
+        {
+            // Report one neutral transition even if a replacement is already present.
+            SDL_CloseGamepad(pad);
+            pad = nullptr;
+            nextScan = 0;
             gyroReady = gyroRequested = false;
             return false;
         }
-        if (!pad && (!scan || ticks - scan >= 1000))
+        if (!pad && ticks >= nextScan)
         {
-            scan = ticks;
-            const int n = count();
-            const bool preferSteam = deckProfile() && deviceName && n > 1;
-            for (int pass = preferSteam ? 0 : 1; pass < 2 && !pad; ++pass)
-            for (int i = 0; i < n; ++i)
-            {
-                if (!mapped(i)) continue;
-                const char *label = preferSteam ? deviceName(i) : nullptr;
-                if (!pass && (!label || (!std::strstr(label, "Steam Virtual") && !std::strstr(label, "Xbox 360")))) continue;
-                if ((pad = open(i)))
-                {
-                    Log(LOG_INFO) << "Controller connected: " << name(pad) << (deckProfile() ? " (Steam Deck layout)" : " (Gamepad layout)");
-                    break;
-                }
-            }
+            nextScan = ticks + 1000;
+            connect();
         }
         if (!pad) return false;
-        for (int i = 0; i < 15; ++i) sample.buttons[i] = button(pad, i) != 0;
-        sample.buttons[PadLT] = axis(pad, 4) > 12000;
-        sample.buttons[PadRT] = axis(pad, 5) > 12000;
-        for (int i = 0; i < 4; ++i) sample.axes[i] = std::clamp(axis(pad, i) / 32767.0, -1.0, 1.0);
+
+        // The first fifteen standard buttons are in PadButton order. Triggers
+        // are axes, even on gamepads that expose additional digital buttons.
+        static_assert(PadRight == int(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
+        for (int i = PadA; i <= PadRight; ++i)
+            sample.buttons[i] = SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(i));
+        sample.buttons[PadLT] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 12000;
+        sample.buttons[PadRT] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000;
+        for (int i = 0; i < 4; ++i)
+            sample.axes[i] = std::clamp(SDL_GetGamepadAxis(pad, static_cast<SDL_GamepadAxis>(i)) / 32767.0, -1.0, 1.0);
+        const double deadzone = std::clamp(Options::fpsControllerDeadzone, 5, 40) / 100.0;
         for (int i = 0; i < 4; i += 2)
-            controllerDeadzone(sample.axes[i], sample.axes[i + 1], std::clamp(Options::fpsControllerDeadzone, 5, 40) / 100.0);
+            controllerDeadzone(sample.axes[i], sample.axes[i + 1], deadzone);
         return true;
     }
-} api;
-
-// The platform's own on-screen keyboard, through SDL2: on the Steam Deck Steam's (SDL2 asks Steam for it as text input
-// starts, see SDL_x11keyboard.c), with no physical keyboard on Wayland the desktop's. SDL2 would open it when text input
-// starts, but sdl12-compat starts it once, before the game's window is there: never. So it is opened here for each text
-// field that takes the keys (the save's name, a base's, a soldier's, a quick search...) and shut after; our own
-// controller keyboard then stays shut (the Deck's is the one its players know, typed on by touch, the trackpads or the
-// pad). Elsewhere SDL2 has none, and our own opens as before (see controllerFrame). Only SDL2's calls without arguments
-// or with strings cross here.
-struct ScreenKeyboardApi
-{
-    void *library = nullptr;
-    bool attempted = false, loaded = false;
-    int (*has)() = nullptr; // (SDL_bool)
-    void (*start)() = nullptr;
-    void (*stop)() = nullptr;
-    const char *(*getHint)(const char*) = nullptr;
-    int (*setHint)(const char*, const char*) = nullptr;
-
-    template<class T> bool symbol(T &target, const char *symbolName)
-    {
-        target = reinterpret_cast<T>(SDL_LoadFunction(library, symbolName));
-        return target != nullptr;
-    }
-
-    bool load()
-    {
-        if (attempted) return loaded;
-        attempted = true;
-#ifdef _WIN32
-        const char *libraries[] = { "SDL2.dll" };
-#elif defined(__APPLE__)
-        const char *libraries[] = { "@rpath/libSDL2-2.0.0.dylib", "libSDL2-2.0.0.dylib" };
-#else
-        const char *libraries[] = { "libSDL2-2.0.so.0", "libSDL2.so" };
-#endif
-        for (auto path : libraries) if ((library = SDL_LoadObject(path))) break;
-        loaded = library && symbol(has, "SDL_HasScreenKeyboardSupport") && symbol(start, "SDL_StartTextInput") &&
-            symbol(stop, "SDL_StopTextInput") && symbol(getHint, "SDL_GetHint") && symbol(setHint, "SDL_SetHint");
-        return loaded;
-    }
-
-    /// Opens it (text input started again: SDL2 shows the keyboard then), one line: Enter types and shuts it.
-    void open()
-    {
-        setHint("SDL_RETURN_KEY_HIDES_IME", "1");
-        start();
-    }
-
-    /// Shuts it: text input stopped (SDL2 hides the keyboard then) and started again with the keyboard held back, as
-    /// SDL2 does as it starts: sdl12-compat's typed characters come from text input.
-    void close()
-    {
-        stop();
-        const char *was = getHint("SDL_ENABLE_SCREEN_KEYBOARD");
-        const std::string kept = was ? was : "";
-        setHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
-        start();
-        setHint("SDL_ENABLE_SCREEN_KEYBOARD", was ? kept.c_str() : nullptr);
-    }
-} screenKeyboard;
-
-const State *screenKeyboardState = nullptr;
-const TextEdit *screenKeyboardFor = nullptr;
-
-/// The platform's on-screen keyboard (see ScreenKeyboardApi) for the text field the screen has taking the keys, if any:
-/// opened as one does, shut as it no longer does (or another does). Does it serve that field?
-bool screenKeyboardFrame(State *state)
-{
-    TextEdit *text = dynamic_cast<ControllerKeyboardState*>(state) ? nullptr : state->getFocusedTextEdit();
-    if (text != screenKeyboardFor || state != screenKeyboardState)
-    {
-        if (screenKeyboardFor)
-        {
-            screenKeyboard.close();
-            screenKeyboardFor = nullptr; screenKeyboardState = nullptr;
-        }
-        if (text && screenKeyboard.load() && screenKeyboard.has())
-        {
-            screenKeyboard.open();
-            screenKeyboardFor = text; screenKeyboardState = state;
-        }
-    }
-    return text && text == screenKeyboardFor;
-}
+} controller;
 
 PadSample previous;
 std::array<double, 4> analog{};
@@ -250,34 +139,34 @@ std::array<double, 2> rotation{};
 std::array<bool, PadButtonCount> heldButtons{};
 State *owner = nullptr;
 bool armed = false, captured = false, usingPad = false;
-Uint32 lastTick = 0;
+Uint64 lastTick = 0;
 double pointerRemainderX = 0, pointerRemainderY = 0, wheelRemainder = 0;
 
 /// Tap events are delivered synchronously to one screen. A popup opening on the down event
 /// cannot inherit the up event, nor can a held trigger fire again behind a menu.
-void tap(Game *game, State *state, int key, int button = 0)
+void tap(Game *game, State *state, SDL_Keycode key, int button = 0)
 {
     if (!game->isState(state) || (!button && key == SDLK_UNKNOWN)) return;
     SDL_Event event = {};
     if (button)
     {
-        int x, y; SDL_GetMouseState(&x, &y);
-        event.type = SDL_MOUSEBUTTONDOWN;
+        event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
         event.button.button = (Uint8)button;
-        event.button.state = SDL_PRESSED;
-        event.button.x = (Uint16)x; event.button.y = (Uint16)y;
+        event.button.down = true;
+        SDL_GetMouseState(&event.button.x, &event.button.y);
     }
     else
     {
-        event.type = SDL_KEYDOWN;
-        event.key.state = SDL_PRESSED;
-        event.key.keysym.sym = (SDLKey)key;
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.down = true;
+        event.key.key = key;
+        event.key.scancode = SDL_GetScancodeFromKey(key, nullptr);
     }
     game->dispatchControllerEvent(event);
     if (!game->isState(state)) return;
-    event.type = button ? SDL_MOUSEBUTTONUP : SDL_KEYUP;
-    if (button) event.button.state = SDL_RELEASED;
-    else event.key.state = SDL_RELEASED;
+    event.type = button ? SDL_EVENT_MOUSE_BUTTON_UP : SDL_EVENT_KEY_UP;
+    if (button) event.button.down = false;
+    else event.key.down = false;
     game->dispatchControllerEvent(event);
 }
 }
@@ -294,7 +183,7 @@ bool controllerVideoSkip(Game *game, bool &ready)
 {
     PadSample pad;
     if (!Options::fpsController || !game || !game->getMod() || !hasOptionsTab(game->getMod()) ||
-        !(SDL_GetAppState() & SDL_APPINPUTFOCUS) || !api.read(pad, SDL_GetTicks()))
+        SDL_GetKeyboardFocus() != game->getScreen()->getWindow() || !controller.read(pad, SDL_GetTicks()))
     {
         ready = false;
         return false;
@@ -334,25 +223,21 @@ bool controllerButton(int button)
 void closeControllers()
 {
     rotation.fill(0);
-    if (screenKeyboardFor) screenKeyboard.close();
-    screenKeyboardFor = nullptr; screenKeyboardState = nullptr;
-    if (screenKeyboard.library) SDL_UnloadObject(screenKeyboard.library);
-    screenKeyboard = ScreenKeyboardApi{};
     analog.fill(0); heldButtons.fill(false);
-    if (api.pad) api.close(api.pad);
-    if (api.initialized) api.quit(0x00002000u);
-    if (api.library) SDL_UnloadObject(api.library);
-    api = ControllerApi{};
+    if (controller.pad) SDL_CloseGamepad(controller.pad);
+    if (controller.initialized) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    controller = Controller{};
     owner = nullptr; armed = usingPad = false; previous = PadSample{}; lastTick = 0;
 }
 
 void controllerPhysicalEvent(const SDL_Event &event)
 {
-    if (event.type == SDL_KEYDOWN || event.type == SDL_MOUSEBUTTONDOWN) usingPad = false;
+    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) usingPad = false;
+    if (event.type == SDL_EVENT_GAMEPAD_ADDED) controller.nextScan = 0;
     // Game::run may stop calling controllerFrame completely while paused in the background.
     // Clear here too, so returning with a stick/trigger held still requires a neutral pad.
-    if (event.type == SDL_ACTIVEEVENT && !event.active.gain &&
-        (event.active.state & (SDL_APPINPUTFOCUS | SDL_APPACTIVE)))
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_MINIMIZED ||
+        event.type == SDL_EVENT_WINDOW_HIDDEN)
     {
         rotation.fill(0); analog.fill(0); heldButtons.fill(false); armed = usingPad = false;
         owner = nullptr; // Drop a wheel whose key-up went to another application.
@@ -361,18 +246,17 @@ void controllerPhysicalEvent(const SDL_Event &event)
 
 void controllerFrame(Game *game, State *state)
 {
-    const bool screenKeyboardShown = screenKeyboardFrame(state); // (with or without controller support)
     rotation.fill(0); analog.fill(0); heldButtons.fill(false);
     auto *battle = dynamic_cast<BattlescapeState*>(state);
     auto *mode = FirstPersonMode::controllerMode(battle);
     const bool deck = deckProfile();
-    const Uint32 now = SDL_GetTicks();
+    const Uint64 now = SDL_GetTicks();
     const double elapsed = lastTick ? std::min((now - lastTick) / 1000.0, 0.05) : 0;
     lastTick = now;
     PadSample sample;
-    const bool focused = (SDL_GetAppState() & SDL_APPINPUTFOCUS) != 0;
+    const bool focused = SDL_GetKeyboardFocus() == game->getScreen()->getWindow();
     // (not on the loading screen: its thread is making the game's mod while this frame runs)
-    if (!Options::fpsController || dynamic_cast<StartState*>(state) || !game->getMod() || !hasOptionsTab(game->getMod()) || !focused || !api.read(sample, now))
+    if (!Options::fpsController || dynamic_cast<StartState*>(state) || !game->getMod() || !hasOptionsTab(game->getMod()) || !focused || !controller.read(sample, now))
     {
         // A desktop wheel also works with no controller connected. Losing
         // focus still clears every held button and pending command.
@@ -401,9 +285,10 @@ void controllerFrame(Game *game, State *state)
         keyboard->controller(sample, previous, now);
         previous = sample; return;
     }
-    if (usingPad && !screenKeyboardShown) // (the platform's own keyboard serving the field instead, see ScreenKeyboardApi)
+    // The Deck and touch desktops can provide their own keyboard through SDL text input.
+    if (usingPad)
     {
-        if (auto text = state->getFocusedTextEdit())
+        if (auto text = state->getFocusedTextEdit(); text && !SDL_HasScreenKeyboardSupport())
         {
             text->setFocus(false);
             game->pushState(new ControllerKeyboardState(state, text));
@@ -418,7 +303,7 @@ void controllerFrame(Game *game, State *state)
         return;
     }
     if (battle) heldButtons = sample.buttons;
-    if (capture && sample.buttons[PadLT]) api.motion(rotation.data());
+    if (capture && sample.buttons[PadLT]) controller.motion(rotation.data());
     const bool deckMap = deck && mode && !mode->isActive();
     if (capture || (deckMap && mode->deckFreeCamera())) analog = sample.axes;
     else
@@ -440,9 +325,15 @@ void controllerFrame(Game *game, State *state)
         pointerRemainderX -= dx; pointerRemainderY -= dy;
         if (dx || dy)
         {
-            int px, py; SDL_GetMouseState(&px, &py);
-            SDL_Surface *video = SDL_GetVideoSurface();
-            if (video) SDL_WarpMouse((Uint16)std::clamp(px + dx, 0, video->w - 1), (Uint16)std::clamp(py + dy, 0, video->h - 1));
+            SDL_Window *window = game->getScreen()->getWindow();
+            int width, height;
+            if (SDL_GetWindowSize(window, &width, &height) && width > 0 && height > 0)
+            {
+                float px, py;
+                SDL_GetMouseState(&px, &py);
+                SDL_WarpMouseInWindow(window, std::clamp(px + dx, 0.f, float(width - 1)),
+                    std::clamp(py + dy, 0.f, float(height - 1)));
+            }
         }
         if (!deckMap) wheelRemainder += sample.axes[3] * 9 * elapsed;
         if (std::abs(wheelRemainder) >= 1)
@@ -475,5 +366,3 @@ void controllerFrame(Game *game, State *state)
 }
 }
 }
-
-#endif

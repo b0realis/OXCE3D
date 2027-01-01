@@ -19,7 +19,7 @@
 #include "SaveConverter.h"
 #include <algorithm>
 #include "../Engine/Yaml.h"
-#include <SDL_endian.h>
+#include <SDL3/SDL_endian.h>
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -69,10 +69,10 @@ const char *xcomStatus[] = { "STR_READY", "STR_OUT", "STR_REPAIRS", "STR_REFUELL
 
 // Helper functions
 template <typename T> T load(char* data) { return *(T*)data; }
-template <> Uint16 load(char* data) { return SDL_SwapLE16(*(Uint16*)data); }
-template <> Sint16 load(char* data) { return SDL_SwapLE16(*(Sint16*)data); }
-template <> int load(char* data) { return SDL_SwapLE32(*(int*)data); }
-template <> unsigned int load(char* data) { return SDL_SwapLE32(*(unsigned int*)data); }
+template <> Uint16 load(char* data) { return SDL_Swap16LE(*(Uint16*)data); }
+template <> Sint16 load(char* data) { return SDL_Swap16LE(*(Sint16*)data); }
+template <> int load(char* data) { return SDL_Swap32LE(*(int*)data); }
+template <> unsigned int load(char* data) { return SDL_Swap32LE(*(unsigned int*)data); }
 template <> std::string load(char* data) { return data; }
 
 char *SaveConverter::binaryBuffer(const std::string &filename, std::vector<char> &buffer) const

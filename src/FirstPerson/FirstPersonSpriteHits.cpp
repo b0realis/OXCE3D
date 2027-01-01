@@ -1122,7 +1122,7 @@ static Surface *turretPicture(RuleFirstPerson::TurretAtlas &atlas)
 		{
 			auto picture = std::make_shared<Surface>(1, 1);
 			picture->loadImage(atlas.file);
-			if (picture->getSurface() && picture->getSurface()->format->BytesPerPixel == 1)
+			if (picture->getSurface() && SDL_BYTESPERPIXEL(picture->getSurface()->format) == 1)
 				atlas.picture = std::move(picture);
 		}
 		catch (const std::exception &error)

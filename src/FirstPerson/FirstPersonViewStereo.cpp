@@ -72,7 +72,7 @@
 #include <cmath>
 #include <cstring>
 #include <iomanip>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Logger.h"
 #include "FirstPersonGpu.h"
 #include "FirstPersonSdl.h"

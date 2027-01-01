@@ -2506,9 +2506,6 @@
     <ClInclude Include="Engine\HelperMeta.h">
       <Filter>Engine</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\SDL2Helpers.h">
-      <Filter>Engine</Filter>
-    </ClInclude>
     <ClInclude Include="Mod\ModScript.h">
       <Filter>Mod</Filter>
     </ClInclude>

@@ -17,8 +17,8 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Window.h"
-#include <SDL.h>
-#include <SDL_mixer.h>
+#include <SDL3/SDL.h>
+#include "../Engine/Audio.h"
 #include "../fmath.h"
 #include "../Engine/Timer.h"
 #include "../Engine/Sound.h"
@@ -135,7 +135,7 @@ void Window::popup()
 		int sound = RNG::seedless(0,2);
 		if (soundPopup[sound] != 0)
 		{
-			soundPopup[sound]->play(Mix_GroupAvailable(0));
+			soundPopup[sound]->play(Audio::uiChannel());
 		}
 	}
 	if (_popupStep < 1.0)

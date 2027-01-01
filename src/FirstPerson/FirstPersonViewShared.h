@@ -51,7 +51,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Battlescape/Position.h"
 
 namespace OpenXcom

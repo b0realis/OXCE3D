@@ -52,7 +52,7 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "FirstPersonVoxelUnits.h"
 
 namespace OpenXcom

@@ -67,20 +67,13 @@ const int ExtraChannels = 32;
 }
 
 /**
- * Synthesizes all the sounds, once, for the mixer's output format (16-bit only; with any other
- * format the view simply stays silent). Each sound is first worked out as a list of mono
- * values from -1 to 1, one per sample at the mixer's sample rate, and then handed to make().
- * Making them in code means there are no sound files to ship.
+ * Generate sounds once at the configured sample rate. SDL handles conversion
+ * from the signed 16-bit source to the current device's preferred format.
  */
 FirstPersonSounds::FirstPersonSounds()
 {
-	// Ask the mixer for its output format, and stay silent unless it is 16-bit, mono or stereo.
-	int rate = 0, channels = 0;
-	Uint16 format = 0;
-	if (!Mix_QuerySpec(&rate, &format, &channels) || format != AUDIO_S16SYS || channels < 1 || channels > 2)
-	{
-		return;
-	}
+	if (!Audio::mixer()) return;
+	const int rate = Audio::sampleFormat().freq;
 	// Noise comes from a generator with a fixed seed, so the sounds are the same every time.
 	std::mt19937 randomEngine(7);
 	std::uniform_real_distribution<float> noise(-1.0f, 1.0f);
@@ -307,14 +300,7 @@ FirstPersonSounds::FirstPersonSounds()
 	// took the rest between them, a burst of pellets, its hits and casings filling them: the game's own sounds then went
 	// unplayed ("No free channels available" 28 times in a player's log, GitHub issue #288). Added at the end, at the
 	// game's sound volume as its others have it; given back when the sounds go.
-	const int channelCount = Mix_AllocateChannels(-1);
-	if (channelCount > 0)
-	{
-		const int soundVolume = Mix_Volume(channelCount - 1, -1);
-		Mix_AllocateChannels(channelCount + ExtraChannels);
-		for (int channel = channelCount; channel < channelCount + ExtraChannels; ++channel) Mix_Volume(channel, soundVolume);
-		_addedChannels = ExtraChannels;
-	}
+	if (Audio::resize(Audio::channels() + ExtraChannels)) _addedChannels = ExtraChannels;
 }
 
 /**
@@ -324,20 +310,8 @@ FirstPersonSounds::FirstPersonSounds()
 FirstPersonSounds::~FirstPersonSounds()
 {
 	stopFreeze();
-	for (Mix_Chunk *chunk : _chunks)
-	{
-		if (chunk)
-		{
-			// Halt every channel still playing this sound (asking to allocate -1 channels just
-			// tells how many there are), then free it.
-			for (int channel = 0, channelCount = Mix_AllocateChannels(-1); channel < channelCount; ++channel)
-			{
-				if (Mix_GetChunk(channel) == chunk) Mix_HaltChannel(channel);
-			}
-			Mix_FreeChunk(chunk);
-		}
-	}
-	if (_addedChannels > 0) Mix_AllocateChannels(std::max(0, Mix_AllocateChannels(-1) - _addedChannels));
+	for (auto *chunk : _chunks) Audio::release(chunk);
+	if (_addedChannels > 0) Audio::resize(Audio::channels() - _addedChannels);
 }
 
 /**
@@ -349,10 +323,7 @@ FirstPersonSounds::~FirstPersonSounds()
  */
 void FirstPersonSounds::make(Id id, const std::vector<float> &mono)
 {
-	// Ask the mixer how many channels it plays (1 for mono, 2 for stereo).
-	int rate = 0, channels = 0;
-	Uint16 format = 0;
-	Mix_QuerySpec(&rate, &format, &channels);
+	const int channels = Audio::sampleFormat().channels;
 	// Convert each value to a 16-bit sample, a little below full scale (26000 of 32767), and
 	// write it once for each channel (the channels' samples take turns).
 	std::vector<Sint16> &samples = _samples[id];
@@ -363,7 +334,7 @@ void FirstPersonSounds::make(Id id, const std::vector<float> &mono)
 		for (int channel = 0; channel < channels; ++channel) samples.push_back(pcmSample);
 	}
 	// Wrap the samples in a chunk the mixer can play, without copying them (the size is in bytes).
-	_chunks[id] = Mix_QuickLoad_RAW((Uint8 *)samples.data(), (Uint32)(samples.size() * sizeof(Sint16)));
+	_chunks[id] = MIX_LoadRawAudioNoCopy(Audio::mixer(), samples.data(), samples.size() * sizeof(Sint16), &Audio::sampleFormat(), false);
 }
 
 /**
@@ -382,25 +353,13 @@ void FirstPersonSounds::play(Id id, int angle, float volume)
 	{
 		return;
 	}
-	// Give the sound its loudness and play it on the first free channel, without looping.
-	Mix_VolumeChunk(_chunks[id], (int)std::lround(std::clamp(volume, 0.0f, 1.0f) * MIX_MAX_VOLUME));
-	const int channel = Mix_PlayChannel(-1, _chunks[id], 0);
-	// Pan it towards where it comes from (distance 0: as loud as it is).
-	if (channel != -1 && Options::StereoSound)
-	{
-		Mix_SetPosition(channel, (Sint16)angle, 0);
-	}
+	Audio::play(-1, _chunks[id], 0, Options::StereoSound ? angle : 0, 0, std::clamp(volume, 0.0f, 1.0f));
 }
 
 /**
- * Setting "Burst sound freeze" (a player, GitHub issue #291: "play maybe the first 100ms of it, before "freezing" audio
- * (like if a computer freezes up mid playing audio) before muting at 700ms"): the game's sound just started on a channel
- * (the blow's that burst the soldier looked through) stutters there as a hung computer's sound card does, playing the
- * stretch it has over and over: its first loopMs (all of it, if shorter), looped by the mixer for forMs and then stopped
- * by it, so it stops on time even with the game's screen covered (the save screen, a popup) meanwhile. The stretch is a
- * copy, freed by stopFreeze. It plays in the middle, at the sound's own volume: the camera's own sound, the feed hanging
- * (the game had it at the soldier's tile, all but in the middle). The same sound started alongside it (the rest of a
- * shotgun's pellets that landed with it) stops: the stutter is all of it heard.
+ * Burst sound freeze (#291). Play only the start of the fatal impact on
+ * repeat while the camera feed hangs. The native mixer clips each pass
+ * without copying PCM. Finite repeats also stop when the view is covered.
  * @param channel The channel the sound plays on.
  * @param loopMs How long a stretch of it stutters, in ms.
  * @param forMs How long it stutters, in ms.
@@ -410,40 +369,21 @@ void FirstPersonSounds::play(Id id, int angle, float volume)
 bool FirstPersonSounds::freeze(int channel, Uint32 loopMs, Uint32 forMs, const std::vector<int> &alongside)
 {
 	stopFreeze();
-	int rate = 0, channels = 0;
-	Uint16 format = 0;
-	Mix_Chunk *sound = channel >= 0 && Mix_Playing(channel) ? Mix_GetChunk(channel) : nullptr;
-	if (!sound || forMs == 0 || !Mix_QuerySpec(&rate, &format, &channels))
-	{
-		return false;
-	}
-	// The stretch, in whole sample frames of the mixer's format (each frame one sample per output channel, of its bits).
-	const Uint32 frameBytes = (Uint32)((format & 0xFF) / 8 * channels);
-	const Uint32 frames = frameBytes ? std::min<Uint32>(sound->alen / frameBytes, (Uint32)((Uint64)rate * loopMs / 1000)) : 0;
-	if (frames == 0)
-	{
-		return false;
-	}
-	_frozenSamples.assign(sound->abuf, sound->abuf + frames * frameBytes);
-	_frozenChunk = Mix_QuickLoad_RAW(_frozenSamples.data(), (Uint32)_frozenSamples.size());
-	if (!_frozenChunk)
-	{
-		stopFreeze();
-		return false;
-	}
-	Mix_VolumeChunk(_frozenChunk, Mix_VolumeChunk(sound, -1));
+	auto *sound = Audio::playing(channel) ? Audio::current(channel) : nullptr;
+	if (!sound || !loopMs || !forMs) return false;
+	const auto length = MIX_AudioFramesToMS(sound, MIX_GetAudioDuration(sound));
+	if (length > 0 && length < loopMs) loopMs = Uint32(length);
+	const int repeats = (forMs - 1) / loopMs;
+	if (Audio::play(channel, sound, repeats, 0, 0, 1.0f, loopMs) < 0) return false;
+
+	// Suppress the other pellets of this impact, leaving unrelated sounds alone.
 	for (int other : alongside)
 	{
-		if (other != channel && Mix_Playing(other) && Mix_GetChunk(other) == sound) Mix_HaltChannel(other);
+		if (other != channel && Audio::current(other) == sound) Audio::stop(other);
 	}
-	// On the sound's own channel, in its place (the mixer stops it first, its panning with it), looped (-1) until forMs.
 	_frozenSound = sound;
-	_frozenChannel = Mix_PlayChannelTimed(channel, _frozenChunk, -1, (int)forMs);
-	if (_frozenChannel == -1)
-	{
-		stopFreeze();
-		return false;
-	}
+	_frozenChannel = channel;
+	_frozenUntil = SDL_GetTicks() + forMs;
 	return true;
 }
 
@@ -452,7 +392,7 @@ bool FirstPersonSounds::freeze(int channel, Uint32 loopMs, Uint32 forMs, const s
  */
 bool FirstPersonSounds::stuttering() const
 {
-	return _frozenChunk && _frozenChannel >= 0 && Mix_Playing(_frozenChannel) && Mix_GetChunk(_frozenChannel) == _frozenChunk;
+	return _frozenSound && Audio::playing(_frozenChannel) && Audio::current(_frozenChannel) == _frozenSound;
 }
 
 /**
@@ -464,11 +404,11 @@ bool FirstPersonSounds::stuttering() const
  */
 bool FirstPersonSounds::cutRepeat(int channel)
 {
-	if (channel < 0 || channel == _frozenChannel || !stuttering() || Mix_GetChunk(channel) != _frozenSound)
+	if (channel < 0 || channel == _frozenChannel || !stuttering() || Audio::current(channel) != _frozenSound)
 	{
 		return false;
 	}
-	Mix_HaltChannel(channel);
+	Audio::stop(channel);
 	return true;
 }
 
@@ -478,23 +418,17 @@ bool FirstPersonSounds::cutRepeat(int channel)
  */
 void FirstPersonSounds::stopFreeze()
 {
-	if (_frozenChunk)
-	{
-		if (stuttering()) Mix_HaltChannel(_frozenChannel);
-		Mix_FreeChunk(_frozenChunk); // (the chunk only: its samples are ours, see Mix_QuickLoad_RAW)
-	}
-	_frozenChunk = nullptr;
+	if (stuttering()) Audio::stop(_frozenChannel);
 	_frozenSound = nullptr;
 	_frozenChannel = -1;
-	std::vector<Uint8>().swap(_frozenSamples);
 }
 
 /**
- * Setting "Burst sound freeze": frees the stutter's stretch once the mixer has stopped it at its time.
+ * Setting "Burst sound freeze": end a partial last pass or forget a finished one.
  */
 void FirstPersonSounds::tidyFreeze()
 {
-	if (_frozenChunk && !stuttering()) stopFreeze();
+	if (_frozenSound && (!stuttering() || SDL_GetTicks() >= _frozenUntil)) stopFreeze();
 }
 
 }

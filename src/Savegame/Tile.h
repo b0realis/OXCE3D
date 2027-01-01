@@ -23,7 +23,7 @@
 #include "../Battlescape/Position.h"
 #include "../Mod/MapData.h"
 
-#include <SDL_types.h> // for Uint8
+#include <SDL3/SDL_stdinc.h> // for Uint8
 
 namespace OpenXcom
 {

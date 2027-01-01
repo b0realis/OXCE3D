@@ -24,13 +24,14 @@ gcc_newest=$(objdump -T "$B" | grep -o "GCC_[0-9.]*" | sed 's/GCC_//' | sort -V 
 if [ -n "$gcc_newest" ] && [ "$(printf '%s\n4.8.0\n' "$gcc_newest" | sort -V | tail -1)" != "4.8.0" ]; then echo "asks libgcc_s for GCC_$gcc_newest"; ok=0; fi
 for lib in $(needed "$B"); do
 	case "$lib" in
-		libSDL-1.2.so.0|libSDL_image-1.2.so.0|libSDL_mixer-1.2.so.0|libGL.so.1|libgcc_s.so.1|libm.so.6|libc.so.6|ld-linux-x86-64.so.2) ;;
+		libSDL3.so.0|libGL.so.1|libgcc_s.so.1|libm.so.6|libc.so.6|ld-linux-x86-64.so.2) ;;
 		*) echo "needs $lib, which isn't the same everywhere"; ok=0 ;;
 	esac
 done
 readelf -d "$B" | grep -q 'RPATH.*\[\$ORIGIN/../lib\]' || { echo "doesn't look for its libraries in ../lib (an RPATH of \$ORIGIN/../lib)"; ok=0; }
 if strings "$B" | grep -q "$HOME"; then echo "has $HOME paths in it"; ok=0; fi
-# Include dynamically loaded compatibility layers in the same ABI checks.
+needed "$B" | grep -qxF 'libSDL3.so.0' || { echo "Missing native SDL3 import"; ok=0; }
+# Check the staged runtime too. Window and audio drivers load on demand.
 if [ -n "$L" ]; then
 	. "$(dirname "$0")/sdl_runtime.sh"
 	for name in $SDL_LIBS; do
@@ -39,7 +40,7 @@ if [ -n "$L" ]; then
 		glibc_ok "$f" || ok=0
 		for lib in $(needed "$f"); do
 			case "$lib" in
-				libSDL-1.2.so.0|libm.so.6|libc.so.6) ;;
+				libm.so.6|libc.so.6|ld-linux-x86-64.so.2) ;;
 				*) echo "$name needs $lib, which it should open at start or carry"; ok=0 ;;
 			esac
 		done

@@ -33,7 +33,6 @@
 #include "ModListState.h"
 #include "../Engine/Options.h"
 #include "../Engine/FileMap.h"
-#include "../Engine/SDL2Helpers.h"
 #include "../FirstPerson/FirstPersonApi.h"
 #include <fstream>
 
@@ -450,28 +449,28 @@ void MainMenuState::btnUpdateClick(Action*)
 	if (CrossPlatform::fileExists(exeZipFilename) && CrossPlatform::fileExists(relativeExeZipFileName))
 	{
 		const std::string file_to_extract = "OpenXcomEx.exe.new";
-		SDL_RWops *rwo_read = FileMap::zipGetFileByName(relativeExeZipFileName, file_to_extract);
+		SDL_IOStream *rwo_read = FileMap::zipGetFileByName(relativeExeZipFileName, file_to_extract);
 		if (!rwo_read) {
 			Log(LOG_ERROR) << "Step 10a: failed to unzip file.";
 			return;
 		}
 		size_t size = 0;
-		auto data = SDL_LoadFile_RW(rwo_read, &size, SDL_TRUE);
+		auto data = SDL_LoadFile_IO(rwo_read, &size, true);
 		if (!data) {
 			Log(LOG_ERROR) << "Step 10b: failed to unzip file." << SDL_GetError(); // out of memory for a copy ?
 			return;
 		}
-		SDL_RWops *rwo_write = SDL_RWFromFile(relativeExeNewFileName.c_str(), "wb");
+		SDL_IOStream *rwo_write = SDL_IOFromFile(relativeExeNewFileName.c_str(), "wb");
 		if (!rwo_write) {
 			Log(LOG_ERROR) << "Step 10c: failed to open exe.new file for writing." << SDL_GetError();
 			return;
 		}
-		auto wsize = SDL_RWwrite(rwo_write, data, size, 1);
-		if (wsize != 1) {
+		auto wsize = SDL_WriteIO(rwo_write, data, size);
+		if (wsize != size) {
 			Log(LOG_ERROR) << "Step 10d: failed to write exe.new file." << SDL_GetError();
 			return;
 		}
-		if (SDL_RWclose(rwo_write)) {
+		if (!SDL_CloseIO(rwo_write)) {
 			Log(LOG_ERROR) << "Step 10e: failed to write exe.new file." << SDL_GetError();
 			return;
 		}

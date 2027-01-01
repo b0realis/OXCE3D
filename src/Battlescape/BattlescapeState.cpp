@@ -19,8 +19,8 @@
 #include <algorithm>
 #include <sstream>
 #include <iomanip>
+#include "../Engine/Input.h"
 #include "../fmath.h"
-#include <SDL_gfxPrimitives.h>
 #include "Map.h"
 #include "../FirstPerson/FirstPersonApi.h"
 #include "../FirstPerson/FirstPersonController.h"
@@ -611,7 +611,7 @@ BattlescapeState::BattlescapeState() :
 	_btnStats->onKeyboardPress((ActionHandler)&BattlescapeState::btnSelectMusicTrackClick, Options::keySelectMusicTrack);
 	_btnStats->onKeyboardPress((ActionHandler)&BattlescapeState::btnPersonalLightingClick, Options::keyBattlePersonalLighting);
 	_btnStats->onKeyboardPress((ActionHandler)&BattlescapeState::btnNightVisionClick, Options::keyNightVisionToggle);
-	//_btnStats->onKeyboardPress((ActionHandler)&BattlescapeState::btnTouchButtonsClick, SDLK_t); // for debugging only
+	//_btnStats->onKeyboardPress((ActionHandler)&BattlescapeState::btnTouchButtonsClick, SDLK_T); // for debugging only
 
 	// automatic night vision
 	if (_save->getGlobalShade() > Options::oxceAutoNightVisionThreshold)
@@ -626,7 +626,7 @@ BattlescapeState::BattlescapeState() :
 		}
 	}
 
-	SDLKey buttons[] = {Options::keyBattleCenterEnemy1,
+	SDL_Keycode buttons[] = {Options::keyBattleCenterEnemy1,
 						Options::keyBattleCenterEnemy2,
 						Options::keyBattleCenterEnemy3,
 						Options::keyBattleCenterEnemy4,
@@ -919,13 +919,13 @@ void BattlescapeState::think()
  */
 void BattlescapeState::mapOver(Action *action)
 {
-	if (_isMouseScrolling && action->getDetails()->type == SDL_MOUSEMOTION)
+	if (_isMouseScrolling && action->getDetails()->type == SDL_EVENT_MOUSE_MOTION)
 	{
 		// The following is the workaround for a rare problem where sometimes
 		// the mouse-release event is missed for any reason.
 		// (checking: is the dragScroll-mouse-button still pressed?)
 		// However if the SDL is also missed the release event, then it is to no avail :(
-		if ((SDL_GetMouseState(0,0)&SDL_BUTTON(Options::battleDragScrollButton)) == 0)
+		if ((Input::mouseState(0,0)&Input::buttonMask(Options::battleDragScrollButton)) == 0)
 		{ // so we missed again the mouse-release :(
 			// Check if we have to revoke the scrolling, because it was too short in time, so it was a click
 			if ((!_mouseMovedOverThreshold) && ((int)(SDL_GetTicks() - _mouseScrollingStartTime) <= (Options::dragScrollTimeTolerance)))
@@ -957,9 +957,9 @@ void BattlescapeState::mapOver(Action *action)
 			const int mouseX = action->getDetails()->motion.x, mouseY = action->getDetails()->motion.y;
 			if (mouseX < screenWidth / 4 || mouseX >= screenWidth * 3 / 4 || mouseY < screenHeight / 4 || mouseY >= screenHeight * 3 / 4)
 			{
-				SDL_EventState(SDL_MOUSEMOTION, SDL_IGNORE);
-				SDL_WarpMouse(screenWidth / 2, screenHeight / 2 - _map->getIconHeight() / 2);
-				SDL_EventState(SDL_MOUSEMOTION, SDL_ENABLE);
+				SDL_SetEventEnabled(SDL_EVENT_MOUSE_MOTION, false);
+				Input::warpMouse(screenWidth / 2, screenHeight / 2 - _map->getIconHeight() / 2);
+				SDL_SetEventEnabled(SDL_EVENT_MOUSE_MOTION, true);
 			}
 		}
 
@@ -1048,7 +1048,7 @@ void BattlescapeState::mapPress(Action *action)
 	{
 		_isMouseScrolling = true;
 		_isMouseScrolled = false;
-		SDL_GetMouseState(&_xBeforeMouseScrolling, &_yBeforeMouseScrolling);
+		Input::mouseState(&_xBeforeMouseScrolling, &_yBeforeMouseScrolling);
 		_mapOffsetBeforeMouseScrolling = _map->getCamera()->getMapOffset();
 		if (!Options::battleDragScrollInvert && _cursorPosition.z == 0)
 		{
@@ -1077,7 +1077,7 @@ void BattlescapeState::mapClick(Action *action)
 	if (_isMouseScrolling)
 	{
 		if (action->getDetails()->button.button != Options::battleDragScrollButton
-		&& (SDL_GetMouseState(0,0)&SDL_BUTTON(Options::battleDragScrollButton)) == 0)
+		&& (Input::mouseState(0,0)&Input::buttonMask(Options::battleDragScrollButton)) == 0)
 		{   // so we missed again the mouse-release :(
 			// Check if we have to revoke the scrolling, because it was too short in time, so it was a click
 			if ((!_mouseMovedOverThreshold) && ((int)(SDL_GetTicks() - _mouseScrollingStartTime) <= (Options::dragScrollTimeTolerance)))
@@ -1563,7 +1563,7 @@ void BattlescapeState::btnStatsClick(Action *action)
 	{
 		bool scroll = false;
 		if (SCROLL_TRIGGER == Options::battleEdgeScroll &&
-			SDL_MOUSEBUTTONUP == action->getDetails()->type && _game->isLeftClick(action))
+			SDL_EVENT_MOUSE_BUTTON_UP == action->getDetails()->type && _game->isLeftClick(action))
 		{
 			int posX = action->getXMouse();
 			int posY = action->getYMouse();
@@ -1772,7 +1772,7 @@ void BattlescapeState::btnVisibleUnitClick(Action *action)
 		_map->getCamera()->centerOnPosition(position);
 	}
 
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 
@@ -1784,7 +1784,7 @@ void BattlescapeState::btnCtrlClick(Action* action)
 		_btnCtrl->toggle(_game->getCtrlPressedFlag());
 	}
 
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 void BattlescapeState::btnAltClick(Action* action)
@@ -1795,7 +1795,7 @@ void BattlescapeState::btnAltClick(Action* action)
 		_btnAlt->toggle(_game->getAltPressedFlag());
 	}
 
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 void BattlescapeState::btnShiftClick(Action* action)
@@ -1806,7 +1806,7 @@ void BattlescapeState::btnShiftClick(Action* action)
 		_btnShift->toggle(_game->getShiftPressedFlag());
 	}
 
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 void BattlescapeState::btnRMBClick(Action* action)
@@ -1822,7 +1822,7 @@ void BattlescapeState::btnRMBClick(Action* action)
 		}
 	}
 
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 void BattlescapeState::btnMMBClick(Action* action)
@@ -1838,7 +1838,7 @@ void BattlescapeState::btnMMBClick(Action* action)
 		}
 	}
 
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 /**
@@ -1893,7 +1893,7 @@ void BattlescapeState::toggleTouchButtons(bool deactivate, bool tryToReactivate)
 void BattlescapeState::btnLaunchClick(Action *action)
 {
 	_battleGame->launchAction();
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 /**
@@ -1903,7 +1903,7 @@ void BattlescapeState::btnLaunchClick(Action *action)
 void BattlescapeState::btnPsiClick(Action *action)
 {
 	_battleGame->psiButtonAction();
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 /**
@@ -1941,7 +1941,7 @@ void BattlescapeState::btnSpecialClick(Action *action)
 		bool middleClick = _game->isMiddleClick(action, true);
 		handleItemClick(specialItem, middleClick);
 	}
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 /**
@@ -1954,7 +1954,7 @@ void BattlescapeState::btnSkillsClick(Action *action)
 	{
 		popup(new SkillMenuState(_battleGame->getCurrentAction(), _icons->getX(), _icons->getY() + 16));
 	}
-	action->getDetails()->type = SDL_NOEVENT; // consume the event
+	action->getDetails()->type = SDL_EVENT_FIRST; // consume the event
 }
 
 /**
@@ -1966,7 +1966,7 @@ void BattlescapeState::btnReserveClick(Action *action)
 	if (allowButtons())
 	{
 		SDL_Event ev;
-		ev.type = SDL_MOUSEBUTTONDOWN;
+		ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
 		ev.button.button = SDL_BUTTON_LEFT;
 		Action a = Action(&ev, 0.0, 0.0, 0, 0);
 		action->getSender()->mousePress(&a, this);
@@ -2785,7 +2785,7 @@ inline void BattlescapeState::handle(Action *action)
 			return;
 		}
 
-		if (_game->getCursor()->getVisible() || ((action->getDetails()->type == SDL_MOUSEBUTTONDOWN || action->getDetails()->type == SDL_MOUSEBUTTONUP) && _game->isRightClick(action)))
+		if (_game->getCursor()->getVisible() || ((action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN || action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_UP) && _game->isRightClick(action)))
 		{
 			State::handle(action);
 
@@ -2796,21 +2796,21 @@ inline void BattlescapeState::handle(Action *action)
 				_map->keepSelectorAt((_cursorPosition.x - _game->getScreen()->getCursorLeftBlackBand()) / action->getXScale(), (_cursorPosition.y - _game->getScreen()->getCursorTopBlackBand()) / action->getYScale());
 			}
 
-			if (Options::oxceThumbButtons && action->getDetails()->type == SDL_MOUSEBUTTONDOWN)
+			if (Options::oxceThumbButtons && action->getDetails()->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 			{
-				if (action->getDetails()->button.button == SDL_BUTTON_X1)
+				if (action->getDetails()->button.button == Input::Extra1)
 				{
 					btnNextSoldierClick(action);
 				}
-				else if (action->getDetails()->button.button == SDL_BUTTON_X2)
+				else if (action->getDetails()->button.button == Input::Extra2)
 				{
 					btnPrevSoldierClick(action);
 				}
 			}
 
-			if (action->getDetails()->type == SDL_KEYDOWN)
+			if (action->getDetails()->type == SDL_EVENT_KEY_DOWN)
 			{
-				SDLKey key = action->getDetails()->key.keysym.sym;
+				SDL_Keycode key = action->getDetails()->key.key;
 				bool ctrlPressed = _game->isCtrlPressed();
 				bool shiftPressed = _game->isShiftPressed();
 				bool altPressed = _game->isAltPressed();
@@ -2829,7 +2829,7 @@ inline void BattlescapeState::handle(Action *action)
 				}
 
 				// "ctrl-b" - reopen briefing
-				if (key == SDLK_b && ctrlPressed)
+				if (key == SDLK_B && ctrlPressed)
 				{
 					Craft* ycraft = nullptr;
 					for (auto* xbase : *_game->getSavedGame()->getBases())
@@ -2848,7 +2848,7 @@ inline void BattlescapeState::handle(Action *action)
 					_game->pushState(new BriefingState(ycraft, 0, true));
 				}
 				// "ctrl-c" - camera: toggle show single map level
-				else if (key == SDLK_c && ctrlPressed)
+				else if (key == SDLK_C && ctrlPressed)
 				{
 					_map->getCamera()->toggleShowSingleLayer();
 
@@ -2858,7 +2858,7 @@ inline void BattlescapeState::handle(Action *action)
 						warning("STR_SINGLE_MAP_LAYER_DEACTIVATED");
 				}
 				// "ctrl-f" - show fatal wounds
-				else if (key == SDLK_f && ctrlPressed)
+				else if (key == SDLK_F && ctrlPressed)
 				{
 					if (_save->getSide() == FACTION_PLAYER)
 					{
@@ -2881,7 +2881,7 @@ inline void BattlescapeState::handle(Action *action)
 					}
 				}
 				// "ctrl-h" - show hit log
-				else if (key == SDLK_h && ctrlPressed)
+				else if (key == SDLK_H && ctrlPressed)
 				{
 					if (_save->getSide() == FACTION_PLAYER)
 					{
@@ -2930,7 +2930,7 @@ inline void BattlescapeState::handle(Action *action)
 					}
 				}
 				// "ctrl-s" - switch xcom unit speed to max and back
-				else if (key == SDLK_s && ctrlPressed)
+				else if (key == SDLK_S && ctrlPressed)
 				{
 					if (_save->getSide() == FACTION_PLAYER)
 					{
@@ -2964,7 +2964,7 @@ inline void BattlescapeState::handle(Action *action)
 					}
 				}
 				// "ctrl-x" - mute/unmute unit response sounds
-				else if (key == SDLK_x && ctrlPressed)
+				else if (key == SDLK_X && ctrlPressed)
 				{
 					if (_game->getMod()->getEnableUnitResponseSounds())
 					{
@@ -2972,7 +2972,7 @@ inline void BattlescapeState::handle(Action *action)
 					}
 				}
 				// "ctrl-e" - experience log
-				else if (key == SDLK_e && ctrlPressed)
+				else if (key == SDLK_E && ctrlPressed)
 				{
 					if (altPressed)
 					{
@@ -3007,7 +3007,7 @@ inline void BattlescapeState::handle(Action *action)
 					}
 				}
 				// "alt-c" - custom marker
-				else if (key == SDLK_c && altPressed)
+				else if (key == SDLK_C && altPressed)
 				{
 					BattleUnit* unitUnderTheCursor = nullptr;
 					{
@@ -3026,7 +3026,7 @@ inline void BattlescapeState::handle(Action *action)
 					}
 				}
 				// "ctrl-m" - melee damage preview
-				else if (key == SDLK_m && ctrlPressed)
+				else if (key == SDLK_M && ctrlPressed)
 				{
 					BattleUnit *actor = _save->getSelectedUnit();
 					if (actor)
@@ -3084,7 +3084,7 @@ inline void BattlescapeState::handle(Action *action)
 					}
 				}
 				// "ctrl-w" - warp unit
-				else if ((_save->getDebugMode() || _save->isPreview()) && key == SDLK_w && ctrlPressed)
+				else if ((_save->getDebugMode() || _save->isPreview()) && key == SDLK_W && ctrlPressed)
 				{
 					BattleUnit *unit = _save->getSelectedUnit();
 					if (unit)
@@ -3110,20 +3110,20 @@ inline void BattlescapeState::handle(Action *action)
 				if (Options::debug)
 				{
 					// "ctrl-d" - enable debug mode
-					if (key == SDLK_d && ctrlPressed)
+					if (key == SDLK_D && ctrlPressed)
 					{
 						_save->setDebugMode();
 						debug("Debug Mode");
 					}
 					// "ctrl-v" - reset tile visibility
-					else if (_save->getDebugMode() && key == SDLK_v && ctrlPressed)
+					else if (_save->getDebugMode() && key == SDLK_V && ctrlPressed)
 					{
 						debug("Resetting tile visibility");
 						_save->resetTiles();
 					}
-					else if (_save->getDebugMode() && (key == SDLK_k || key == SDLK_j) && ctrlPressed)
+					else if (_save->getDebugMode() && (key == SDLK_K || key == SDLK_J) && ctrlPressed)
 					{
-						bool stunOnly = (key == SDLK_j);
+						bool stunOnly = (key == SDLK_J);
 						BattleUnit *unitUnderTheCursor = nullptr;
 						if (shiftPressed || altPressed)
 						{
@@ -3172,7 +3172,7 @@ inline void BattlescapeState::handle(Action *action)
 						_battleGame->checkForCasualties(nullptr, BattleActionAttack{}, true, false);
 						_battleGame->handleState();
 					}
-					else if (_save->getDebugMode() && (key == SDLK_m || key == SDLK_p) && ctrlPressed && shiftPressed)
+					else if (_save->getDebugMode() && (key == SDLK_M || key == SDLK_P) && ctrlPressed && shiftPressed)
 					{
 						BattleUnit* unitUnderTheCursor = nullptr;
 						{
@@ -3187,7 +3187,7 @@ inline void BattlescapeState::handle(Action *action)
 						// mind control (ctrl-shift-m) or panic (ctrl-shift-p) just a single unit (under the cursor)
 						if (unitUnderTheCursor && !unitUnderTheCursor->isOut())
 						{
-							if (key == SDLK_p)
+							if (key == SDLK_P)
 							{
 								int moraleLoss = unitUnderTheCursor->reduceByBravery(100);
 								if (moraleLoss > 0)
@@ -3261,7 +3261,16 @@ void BattlescapeState::saveAIMap()
 	int w = _save->getMapSizeX();
 	int h = _save->getMapSizeY();
 
-	SDL_Surface *img = SDL_AllocSurface(0, w * 8, h * 8, 24, 0xff, 0xff00, 0xff0000, 0);
+	SDL_Surface *img = SDL_CreateSurface(w * 8, h * 8, SDL_PIXELFORMAT_RGB24);
+	if (!img) return;
+	SDL_Renderer *renderer = SDL_CreateSoftwareRenderer(img);
+	if (!renderer) { SDL_DestroySurface(img); return; }
+	auto label = [&](int x, int y, char ch, Uint8 red, Uint8 green, Uint8 blue, Uint8 alpha) {
+		const char text[] = {ch, 0};
+		SDL_SetRenderDrawColor(renderer, red, green, blue, alpha);
+		SDL_RenderDebugText(renderer, x, y, text);
+		SDL_FlushRenderer(renderer);
+	};
 	Log(LOG_INFO) << "unit = " << unit->getId();
 	memset(img->pixels, 0, img->pitch * img->h);
 
@@ -3300,11 +3309,11 @@ void BattlescapeState::saveAIMap()
 
 			if (t->getTUCost(O_FLOOR, MT_FLY) != Pathfinding::INVALID_MOVE_COST && t->getTUCost(O_OBJECT, MT_FLY) != Pathfinding::INVALID_MOVE_COST)
 			{
-				SDL_FillRect(img, &r, SDL_MapRGB(img->format, 255, 0, 0x20));
-				characterRGBA(img, r.x, r.y,'*' , 0x7f, 0x7f, 0x7f, 0x7f);
+				SDL_FillSurfaceRect(img, &r, SDL_MapSurfaceRGB(img, 255, 0, 0x20));
+				label(r.x, r.y,'*' , 0x7f, 0x7f, 0x7f, 0x7f);
 			} else
 			{
-				if (!t->getUnit()) SDL_FillRect(img, &r, SDL_MapRGB(img->format, 0x50, 0x50, 0x50)); // gray for blocked tile
+				if (!t->getUnit()) SDL_FillSurfaceRect(img, &r, SDL_MapSurfaceRGB(img, 0x50, 0x50, 0x50)); // gray for blocked tile
 			}
 
 			for (int z = tilePos.z; z >= 0; --z)
@@ -3318,13 +3327,13 @@ void BattlescapeState::saveAIMap()
 					{
 					case FACTION_HOSTILE:
 						// #4080C0 is Volutar Blue
-						characterRGBA(img, r.x, r.y, (tilePos.z - z) ? 'a' : 'A', 0x40, 0x80, 0xC0, 0xff);
+						label(r.x, r.y, (tilePos.z - z) ? 'a' : 'A', 0x40, 0x80, 0xC0, 0xff);
 						break;
 					case FACTION_PLAYER:
-						characterRGBA(img, r.x, r.y, (tilePos.z - z) ? 'x' : 'X', 255, 255, 127, 0xff);
+						label(r.x, r.y, (tilePos.z - z) ? 'x' : 'X', 255, 255, 127, 0xff);
 						break;
 					case FACTION_NEUTRAL:
-						characterRGBA(img, r.x, r.y, (tilePos.z - z) ? 'c' : 'C', 255, 127, 127, 0xff);
+						label(r.x, r.y, (tilePos.z - z) ? 'c' : 'C', 255, 127, 127, 0xff);
 						break;
 					case FACTION_NONE:
 					case FACTION_MAX:
@@ -3338,12 +3347,16 @@ void BattlescapeState::saveAIMap()
 
 			if (t->getMapData(O_NORTHWALL) && t->getMapData(O_NORTHWALL)->getTUCost(MT_FLY) == Pathfinding::INVALID_MOVE_COST)
 			{
-				lineRGBA(img, r.x, r.y, r.x+r.w, r.y, 0x50, 0x50, 0x50, 255);
+				SDL_SetRenderDrawColor(renderer, 80, 80, 80, 255);
+				SDL_RenderLine(renderer, r.x, r.y, r.x+r.w, r.y);
+				SDL_FlushRenderer(renderer);
 			}
 
 			if (t->getMapData(O_WESTWALL) && t->getMapData(O_WESTWALL)->getTUCost(MT_FLY) == Pathfinding::INVALID_MOVE_COST)
 			{
-				lineRGBA(img, r.x, r.y, r.x, r.y+r.h, 0x50, 0x50, 0x50, 255);
+				SDL_SetRenderDrawColor(renderer, 80, 80, 80, 255);
+				SDL_RenderLine(renderer, r.x, r.y, r.x, r.y+r.h);
+				SDL_FlushRenderer(renderer);
 			}
 		}
 	}
@@ -3352,7 +3365,9 @@ void BattlescapeState::saveAIMap()
 
 	ss.str("");
 	ss << "z = " << tilePos.z;
-	stringRGBA(img, 12, 12, ss.str().c_str(), 0, 0, 0, 0x7f);
+	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+	SDL_RenderDebugText(renderer, 12, 12, ss.str().c_str());
+	SDL_DestroyRenderer(renderer);
 
 	int i = 0;
 	do
@@ -3370,7 +3385,7 @@ void BattlescapeState::saveAIMap()
 		Log(LOG_ERROR) << "Saving to PNG failed: " << lodepng_error_text(error);
 	}
 
-	SDL_FreeSurface(img);
+	SDL_DestroySurface(img);
 
 	CrossPlatform::writeFile(ss.str(), out);
 	Log(LOG_INFO) << "saveAIMap() completed in " << SDL_GetTicks() - start << "ms.";
@@ -3832,7 +3847,7 @@ void BattlescapeState::btnReserveKneelClick(Action *action)
 	if (allowButtons())
 	{
 		SDL_Event ev;
-		ev.type = SDL_MOUSEBUTTONDOWN;
+		ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
 		ev.button.button = SDL_BUTTON_LEFT;
 		Action a = Action(&ev, 0.0, 0.0, 0, 0);
 		action->getSender()->mousePress(&a, this);
@@ -3857,7 +3872,7 @@ void BattlescapeState::btnZeroTUsClick(Action *action)
 	if (allowButtons())
 	{
 		SDL_Event ev;
-		ev.type = SDL_MOUSEBUTTONDOWN;
+		ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
 		ev.button.button = SDL_BUTTON_LEFT;
 		Action a = Action(&ev, 0.0, 0.0, 0, 0);
 		action->getSender()->mousePress(&a, this);
@@ -4181,7 +4196,7 @@ void BattlescapeState::stopScrolling(Action *action)
 {
 	if (Options::battleDragScrollInvert)
 	{
-		SDL_WarpMouse(_xBeforeMouseScrolling, _yBeforeMouseScrolling);
+		Input::warpMouse(_xBeforeMouseScrolling, _yBeforeMouseScrolling);
 		action->setMouseAction(_xBeforeMouseScrolling, _yBeforeMouseScrolling, _map->getX(), _map->getY());
 		_battleGame->setupCursor();
 		if (_battleGame->getCurrentAction()->actor == 0 && (_save->getSide() == FACTION_PLAYER || _save->getDebugMode()))
@@ -4191,7 +4206,7 @@ void BattlescapeState::stopScrolling(Action *action)
 	}
 	else
 	{
-		SDL_WarpMouse(_cursorPosition.x, _cursorPosition.y);
+		Input::warpMouse(_cursorPosition.x, _cursorPosition.y);
 		action->setMouseAction(_cursorPosition.x, _cursorPosition.y, _map->getX(), _map->getY());
 		_map->setSelectorPosition(action->getAbsoluteXMouse(), action->getAbsoluteYMouse());
 	}

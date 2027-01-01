@@ -35,7 +35,7 @@ protected:
 	BattleAction *_action;
 	ActionMenuItem *_actionMenu[6];
 	/// Adds a new menu item for an action.
-	void addItem(BattleActionType ba, const std::string &name, int *id, SDLKey key);
+	void addItem(BattleActionType ba, const std::string &name, int *id, SDL_Keycode key);
 	/// Acts on the action instance that has been chosen and set.
 	void handleAction();
 public:

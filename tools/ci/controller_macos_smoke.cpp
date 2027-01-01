@@ -41,11 +41,19 @@
 #include "Engine/Action.h"
 #include "Interface/TextEdit.h"
 #include "Interface/TextButton.h"
-#include <SDL_loadso.h>
+#include "Engine/Input.h"
+#include <SDL3/SDL.h>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
-#undef main
+// Pushed key events do not change SDL3's read-only held-key state. Provide a
+// controllable keyboard for the dummy driver, keeping the real scancode lookup.
+static bool heldKeys[SDL_SCANCODE_COUNT];
+extern "C" const bool *SDLCALL SDL_GetKeyboardState(int *numkeys)
+{
+ if(numkeys)*numkeys=SDL_SCANCODE_COUNT;
+ return heldKeys;
+}
 using namespace OpenXcom;
 using namespace OpenXcom::FirstPerson;
 namespace OpenXcom { Exception::Exception(const std::string &s):std::runtime_error(s){} }
@@ -100,9 +108,9 @@ struct TestState : State {
  }
  void changed(Action*) { ++changes; }
  void enter(Action*) { ++entered; }
- void returnedKey(Action *a) { if(a->getDetails()->key.keysym.sym==SDLK_RETURN)++returned; }
+ void returnedKey(Action *a) { if(a->getDetails()->key.key==SDLK_RETURN)++returned; }
  bool wantsMouseCapture() const override { return capture; }
- void handle(Action *a) override { if(a->getDetails()->type==SDL_MOUSEBUTTONDOWN)++clicks; State::handle(a); }
+ void handle(Action *a) override { if(a->getDetails()->type==SDL_EVENT_MOUSE_BUTTON_DOWN)++clicks; State::handle(a); }
 };
 void require(bool ok,const char *what){if(!ok)throw std::runtime_error(what);std::cout<<"PASS "<<what<<std::endl;}
 struct FpsLine {friend auto member(FpsLine);};template struct Access<FpsLine,&FpsCounter::_line>;
@@ -271,7 +279,7 @@ static void checkFeedAndSwarms(Game &game, SavedBattleGame *battle)
  std::vector<Uint8> saved(data,data+sprite->getSurface()->pitch*sprite->getHeight());
  for(bool left:{false,true})
  {
-  SDL_FillRect(sprite->getSurface(),nullptr,0);
+  SDL_FillSurfaceRect(sprite->getSurface(),nullptr,0);
   sprite->drawRect(left?6:0,0,4,20,1);
   sprite->drawRect(0,16,10,4,1);
   for(bool stunned:{false,true})
@@ -365,7 +373,7 @@ static void checkScannerClick(FirstPersonMode *mode, BattleUnit *unit)
  const int tus=unit->getTimeUnits();
  const bool live=Options::fpsLiveScanner;
  Options::fpsLiveScanner=true;
- auto send=[&](Uint8 kind,Uint8 button,int at){
+ auto send=[&](Uint32 kind,Uint8 button,int at){
   SDL_Event e{};e.type=kind;e.button.button=button;
   e.button.x=(mode->*member(CanvasToX{}))(panel->getX()+at);
   e.button.y=(mode->*member(CanvasToY{}))(panel->getY()+at);
@@ -376,12 +384,12 @@ static void checkScannerClick(FirstPersonMode *mode, BattleUnit *unit)
   (mode->*member(ScanRefresh{}))(mode->isActive()?unit:nullptr);
   require(panel->getVisible(),"#422 visible scanner");
   if(!mode->isActive() && button==SDL_BUTTON_LEFT){
-   send(SDL_MOUSEBUTTONDOWN,button,1);send(SDL_MOUSEBUTTONUP,button,1);
+   send(SDL_EVENT_MOUSE_BUTTON_DOWN,button,1);send(SDL_EVENT_MOUSE_BUTTON_UP,button,1);
    require(scanner->isUp(),"#422 transparent corner is outside the scanner");
   }
-  require(send(SDL_MOUSEBUTTONDOWN,button,panel->getWidth()/2) && !scanner->isUp() && !panel->getVisible(),
+  require(send(SDL_EVENT_MOUSE_BUTTON_DOWN,button,panel->getWidth()/2) && !scanner->isUp() && !panel->getVisible(),
     mode->isActive()?"#422 released FPS cursor dismisses scanner":"#422 3DIso click dismisses scanner");
-  require(send(SDL_MOUSEBUTTONUP,button,1) && unit->getTimeUnits()==tus,"#422 no click-through or TU charge");
+  require(send(SDL_EVENT_MOUSE_BUTTON_UP,button,1) && unit->getTimeUnits()==tus,"#422 no click-through or TU charge");
  }
  Options::fpsLiveScanner=live;
 }
@@ -407,10 +415,10 @@ static void checkAltHints(Game &game, BattlescapeState *bs, SavedBattleGame *bat
  gameSave->*member(Months{})=-1;
  action->actor=walker;action->weapon=&gun;action->type=BA_SNAPSHOT;action->skillRules=nullptr;
  map->setCursorType(CT_AIM);
- SDL_SetModState(KMOD_NONE);
+ SDL_SetModState(SDL_KMOD_NONE);
  const auto normal=info();
  require(!normal.empty()&&normal.back()=='%'&&normal.find('\n')==std::string::npos,"#394 ordinary aim shows accuracy alone");
- SDL_SetModState(KMOD_LALT);
+ SDL_SetModState(SDL_KMOD_LALT);
  require(info()==normal+"\n?-?","#394 unloaded harpoon has no damage prediction");
  require(gun.setAmmoPreMission(&ammo),"load the harpoon");
  const auto shot=info();
@@ -425,7 +433,7 @@ static void checkAltHints(Game &game, BattlescapeState *bs, SavedBattleGame *bat
  // The projected path must draw both lines exactly once, including at the GPU's zero rotation.
  const int left=144-(at.x-at.y)*16, top=58-(at.x+at.y)*8+at.z*24;
  view->setIsoShift(0,0);view->setIsoTilt(0);view->setIsoScale(320,180,view->getWidth()/320.0);
- auto ink=[&](SDLMod held,int pass){
+ auto ink=[&](SDL_Keymod held,int pass){
   SDL_SetModState(held);view->clear();view->*member(LayerPart{})=pass;
   (view->*member(CursorNumber{}))(map->getCursorType(),at,1,at.z);
   int pixels=0;
@@ -434,13 +442,13 @@ static void checkAltHints(Game &game, BattlescapeState *bs, SavedBattleGame *bat
  };
  for(int angle:{0,45,90,135,180,225,270,315}){
   view->setIsoOnCard(!angle);view->setIsoTurn(angle);view->setIsoCamera(left,top,at.z,at.z,at.z);
-  const int base=ink(KMOD_NONE,0);
-  require(base>0&&ink(KMOD_RALT,2)>base&&!ink(KMOD_LALT,1),"#394 damage on the flat pass at every camera angle");
+  const int base=ink(SDL_KMOD_NONE,0);
+  require(base>0&&ink(SDL_KMOD_RALT,2)>base&&!ink(SDL_KMOD_LALT,1),"#394 damage on the flat pass at every camera angle");
  }
  view->*member(LayerPart{})=0;view->setIsoOnCard(false);
  action->weapon=&amp;action->type=BA_MINDCONTROL;
  map->setCursorType(CT_PSI);
- require(!ink(KMOD_NONE,0)&&ink(KMOD_RALT,2)>0,"#394 Alt shows psi odds in 3DIso");
+ require(!ink(SDL_KMOD_NONE,0)&&ink(SDL_KMOD_RALT,2)>0,"#394 Alt shows psi odds in 3DIso");
  const int low=(int)(BattleUnit::getPsiAccuracy(BattleActionAttack::GetBeforeShoot(*action))-30.0f);
  require(info()==std::to_string(low)+"-"+std::to_string(low+55)+"%","#394 uses OXCE psi range without the target's defence");
  gameSave->*member(Months{})=0;
@@ -450,6 +458,7 @@ static void checkAltHints(Game &game, BattlescapeState *bs, SavedBattleGame *bat
  require(info()=="?-?","#394 unavailable research stays hidden");
  gameSave->*member(Research{})=std::move(research);
  gameSave->*member(Months{})=months;
+ Options::oxceShowAccuracyOnCrosshair=accuracy;
  *action=old;
  map->setCursorType(CT_NORMAL);
  view->*member(LayerPart{})=0;
@@ -525,9 +534,9 @@ static void checkAltHints(Game &game, BattlescapeState *bs, SavedBattleGame *bat
   }
  }
  view->*member(LayerPart{})=0;view->setIsoOnCard(false);
- SDL_SetModState(KMOD_NONE);
+ SDL_SetModState(SDL_KMOD_NONE);
  require(hint()==99,"#395 releasing Alt hides scanner hints");
- SDL_SetModState(KMOD_LALT);
+ SDL_SetModState(SDL_KMOD_LALT);
  map->setCursorType(CT_NONE);
  require(hint()==99,"#395 no hints during a hidden cursor");
  map->setCursorType(CT_NORMAL);
@@ -657,7 +666,7 @@ static void checkGameplayPresets()
 }
 
 int main(int argc,char **argv){try{
- SDL_putenv(const_cast<char*>("SDL_VIDEODRIVER=dummy"));SDL_putenv(const_cast<char*>("SDL_AUDIODRIVER=dummy"));
+ SDL_SetHint(SDL_HINT_VIDEO_DRIVER,"dummy");SDL_SetHint(SDL_HINT_AUDIO_DRIVER,"dummy");
  CrossPlatform::processArgs(argc,argv);if(!Options::init())return 1;
  Options::displayWidth=1280;Options::displayHeight=800;Options::baseXResolution=640;Options::baseYResolution=400;
  Options::useOpenGL=Options::fullscreen=false;Options::fpsTrueColor=false;Options::mute=true;Options::oxceRawScreenShots=false;
@@ -666,18 +675,21 @@ int main(int argc,char **argv){try{
  auto top=[&](){return (game.*member(States{})).back();};
  auto initTop=[&](){top()->init();game.*member(Init{})=true;};
  auto tick=[&](){SDL_PumpEvents();controllerFrame(&game,top());SDL_Delay(8);};
- std::cout<<"FOCUS "<<(int)SDL_GetAppState()<<std::endl;
- require((SDL_GetAppState()&SDL_APPINPUTFOCUS)!=0,"dummy engine has input focus");
- void *lib=SDL_LoadObject("@rpath/libSDL2-2.0.0.dylib");require(lib,"SDL2 bridge library");
- auto init=(int(*)(Uint32))SDL_LoadFunction(lib,"SDL_InitSubSystem");init(0x2000);
- auto attach=(int(*)(int,int,int,int))SDL_LoadFunction(lib,"SDL_JoystickAttachVirtual");
- auto detach=(int(*)(int))SDL_LoadFunction(lib,"SDL_JoystickDetachVirtual");
- auto open=(void*(*)(int))SDL_LoadFunction(lib,"SDL_JoystickOpen");
- auto close=(void(*)(void*))SDL_LoadFunction(lib,"SDL_JoystickClose");
- auto axis=(int(*)(void*,int,Sint16))SDL_LoadFunction(lib,"SDL_JoystickSetVirtualAxis");
- auto button=(int(*)(void*,int,Uint8))SDL_LoadFunction(lib,"SDL_JoystickSetVirtualButton");
- auto mapped=(int(*)(int))SDL_LoadFunction(lib,"SDL_IsGameController");
- int device=attach(1,6,15,0);require(device>=0&&mapped(device),"virtual mapped Xbox-position gamepad");void *joy=open(device);
+ auto *window=game.getScreen()->getWindow();
+ require(window && SDL_GetKeyboardFocus()==window,"dummy engine has input focus");
+ require(SDL_InitSubSystem(SDL_INIT_GAMEPAD),"native SDL3 gamepad subsystem");
+ auto attach=[](){
+  const SDL_VirtualJoystickSensorDesc sensor{SDL_SENSOR_GYRO,100.f};
+  SDL_VirtualJoystickDesc desc;SDL_INIT_INTERFACE(&desc);
+  desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;desc.naxes=SDL_GAMEPAD_AXIS_COUNT;desc.nbuttons=PadRight+1;
+  desc.nsensors=1;desc.sensors=&sensor;
+  return SDL_AttachVirtualJoystick(&desc);
+ };
+ constexpr auto axis=SDL_SetJoystickVirtualAxis;
+ constexpr auto button=SDL_SetJoystickVirtualButton;
+ SDL_JoystickID device=attach();
+ require(device && SDL_IsGamepad(device),"virtual mapped Xbox-position gamepad");
+ auto *joy=SDL_OpenJoystick(device);require(joy,"open virtual gamepad");
  axis(joy,4,-32768);axis(joy,5,-32768);tick();tick();
  bool ready=false;
  require(!controllerVideoSkip(&game,ready)&&ready,"intro arms on a neutral pad");
@@ -686,7 +698,19 @@ int main(int argc,char **argv){try{
  button(joy,PadStart,0);tick();tick();
  button(joy,PadA,1);tick();require(state->clicks==1,"A sends one click");tick();require(state->clicks==1,"held A does not repeat clicks");button(joy,PadA,0);tick();
  state->capture=true;axis(joy,0,24000);tick();require(controllerAxis(0)==0,"mode transition suppresses held stick");axis(joy,0,0);tick();axis(joy,0,24000);tick();require(controllerAxis(0)>.5,"left stick supplies analog movement");
- SDL_Event lost={};lost.type=SDL_ACTIVEEVENT;lost.active.state=SDL_APPINPUTFOCUS;lost.active.gain=0;controllerPhysicalEvent(lost);require(controllerAxis(0)==0,"focus-loss event clears input even while game is paused");tick();require(controllerAxis(0)==0,"returning focus waits for a neutral pad");axis(joy,0,0);tick();axis(joy,0,24000);tick();
+ const bool oldGyro=Options::fpsControllerGyro;
+ const int oldSpeed=Options::fpsControllerGyroSpeed;
+ Options::fpsControllerGyro=true;Options::fpsControllerGyroSpeed=5;
+ axis(joy,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767);tick();
+ const float rate[]={.007f,1.f,0.f};
+ require(SDL_SendJoystickVirtualSensorData(joy,SDL_SENSOR_GYRO,SDL_GetTicksNS(),rate,3),"send virtual gyro readings");
+ tick();
+ require(std::abs(controllerGyro(0)+57.29578)<.01 && controllerGyro(1)==0,"gyro converts yaw to degrees and rejects pitch drift");
+ axis(joy,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768);tick();
+ require(controllerGyro(0)==0,"releasing left trigger stops gyro aiming");
+ Options::fpsControllerGyro=oldGyro;Options::fpsControllerGyroSpeed=oldSpeed;
+ SDL_Event lost={};lost.type=SDL_EVENT_WINDOW_FOCUS_LOST;lost.window.windowID=SDL_GetWindowID(window);
+ controllerPhysicalEvent(lost);require(controllerAxis(0)==0,"focus-loss event clears input even while game is paused");tick();require(controllerAxis(0)==0,"returning focus waits for a neutral pad");axis(joy,0,0);tick();axis(joy,0,24000);tick();
  Options::fpsController=false;tick();require(controllerAxis(0)==0,"disabling gamepads clears movement");Options::fpsController=true;tick();require(controllerAxis(0)==0,"reenabling waits for neutral");axis(joy,0,0);tick();
  state->capture=false;tick();tick();state->field->setFocus(true);state->field->setHidden(true);require(!state->getFocusedTextEdit(),"hidden text field cannot open keyboard");state->field->setHidden(false);button(joy,PadA,1);tick();
  auto keyboard=dynamic_cast<ControllerKeyboardState*>(top());require(keyboard,"focused text opens controller keyboard");initTop();button(joy,PadA,0);tick();tick();
@@ -701,13 +725,13 @@ int main(int argc,char **argv){try{
  state->field->setConstraint(TEC_NONE);require(state->field->acceptControllerText("Caf\xc3\xa9",false),"existing Unicode field input preserved");
  state->capture=true;tick();tick();axis(joy,1,-22000);tick();require(controllerAxis(1)<-.4,"forward analog movement");
  // A second pad can already be present when the playing pad disconnects.
- int second=attach(1,6,15,0);require(second>device&&mapped(second),"second virtual gamepad");
- void *replacement=open(second);require(replacement,"open replacement pad");
+ SDL_JoystickID second=attach();require(second && second!=device && SDL_IsGamepad(second),"second virtual gamepad");
+ auto *replacement=SDL_OpenJoystick(second);require(replacement,"open replacement pad");
  axis(replacement,4,-32768);axis(replacement,5,-32768);axis(replacement,1,24000);
- detach(device);tick();require(controllerAxis(1)==0,"hot-unplug immediately clears movement");close(joy);
+ SDL_DetachVirtualJoystick(device);tick();require(controllerAxis(1)==0,"hot-unplug immediately clears movement");SDL_CloseJoystick(joy);
  tick();require(controllerAxis(1)==0,"replacement must return to neutral before taking control");
  axis(replacement,1,0);tick();axis(replacement,1,24000);tick();require(controllerAxis(1)>.5,"replacement resumes after neutral");
- detach(second-1);tick();close(replacement);require(controllerAxis(1)==0,"last unplug clears movement");
+ SDL_DetachVirtualJoystick(second);tick();SDL_CloseJoystick(replacement);require(controllerAxis(1)==0,"last unplug clears movement");
  double x=.1,y=.1;controllerDeadzone(x,y,.18);require(x==0&&y==0,"radial deadzone stops drift");x=y=1;controllerDeadzone(x,y,.18);require(std::abs(std::sqrt(x*x+y*y)-1)<1e-9,"diagonal speed normalized");
  closeControllers();
  // An actual loaded TFTD battle checks the input hooks beyond the generic screen.
@@ -737,7 +761,7 @@ int main(int argc,char **argv){try{
  require(Options::fpsMapCamera==4 && mini->getVisible(),"#423 Mini restores at the same size");
  Options::fpsMapCamera=0;bs->think();
  checkScannerClick(mode,battle->getSelectedUnit());
- device=attach(1,6,15,0);joy=open(device);axis(joy,4,-32768);axis(joy,5,-32768);
+ device=attach();joy=SDL_OpenJoystick(device);require(joy,"connect battlescape pad");axis(joy,4,-32768);axis(joy,5,-32768);
  tick();tick();bs->think();auto selectedUnit=battle->getSelectedUnit();button(joy,PadLB,1);tick();bs->think();require(battle->getSelectedUnit()!=selectedUnit,"left shoulder selects previous soldier without a keyboard binding");button(joy,PadLB,0);tick();bs->think();const double oldTurn=mode->*member(Turn{});button(joy,PadLeft,1);tick();bs->think();
  require(mode->*member(Turn{})==oldTurn+90,"3DIso D-pad matches left HUD arrow");button(joy,PadLeft,0);tick();bs->think();
  button(joy,PadBack,1);tick();bs->think();require(mode->isActive(),"Back switches actual battle into first person");button(joy,PadBack,0);tick();tick();
@@ -765,7 +789,7 @@ int main(int argc,char **argv){try{
  // The compact counter remains the first press, even with a rebound FPS key.
  auto *counter=game.getFpsCounter();
  auto fpsKey=[&](){
-  SDL_Event event{};event.type=SDL_KEYDOWN;event.key.keysym.sym=Options::keyFps;
+  SDL_Event event{};event.type=SDL_EVENT_KEY_DOWN;event.key.key=Options::keyFps;
   Action action(&event,1,1,0,0);counter->handle(&action);
  };
  const bool oldCounter=Options::fpsCounter;
@@ -793,13 +817,13 @@ int main(int argc,char **argv){try{
  auto *settings=new OptionsFirstPersonState(OPT_BATTLESCAPE);
  game.pushState(settings);initTop();
  auto *list=settings->*member(SettingsList{});
- auto mouse=[&](int x,int y,Uint8 type,Uint8 btn=SDL_BUTTON_LEFT){
+ auto mouse=[&](int x,int y,Uint32 type,Uint8 btn=SDL_BUTTON_LEFT){
   SDL_Event event={};event.type=type;event.button.x=x;event.button.y=y;event.button.button=btn;
-  if(type==SDL_MOUSEMOTION){event.motion.x=x;event.motion.y=y;}
+  if(type==SDL_EVENT_MOUSE_MOTION){event.motion.x=x;event.motion.y=y;}
   Action action(&event,1,1,0,0);settings->handle(&action);
  };
  auto tap=[&](int x,int y,Uint8 btn=SDL_BUTTON_LEFT){
-  mouse(x,y,SDL_MOUSEMOTION);mouse(x,y,SDL_MOUSEBUTTONDOWN,btn);mouse(x,y,SDL_MOUSEBUTTONUP,btn);
+  mouse(x,y,SDL_EVENT_MOUSE_MOTION);mouse(x,y,SDL_EVENT_MOUSE_BUTTON_DOWN,btn);mouse(x,y,SDL_EVENT_MOUSE_BUTTON_UP,btn);
  };
  require(Options::fpsFalling && Options::fpsFallWhenFlightStops && Options::fpsFallDamage==oldDamage,
          "legacy falling switches settled without changing damage");
@@ -849,8 +873,8 @@ int main(int argc,char **argv){try{
  const int arrowX=list->getX()+list->getWidth()+10,up=list->getY()+7,down=list->getY()+list->getHeight()-7;
  tap(arrowX,down);require(list->getScroll()==1,"instant down arrow advances one row");
  tap(arrowX,up);require(list->getScroll()==0,"instant up arrow goes back one row");
- mouse(arrowX,down,SDL_MOUSEBUTTONDOWN);
- SDL_Delay(325);list->think();mouse(arrowX,down,SDL_MOUSEBUTTONUP);
+ mouse(arrowX,down,SDL_EVENT_MOUSE_BUTTON_DOWN);
+ SDL_Delay(325);list->think();mouse(arrowX,down,SDL_EVENT_MOUSE_BUTTON_UP);
  const auto repeated=list->getScroll();
  SDL_Delay(65);list->think();
  require(repeated>1 && list->getScroll()==repeated,"scroll repeats on hold and stops on release");
@@ -1027,7 +1051,7 @@ int main(int argc,char **argv){try{
  Options::fpsDoomIdclip=oldClip;
  const auto previousMods=SDL_GetModState();
  auto *iso=mode->*member(IsoCamera{});
- SDL_SetModState(KMOD_RALT);bs->think();
+ SDL_SetModState(SDL_KMOD_RALT);bs->think();
  require(iso && iso->*member(ShowFacing{}),"3DIso shows facing with either Alt");
  iso->invalidate();bs->blit();
  require(!(iso->*member(FacingSpots{})).empty(),"Alt collects visible units for the facing overlay");
@@ -1047,7 +1071,7 @@ int main(int argc,char **argv){try{
   require(low==std::max(first,(float)surface) && high==first+walker->getHeight(),
           "hitbox clears the floor and keeps its true upper edge");
  }
- SDL_SetModState((SDLMod)(KMOD_LALT|KMOD_LCTRL));bs->think();
+ SDL_SetModState((SDL_Keymod)(SDL_KMOD_LALT|SDL_KMOD_LCTRL));bs->think();
  require(!(iso->*member(ShowFacing{})),"Ctrl+Alt suppresses facing as on the classic map");
  SDL_SetModState(previousMods);bs->think();
  require(!(iso->*member(ShowFacing{})),"releasing Alt clears facing");
@@ -1057,36 +1081,35 @@ int main(int argc,char **argv){try{
          "insufficient TU to stand leaves only the current tile");
  walker->kneel(crouched);walker->setTimeUnits(oldTU);
  reach.update(battle,start.z,true);
- auto oldSafe=Options::keyFpsSafePath;Options::keyFpsSafePath=SDLK_y;
- SDL_GetKeyState(nullptr)[SDLK_y]=1;
+ auto oldSafe=Options::keyFpsSafePath;Options::keyFpsSafePath=SDLK_Y;
+ heldKeys[SDL_SCANCODE_Y]=1;
  require(reach.update(battle,start.z,true),"holding Safe path refreshes walking range");
- SDL_GetKeyState(nullptr)[SDLK_y]=0;Options::keyFpsSafePath=oldSafe;
+ heldKeys[SDL_SCANCODE_Y]=0;Options::keyFpsSafePath=oldSafe;
  require(reach.update(battle,start.z,true),"releasing Safe path restores normal range");
  bs->getMap()->getCamera()->setViewLevel(displayLevel);
  bs->think();
  require(reach.update(battle,start.z,false) && reach.empty() && reach.edges().empty(),"closing preview clears range");
- auto *keys=SDL_GetKeyState(nullptr);
  // #355: simulate the old collision and an existing custom binding. The book wins
  // both the key event and the separate held-key poll, including after a rebind.
  const auto userRange=Options::keyFpsIsoReach, userBook=Options::keyGeoUfopedia, userTilt=Options::keyFpsIsoTiltSteeper;
- Options::keyGeoUfopedia=SDLK_u;
- Options::fpsKeyDefaults=6;Options::keyFpsIsoReach=SDLK_u;Options::keyFpsIsoTiltSteeper=SDLK_QUOTE;
+ Options::keyGeoUfopedia=SDLK_U;
+ Options::fpsKeyDefaults=6;Options::keyFpsIsoReach=SDLK_U;Options::keyFpsIsoTiltSteeper=SDLK_APOSTROPHE;
  FirstPerson::settleOptions();
- require(Options::keyFpsIsoReach==SDLK_UNKNOWN && Options::keyFpsIsoTiltSteeper==SDLK_QUOTE,"occupied apostrophe kept");
- Options::fpsKeyDefaults=6;Options::keyFpsIsoTiltSteeper=SDLK_UNKNOWN;Options::keyFpsIsoReach=SDLK_u;
+ require(Options::keyFpsIsoReach==SDLK_UNKNOWN && Options::keyFpsIsoTiltSteeper==SDLK_APOSTROPHE,"occupied apostrophe kept");
+ Options::fpsKeyDefaults=6;Options::keyFpsIsoTiltSteeper=SDLK_UNKNOWN;Options::keyFpsIsoReach=SDLK_U;
  FirstPerson::settleOptions();
- require(Options::keyFpsIsoReach==SDLK_QUOTE && Options::keyGeoUfopedia==SDLK_u,"range moved off UFOPaedia key");
- Options::keyFpsIsoReach=SDLK_u;
- SDL_Event bookEvent={};bookEvent.type=SDL_KEYDOWN;bookEvent.key.keysym.sym=SDLK_u;bookEvent.key.state=SDL_PRESSED;
+ require(Options::keyFpsIsoReach==SDLK_APOSTROPHE && Options::keyGeoUfopedia==SDLK_U,"range moved off UFOPaedia key");
+ Options::keyFpsIsoReach=SDLK_U;
+ SDL_Event bookEvent={};bookEvent.type=SDL_EVENT_KEY_DOWN;bookEvent.key.key=SDLK_U;bookEvent.key.down=true;
  Action bookPress(&bookEvent,1,1,0,0);
  require(!FirstPerson::handle(mode,&bookPress),"UFOPaedia key passes through 3DIso");
- keys[SDLK_u]=1;bs->blit();keys[SDLK_u]=0;
+ heldKeys[SDL_SCANCODE_U]=1;bs->blit();heldKeys[SDL_SCANCODE_U]=0;
  require((mode->*member(WalkRange{})).empty(),"UFOPaedia key leaves walking range closed");
- Options::keyFpsIsoReach=SDLK_QUOTE;
- keys[Options::keyFpsIsoReach]=1;
+ Options::keyFpsIsoReach=SDLK_APOSTROPHE;
+ heldKeys[SDL_GetScancodeFromKey(Options::keyFpsIsoReach,nullptr)]=1;
  game.getScreen()->clear();bs->blit();game.getScreen()->flip();game.getScreen()->screenshot("readiness-3diso.png");
  require(!(mode->*member(WalkRange{})).empty() && (mode->*member(Readiness{})),"3DIso draws walking range and squad strip");
- keys[Options::keyFpsIsoReach]=0;bs->blit();
+ heldKeys[SDL_GetScancodeFromKey(Options::keyFpsIsoReach,nullptr)]=0;bs->blit();
  require((mode->*member(WalkRange{})).empty(),"release removes walking overlay");
  Options::keyFpsIsoReach=userRange;Options::keyGeoUfopedia=userBook;Options::keyFpsIsoTiltSteeper=userTilt;
  // Inspect the strip rendered by the production battle HUD. Restore each
@@ -1134,17 +1157,17 @@ int main(int argc,char **argv){try{
  Options::fpsControllerProfile=2;tick();tick();bs->think();
  auto &deck=mode->*member(Deck{});
  auto settle=[&](){bs->think();tick();tick();};
- auto key=[&](SDLKey code,bool down,SDLMod mod=KMOD_NONE){
-  SDL_Event e={};e.type=down?SDL_KEYDOWN:SDL_KEYUP;e.key.keysym.sym=code;
-  e.key.keysym.mod=mod;
-  e.key.state=down?SDL_PRESSED:SDL_RELEASED;game.dispatchControllerEvent(e);tick();
+ auto key=[&](SDL_Keycode code,bool down,SDL_Keymod mod=SDL_KMOD_NONE){
+  SDL_Event e={};e.type=down?SDL_EVENT_KEY_DOWN:SDL_EVENT_KEY_UP;e.key.key=code;
+  e.key.mod=mod;
+  e.key.down=down;game.dispatchControllerEvent(e);tick();
  };
  auto camera=bs->getMap()->getCamera();
  auto gripNightVision=[&](){
   const bool initial=bs->getMap()->isNightVisionOn();
-  key(SDLK_n,true);key(SDLK_n,true);
+  key(SDLK_N,true);key(SDLK_N,true);
   require(bs->getMap()->isNightVisionOn()!=initial,"L5 toggles night vision once while held");
-  key(SDLK_n,false);key(SDLK_n,true);key(SDLK_n,false);
+  key(SDLK_N,false);key(SDLK_N,true);key(SDLK_N,false);
   require(bs->getMap()->isNightVisionOn()==initial,"second L5 press restores night vision");
  };
  gripNightVision();
@@ -1152,8 +1175,8 @@ int main(int argc,char **argv){try{
  auto mapPointer=[&](){
   const int level=camera->getViewLevel();
   const double yaw=mode->*member(Turn{}),tilt=mode->*member(Tilt{});
-  SDL_WarpMouse(240,160);tick();
-  int x,y,xx,yy;SDL_GetMouseState(&x,&y);
+  SDL_WarpMouseInWindow(window,240,160);tick();
+  float x,y,xx,yy;SDL_GetMouseState(&x,&y);
   axis(joy,2,24000);axis(joy,3,20000);
   for(int i=0;i<6;++i){tick();bs->think();}
   SDL_GetMouseState(&xx,&yy);
@@ -1165,16 +1188,16 @@ int main(int argc,char **argv){try{
  mapPointer();
  bs->blit();
  require(deck.hintView==0 && deck.overlay,"pad input shows the map hint");
- SDL_Event keyboardEvent={};keyboardEvent.type=SDL_KEYDOWN;
+ SDL_Event keyboardEvent={};keyboardEvent.type=SDL_EVENT_KEY_DOWN;
  controllerPhysicalEvent(keyboardEvent);tick();
  require(deck.hintView<0,"keyboard dismisses the active hint");
  mode->resetDeck();
  Options::fpsIso=false;
  Options::fpsController=false;tick();
- key(SDLK_q,true,KMOD_LSHIFT);key(SDLK_q,false);settle();
+ key(SDLK_Q,true,SDL_KMOD_LSHIFT);key(SDLK_Q,false);settle();
  require(deck.wheel&&deck.desktop,"desktop wheel works without controller support on classic map");
- SDL_Event cancelWheel={};cancelWheel.type=SDL_MOUSEBUTTONDOWN;cancelWheel.button.button=SDL_BUTTON_RIGHT;
- game.dispatchControllerEvent(cancelWheel);cancelWheel.type=SDL_MOUSEBUTTONUP;game.dispatchControllerEvent(cancelWheel);settle();
+ SDL_Event cancelWheel={};cancelWheel.type=SDL_EVENT_MOUSE_BUTTON_DOWN;cancelWheel.button.button=SDL_BUTTON_RIGHT;
+ game.dispatchControllerEvent(cancelWheel);cancelWheel.type=SDL_EVENT_MOUSE_BUTTON_UP;game.dispatchControllerEvent(cancelWheel);settle();
  require(!deck.wheel&&top()==bs,"right click closes map wheel");
  Options::fpsController=true;settle();
  gripNightVision(); // The same shortcut must also reach the classic map.
@@ -1199,19 +1222,19 @@ int main(int argc,char **argv){try{
  require(deck.overlay && deck.overlay->getHeight()>100,"wheel still draws with hints hidden");
  Options::fpsControllerHints=true;
  const bool nightBeforeWheel=bs->getMap()->isNightVisionOn();
- key(SDLK_n,true);key(SDLK_n,false);
+ key(SDLK_N,true);key(SDLK_N,false);
  require(deck.wheel && bs->getMap()->isNightVisionOn()==nightBeforeWheel,"wheel consumes L5 without toggling night vision");
  key(SDLK_SEMICOLON,true);pressPad(PadA);
  require(!deck.wheel && top()==bs,"Deck center click cancels without opening options");
  key(SDLK_SEMICOLON,false);tick();tick();
  Options::fpsTacticalMapIso=false;
  auto gripMap=[&](){
-  key(SDLK_m,true);
-  if(mode->isActive())key(SDLK_m,false);
+  key(SDLK_M,true);
+  if(mode->isActive())key(SDLK_M,false);
   require(dynamic_cast<FirstPersonMapState*>(top())!=nullptr,"L4 opens tactical map");initTop();
   top()->think();game.getScreen()->clear();top()->blit();game.getScreen()->flip();game.getScreen()->screenshot("tactical-range.png");
-  key(SDLK_m,false);tick();key(SDLK_m,true);require(top()==bs,"L4 closes tactical map");
-  initTop();key(SDLK_m,false);settle();
+  key(SDLK_M,false);tick();key(SDLK_M,true);require(top()==bs,"L4 closes tactical map");
+  initTop();key(SDLK_M,false);settle();
  };
  gripMap();
  pressPad(PadL3);settle();require(mode->*member(FreeCam{}),"L3 enables FREE");
@@ -1219,7 +1242,7 @@ int main(int argc,char **argv){try{
  axis(joy,0,30000);for(int i=0;i<5;++i){tick();bs->think();}
  require(camera->getMapOffset()!=beforePan&&mode->*member(Turn{})==beforeFlick,"FREE left stick pans without turning");
  axis(joy,0,0);tick();
- int x0,y0,x1,y1;SDL_GetMouseState(&x0,&y0);
+ float x0,y0,x1,y1;SDL_GetMouseState(&x0,&y0);
  axis(joy,2,24000);axis(joy,3,20000);
  for(int i=0;i<5;++i){tick();bs->think();}
  axis(joy,2,0);axis(joy,3,0);tick();SDL_GetMouseState(&x1,&y1);
@@ -1238,9 +1261,9 @@ int main(int argc,char **argv){try{
   if((mode->*member(FireMode{}))==BA_SNAPSHOT || (mode->*member(FireMode{}))==BA_AIMEDSHOT || (mode->*member(FireMode{}))==BA_AUTOSHOT)break;
  }
  const auto wallet=actor->getTimeUnits();
- key(SDLK_q,true,KMOD_LSHIFT);key(SDLK_q,false);settle();
+ key(SDLK_Q,true,SDL_KMOD_LSHIFT);key(SDLK_Q,false);settle();
  require(deck.wheel&&deck.desktop,"Shift+Q opens command wheel");
- SDL_Event desktop={};desktop.type=SDL_MOUSEMOTION;desktop.motion.yrel=-65;
+ SDL_Event desktop={};desktop.type=SDL_EVENT_MOUSE_MOTION;desktop.motion.yrel=-65;
  desktop.motion.x=game.getScreen()->getWidth()/2;desktop.motion.y=game.getScreen()->getHeight()/2-65;
  game.dispatchControllerEvent(desktop);
  game.getScreen()->clear();bs->blit();game.getScreen()->flip();game.getScreen()->screenshot("desktop-wheel.png");
@@ -1314,7 +1337,7 @@ int main(int argc,char **argv){try{
  for(size_t n=0;actor!=beforeChecks && n<battle->getUnits()->size();++n){pressPad(PadLB);settle();actor=battle->getSelectedUnit();}
  require(actor==beforeChecks,"return to original actor after wheel checks");
  auto &inset=mode->*member(MiniMap{});
- key(SDLK_m,true,KMOD_LSHIFT);key(SDLK_m,true,KMOD_LSHIFT);key(SDLK_m,false);settle();
+ key(SDLK_M,true,SDL_KMOD_LSHIFT);key(SDLK_M,true,SDL_KMOD_LSHIFT);key(SDLK_M,false);settle();
  require(Options::fpsMinimap==2&&inset.frame&&inset.frame->getVisible()&&top()==bs,"Shift+M toggles once including key repeat");
  counter->setVisible(false);fpsKey();fpsKey();
  auto checkReading=[&](){
@@ -1329,10 +1352,10 @@ int main(int argc,char **argv){try{
           line.getY()+line.getHeight()<=game.getScreen()->getSurface()->h,"F7 aligned left below the minimap and inside screen");
  };
  checkReading();game.getScreen()->screenshot("performance-minimap.png");
- key(SDLK_m,true);deck.mapTime-=500;tick();tick();key(SDLK_m,false);settle();
+ key(SDLK_M,true);deck.mapTime-=500;tick();tick();key(SDLK_M,false);settle();
  require(!Options::fpsMinimap&&!inset.frame->getVisible()&&top()==bs,"held L4 hides inset without full map");
  checkReading();
- key(SDLK_m,true);deck.mapTime-=500;key(SDLK_m,false);settle();
+ key(SDLK_M,true);deck.mapTime-=500;key(SDLK_M,false);settle();
  require(Options::fpsMinimap==2&&inset.frame->getVisible(),"L4 hold ending between polls restores size");
  key(SDLK_SEMICOLON,true);key(SDLK_SEMICOLON,false);tick();
  pressPad(PadRB);settle();
@@ -1346,7 +1369,7 @@ int main(int argc,char **argv){try{
  game.getScreen()->clear();bs->blit();game.getScreen()->flip();game.getScreen()->screenshot("minimap-tftd.png");
  pressPad(PadR3);settle();require(!bs->wantsMouseCapture(),"Deck R3 releases cursor");
  require((mode->*member(CursorHint{}))->getVisible() && (mode->*member(CursorHint{}))->getText().find("R3 look / Menu map")!=std::string::npos,"Deck cursor hint names R3 and Menu");
- SDL_Event wheel={};wheel.type=SDL_MOUSEBUTTONDOWN;wheel.button.x=45;wheel.button.y=80;wheel.button.button=SDL_BUTTON_WHEELUP;
+ SDL_Event wheel={};wheel.type=SDL_EVENT_MOUSE_BUTTON_DOWN;wheel.button.x=45;wheel.button.y=80;wheel.button.button=SDL_BUTTON_WHEELUP;
  game.dispatchControllerEvent(wheel);settle();
  require(Options::fpsMinimap==3,"free cursor wheel over inset resizes");
  pressPad(PadR3);settle();require(bs->wantsMouseCapture(),"Deck R3 restores look");
@@ -1367,7 +1390,7 @@ int main(int argc,char **argv){try{
  require(!deck.wheel&&(mode->*member(Light{}))!=light&&!controllerButton(PadA),"wheel activates once without leaking A");
  button(joy,PadA,0);axis(joy,3,0);button(joy,PadBack,0);tick();tick();
  key(SDLK_SEMICOLON,true);require(deck.wheel&&deck.sector==-1,"touch opens wheel in neutral");
- const SDLKey cardinals[]={SDLK_LEFTBRACKET,SDLK_PERIOD,SDLK_RIGHTBRACKET,SDLK_COMMA};
+ const SDL_Keycode cardinals[]={SDLK_LEFTBRACKET,SDLK_PERIOD,SDLK_RIGHTBRACKET,SDLK_COMMA};
  for (int i=0;i<4;i++) {
   key(cardinals[i],true);
   require(deck.sector==i*2&&!controllerAxis(3),"pad cardinal selects its own sector without look");
@@ -1402,7 +1425,7 @@ int main(int argc,char **argv){try{
  require(deck.wheel&&deck.sector==4,"direction opens wheel even if touch was missed");
  pressPad(PadBack);require(!deck.wheel&&(mode->*member(Light{}))==light,"pad click confirms once");
  key(SDLK_RIGHTBRACKET,false);tick();tick();
- key(SDLK_f,true);key(SDLK_f,false);require((mode->*member(Light{}))!=light,"R4 toggles flashlight");
+ key(SDLK_F,true);key(SDLK_F,false);require((mode->*member(Light{}))!=light,"R4 toggles flashlight");
  gripNightVision();
  require(bs->wantsMouseCapture(),"L5 leaves first-person look active");
  gripMap();
@@ -1452,5 +1475,5 @@ int main(int argc,char **argv){try{
  require(tapOption("Gameplay")=="XMbl" && Options::fpsIsoFlashlight==2 && Options::fpsObstacleFlash,
          "XMbl menu uses cursor lamp and obstacle flash");
  game.popState();initTop();
- detach(device);close(joy);closeControllers();SDL_UnloadObject(lib);std::cout<<"CONTROLLER_INTEGRATION_OK"<<std::endl;
+ SDL_DetachVirtualJoystick(device);SDL_CloseJoystick(joy);closeControllers();SDL_QuitSubSystem(SDL_INIT_GAMEPAD);std::cout<<"CONTROLLER_INTEGRATION_OK"<<std::endl;
  }catch(const std::exception &e){std::cerr<<"FAIL "<<e.what()<<std::endl;return 1;}return 0;}

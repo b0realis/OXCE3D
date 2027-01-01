@@ -88,7 +88,7 @@ void FpsCounter::setColor(Uint8 color)
  */
 void FpsCounter::handle(Action *action)
 {
-	if (action->getDetails()->type == SDL_KEYDOWN && action->getDetails()->key.keysym.sym == Options::keyFps)
+	if (action->getDetails()->type == SDL_EVENT_KEY_DOWN && action->getDetails()->key.key == Options::keyFps)
 	{
 		// Off -> original counter -> performance details -> off.
 		_detailed = _visible && !_detailed;

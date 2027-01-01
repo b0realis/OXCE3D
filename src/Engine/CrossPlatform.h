@@ -18,7 +18,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <istream>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <string>
 #include <vector>
 #include <array>
@@ -256,7 +256,7 @@ namespace CrossPlatform
 	/// Gets the DOS-style executable path.
 	std::string getDosPath();
 	/// Sets the window icon.
-	void setWindowIcon(int winResource, const std::string &unixPath);
+	void setWindowIcon(SDL_Window *window, int winResource, const std::string &unixPath);
 	/// Produces a stack trace.
 	void stackTrace(void *ctx);
 	/// Produces a quick timestamp.
@@ -270,8 +270,8 @@ namespace CrossPlatform
 	/// The log file name
 	void setLogFileName(const std::string &path);
 	const std::string& getLogFileName();
-	/// Get an SDL_RWops to an embedded asset. NULL if not there.
-	SDL_RWops *getEmbeddedAsset(const std::string& assetName);
+	/// Get an SDL_IOStream to an embedded asset. NULL if not there.
+	SDL_IOStream *getEmbeddedAsset(const std::string& assetName);
 	/// Tests the internet connection.
 	bool testInternetConnection(const std::string& url);
 	/// Downloads a file from a given URL to the filesystem.

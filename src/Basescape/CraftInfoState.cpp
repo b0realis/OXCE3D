@@ -726,8 +726,8 @@ void CraftInfoState::edtCraftChange(Action *action)
 	{
 		_craft->setName(_edtCraft->getText());
 	}
-	if (action->getDetails()->key.keysym.sym == SDLK_RETURN ||
-		action->getDetails()->key.keysym.sym == SDLK_KP_ENTER)
+	if (action->getDetails()->key.key == SDLK_RETURN ||
+		action->getDetails()->key.key == SDLK_KP_ENTER)
 	{
 		_edtCraft->setText(_craft->getName(_game->getLanguage()));
 	}

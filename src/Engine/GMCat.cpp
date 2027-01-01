@@ -17,11 +17,12 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <memory>
+#include "Exception.h"
 #include "GMCat.h"
 #include <vector>
 #include "Music.h"
 #include "Logger.h"
-#include "SDL2Helpers.h"
 
 namespace OpenXcom
 {
@@ -362,33 +363,26 @@ static int gmext_write_midi (const struct gmstream *stream,
  */
 Music *GMCatFile::loadMIDI(unsigned int i)
 {
-	Music *music = new Music;
-	auto cat_rwops = getRWops(i);
+	// The catalog owns the input bytes. Keep the stream copy and the new
+	// track scoped so a decoder failure (e.g. no TiMidity bank) leaks neither.
+	auto *io = getRWops(i);
+	if (!io) throw Exception("Missing GM.CAT entry");
+	size_t size = 0;
+	std::unique_ptr<Uint8, decltype(&SDL_free)> data(
+		static_cast<Uint8 *>(SDL_LoadFile_IO(io, &size, true)), SDL_free);
+	if (!data || !size) throw Exception("Empty GM.CAT entry");
 
-	if (!cat_rwops) { throw("Can't get GMcat object"); }
+	const size_t nameskip = data.get()[0] + 1;
+	gmstream stream = {};
+	if (nameskip >= size || gmext_read_stream(&stream, size - nameskip, data.get() + nameskip) == -1)
+		throw Exception("Error reading GM.CAT MIDI stream");
 
-	// stream info
-	struct gmstream stream;
-	memset(&stream, 0, sizeof(stream));
-	size_t size;
-	auto nameskip = SDL_ReadU8(cat_rwops) + 1;
-	SDL_RWseek(cat_rwops, RW_SEEK_SET, 0);
-	auto data = (unsigned char *)SDL_LoadFile_RW(cat_rwops, &size, SDL_TRUE);
-	if (gmext_read_stream(&stream, size - nameskip, data + nameskip) == -1) {
-		Log(LOG_ERROR) << "GMCatFile::loadMIDI("<<fileName()<<", "<<i<<"): Error reading MIDI stream";
-		return music;
-	}
+	std::vector<Uint8> midi;
+	if (gmext_write_midi(&stream, midi) == -1) throw Exception("Error converting GM.CAT MIDI stream");
 
-	std::vector<unsigned char> midi;
-	midi.reserve(65536);	// FIXME: well... what is this
-
-	if (gmext_write_midi(&stream, midi) == -1) {
-		Log(LOG_ERROR) << "GMCatFile::loadMIDI("<<fileName()<<", "<<i<<"): Error writing MIDI stream";
-	} else {
-		music->load(SDL_RWFromConstMem(midi.data(), midi.size()));
-	}
-	Log(LOG_VERBOSE) << "GMCatFile::loadMIDI("<<fileName()<<", "<<i<<"): loaded ok.";
-	SDL_free(data);
-	return music;
+	auto music = std::make_unique<Music>();
+	music->load(SDL_IOFromConstMem(midi.data(), midi.size()));
+	Log(LOG_VERBOSE) << "GMCatFile::loadMIDI(" << fileName() << ", " << i << "): loaded ok.";
+	return music.release();
 }
 }

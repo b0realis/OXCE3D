@@ -50,6 +50,7 @@
  * isometric map and the 3D view, the per-frame update (think), input (handle) and drawing the
  * screen (blit).
  */
+#include "../Engine/Input.h"
 #include "FirstPersonMode.h"
 #include "FirstPersonController.h"
 #include <algorithm>
@@ -1938,8 +1939,8 @@ void FirstPersonMode::setActive(bool active)
 	for (SDL_Keycode scrollKey : { Options::keyBattleLeft, Options::keyBattleRight, Options::keyBattleUp, Options::keyBattleDown })
 	{
 		SDL_Event release = {};
-		release.type = SDL_KEYUP;
-		release.key.keysym.sym = scrollKey;
+		release.type = SDL_EVENT_KEY_UP;
+		release.key.key = scrollKey;
 		Action releaseAction(&release, 1.0, 1.0, 0, 0);
 		_state->_map->getCamera()->keyboardRelease(&releaseAction, _state);
 	}
@@ -2095,21 +2096,21 @@ SDL_Keymod FirstPersonMode::leanModifierHeld() const
 {
 	if (Options::fpsLean == 0)
 	{
-		return KMOD_NONE;
+		return SDL_KMOD_NONE;
 	}
 	// Which modifier bits the lean key sets.
-	int bits = KMOD_NONE;
+	int bits = SDL_KMOD_NONE;
 	switch (Options::keyFpsLeanHold)
 	{
-	case SDLK_LSHIFT: bits = KMOD_LSHIFT; break;
-	case SDLK_RSHIFT: bits = KMOD_RSHIFT; break;
-	case SDLK_LCTRL: bits = KMOD_LCTRL; break;
-	case SDLK_RCTRL: bits = KMOD_RCTRL; break;
-	case SDLK_LALT: bits = KMOD_LALT; break;
-	case SDLK_RALT: bits = KMOD_RALT; break;
-	default: return KMOD_NONE;
+	case SDLK_LSHIFT: bits = SDL_KMOD_LSHIFT; break;
+	case SDLK_RSHIFT: bits = SDL_KMOD_RSHIFT; break;
+	case SDLK_LCTRL: bits = SDL_KMOD_LCTRL; break;
+	case SDLK_RCTRL: bits = SDL_KMOD_RCTRL; break;
+	case SDLK_LALT: bits = SDL_KMOD_LALT; break;
+	case SDLK_RALT: bits = SDL_KMOD_RALT; break;
+	default: return SDL_KMOD_NONE;
 	}
-	return (SDL_GetModState() & bits) ? (SDL_Keymod)bits : KMOD_NONE;
+	return (SDL_GetModState() & bits) ? (SDL_Keymod)bits : SDL_KMOD_NONE;
 }
 
 /**
@@ -2118,7 +2119,7 @@ SDL_Keymod FirstPersonMode::leanModifierHeld() const
  */
 bool FirstPersonMode::gameModifierHeld() const
 {
-	return (SDL_GetModState() & (KMOD_CTRL | KMOD_ALT) & ~leanModifierHeld()) != 0;
+	return (SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_ALT) & ~leanModifierHeld()) != 0;
 }
 
 /**
@@ -2659,11 +2660,11 @@ void FirstPersonMode::showPreparing(int percent)
 		// How far the card has got (see FirstPersonView::gpuProgress): a bar filling, and its percent under it.
 		const int barWidth = 120, barHeight = 5, barX = (width - barWidth) / 2, barY = height / 2 + 18;
 		SDL_Rect frame = { (Sint16)(barX - 1), (Sint16)(barY - 1), (Uint16)(barWidth + 2), (Uint16)(barHeight + 2) };
-		SDL_FillRect(screen, &frame, textColor(palette, 160, 160, 170));
+		SDL_FillSurfaceRect(screen, &frame, textColor(palette, 160, 160, 170));
 		SDL_Rect inside = { (Sint16)barX, (Sint16)barY, (Uint16)barWidth, (Uint16)barHeight };
-		SDL_FillRect(screen, &inside, textColor(palette, 20, 24, 40));
+		SDL_FillSurfaceRect(screen, &inside, textColor(palette, 20, 24, 40));
 		SDL_Rect filled = { (Sint16)barX, (Sint16)barY, (Uint16)(barWidth * std::clamp(percent, 0, 100) / 100), (Uint16)barHeight };
-		if (filled.w > 0) SDL_FillRect(screen, &filled, textColor(palette, 110, 170, 255));
+		if (filled.w > 0) SDL_FillSurfaceRect(screen, &filled, textColor(palette, 110, 170, 255));
 		done.setColor(textColor(palette, 160, 160, 170));
 		done.setText(std::to_string(std::clamp(percent, 0, 100)) + "%");
 		done.blit(screen);
@@ -2930,7 +2931,6 @@ void FirstPersonMode::think()
 	// so a long pause doesn't make one huge step).
 	const Uint32 now = SDL_GetTicks();
 	lastThinkTicks = now;
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
 	if (_deck.desktop)
 	{
 		auto *actor = _save->getSelectedUnit();
@@ -2938,7 +2938,6 @@ void FirstPersonMode::think()
 			|| !_state->playableUnitSelected() || _isoFlight.on || feedShown() || _save->isPreview())
 			resetDeck();
 	}
-#endif
 	settleBurstSound(now); // (the battle's sounds since the last frame: the blow's of a burst of the soldier looked through)
 	rememberChoices(); // (the fuses burning change all the time)
 	// The display follows "True colour" (with the card, at the display's size): opened in full colour
@@ -2995,7 +2994,7 @@ void FirstPersonMode::think()
 
 	// The right button may have been let go while another screen had the mouse, or the view
 	// changed: then the zoom it held and the drag look end too.
-	if ((_zoomButtonHeld || _dragLook) && !(SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_RIGHT)))
+	if ((_zoomButtonHeld || _dragLook) && !(Input::mouseState(nullptr, nullptr) & Input::buttonMask(SDL_BUTTON_RIGHT)))
 	{
 		_zoomButtonHeld = false;
 		_dragLook = false;
@@ -3338,12 +3337,12 @@ bool FirstPersonMode::handle(Action *action)
 	const bool active = isActive();
 	// A click on the round scanner puts it away for free. Catch both halves
 	// before 3DIso can start a drag or pass the release to the map underneath.
-	if (event.type == SDL_MOUSEBUTTONUP && _scannerDismissButton && event.button.button == _scannerDismissButton)
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && _scannerDismissButton && event.button.button == _scannerDismissButton)
 	{
 		_scannerDismissButton = 0;
 		return true;
 	}
-	if (event.type == SDL_MOUSEBUTTONDOWN && (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT)
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT)
 		&& _scannerPanel->getVisible() && _scanner->isUp() && !_isoFlight.on && !feedShown() && !wantsMouseCapture())
 	{
 		action->setMouseAction(event.button.x, event.button.y, 0, 0);
@@ -3360,31 +3359,29 @@ bool FirstPersonMode::handle(Action *action)
 	}
 	// Steam Input also emits M for L4. Take Shift+M first, including its
 	// release if Shift was released first. Ignore keyboard auto-repeat.
-	if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) && event.key.keysym.sym == SDLK_m)
+	if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) && event.key.key == SDLK_M)
 	{
 		if (_minimapKeyHeld)
 		{
-			if (event.type == SDL_KEYUP) _minimapKeyHeld = false;
+			if (event.type == SDL_EVENT_KEY_UP) _minimapKeyHeld = false;
 			return true;
 		}
-		const int mod = event.key.keysym.mod;
-		if (active && !commandWheelOpen() && !_isoFlight.on && !feedShown() && event.type == SDL_KEYDOWN
-			&& (mod & KMOD_SHIFT) && !(mod & (KMOD_CTRL | KMOD_ALT)))
+		const int mod = event.key.mod;
+		if (active && !commandWheelOpen() && !_isoFlight.on && !feedShown() && event.type == SDL_EVENT_KEY_DOWN
+			&& (mod & SDL_KMOD_SHIFT) && !(mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)))
 		{
 			_minimapKeyHeld = true;
 			toggleMinimap();
 			return true;
 		}
 	}
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
 	if (wheelEvent(action)) return true;
 	if (FirstPerson::deckProfile() && deckEvent(event)) return true;
-#endif
 
 	// The menu key (Escape): the game's menu, always (the owner: "Escape should always go to menu!"): in full 3D, mouse look
 	// on, in 3DIso's flight or free camera too, where the map's Options button (hidden, or the pointer hidden) never heard it.
 	// In a craft's preview it ends the preview, as the map has it. (The Live command feed has its own: see feedKey.)
-	if (event.type == SDL_KEYDOWN && event.key.keysym.sym == Options::keyBattleOptions && Options::keyBattleOptions != SDLK_UNKNOWN && !feedShown())
+	if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == Options::keyBattleOptions && Options::keyBattleOptions != SDLK_UNKNOWN && !feedShown())
 	{
 		// (not while the battle is busy, the soldier's own walk, shot or psi under way, as the map has it: its pointer hidden
 		// then, its buttons never hear a key; the key is swallowed)
@@ -3398,9 +3395,9 @@ bool FirstPersonMode::handle(Action *action)
 	// and button (they turn it back) and 3DIso's own switch work; no other key, click or wheel reaches the map or the battle.
 	if (_isoFlight.on)
 	{
-		if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
+		if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)
 		{
-			const SDL_Keycode key = event.key.keysym.sym;
+			const SDL_Keycode key = event.key.key;
 			const bool flightKey = key == Options::keyBattleFirstPerson || (key == Options::keyBattleFirstPerson2 && key != SDLK_UNKNOWN) || key == Options::keyFpsIsoToggle;
 			return flightKey ? handleKey(action, active) : true;
 		}
@@ -3415,15 +3412,15 @@ bool FirstPersonMode::handle(Action *action)
 	}
 
 	// Which squad button (for the soldier card) and lift arrow the free cursor is over (never consumed).
-	if (event.type == SDL_MOUSEMOTION && !wantsMouseCapture())
+	if (event.type == SDL_EVENT_MOUSE_MOTION && !wantsMouseCapture())
 	{
 		trackHover(action);
 	}
 
 	// 3DIso's free camera (research): the mouse's drags and wheel over the map are its (see handleIsoFreeCamera). Without it,
 	// With FREE off, Ctrl enables the same right-drag rotation and middle-drag pan.
-	const bool isoDragStart = !_isoFree && event.type == SDL_MOUSEBUTTONDOWN
-		&& (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE) && (SDL_GetModState() & KMOD_CTRL);
+	const bool isoDragStart = !_isoFree && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN
+		&& (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE) && (SDL_GetModState() & SDL_KMOD_CTRL);
 	if (!active && (_isoFree || isoDragStart || (_isoFreeDrag.button && _isoFreeDrag.modifierDrag)) && iso3DOn() && _isoView->getVisible() && !_isoFlight.on
 		&& handleIsoFreeCamera(action))
 	{
@@ -3431,7 +3428,7 @@ bool FirstPersonMode::handle(Action *action)
 	}
 	// 3DIso: Ctrl and the wheel zoom at the mouse (the point under it stays where it is: the map's offset moves by the change, the
 	// picture gliding with it, see updateIsoView).
-	if (!active && wheelStep(event) != 0 && (SDL_GetModState() & KMOD_CTRL) && iso3DOn() && _isoView->getVisible())
+	if (!active && wheelStep(event) != 0 && (SDL_GetModState() & SDL_KMOD_CTRL) && iso3DOn() && _isoView->getVisible())
 	{
 		int eventX = 0, eventY = 0;
 		mouseEventPosition(event, eventX, eventY);
@@ -3441,14 +3438,14 @@ bool FirstPersonMode::handle(Action *action)
 	}
 
 	// The mouse's thumb buttons are the game's (next and previous soldier, OXCE's option).
-	if ((event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) && (event.button.button == SDL_BUTTON_X1 || event.button.button == SDL_BUTTON_X2))
+	if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) && (event.button.button == Input::Extra1 || event.button.button == Input::Extra2))
 	{
 		return false;
 	}
 
 	// Keys go to the key handler; anything that's neither a key nor the mouse (its moves, buttons
 	// and wheel) isn't ours.
-	if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
+	if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)
 	{
 		if (feedIsoHasKeys())
 		{
@@ -3457,7 +3454,7 @@ bool FirstPersonMode::handle(Action *action)
 		}
 		return handleKey(action, active);
 	}
-	if (event.type != SDL_MOUSEMOTION && !isMouseButtonOrWheel(event))
+	if (event.type != SDL_EVENT_MOUSE_MOTION && !isMouseButtonOrWheel(event))
 	{
 		return false;
 	}
@@ -3515,18 +3512,14 @@ static SDL_Keycode isoReachKey()
 bool FirstPersonMode::handleKey(Action *action, bool active)
 {
 	const SDL_Event &event = *action->getDetails();
-	const SDL_Keycode key = event.key.keysym.sym;
+	const SDL_Keycode key = event.key.key;
 	// A key SDL can't name is never ours (an unbound action is SDLK_UNKNOWN too), nor one with
 	// the game's Ctrl or Alt held (a shortcut; see gameModifierHeld).
 	if (key == SDLK_UNKNOWN || gameModifierHeld())
 	{
 		return false;
 	}
-	// Went down (not up). Caps Lock and Num Lock are different in SDL 1.2: it sends a lock key's
-	// "down" when its lock goes on and its "up" when it goes off, one or the other for each
-	// press, so for them either is a press (SDL2 sends both, as for any key).
-	const bool lockKey = LockKeysSendOneEvent && (key == SDLK_CAPSLOCK || key == NumLockKey);
-	const bool pressed = event.type == SDL_KEYDOWN || (lockKey && event.type == SDL_KEYUP);
+	const bool pressed = event.type == SDL_EVENT_KEY_DOWN;
 	// (While leaning with Left Shift, the game's own hotkeys stay quiet, as the game ignores a
 	// hotkey with Shift held: Q and E don't open a hand's menu in the middle of a lean.)
 
@@ -3577,11 +3570,9 @@ bool FirstPersonMode::handleKey(Action *action, bool active)
 	// flashlight, sprinting and en passant, jump and night vision. (The flare and flashlight keys
 	// with their settings off say so on the warning line.)
 	if (key == Options::keyFpsMouseMode) { if (pressed) setMouseLook(!_mouseLook); return true; }
-#if SDL_VERSION_ATLEAST(2, 0, 0)
 	// Android's Back key (the Meta Quest controllers' B and Y) does the same: a controller has no
 	// middle button or keyboard to free the cursor with, for the top bar's buttons.
 	if (key == SDLK_AC_BACK) { if (pressed) setMouseLook(!_mouseLook); return true; }
-#endif
 	if (key == Options::keyFpsClassicHud) { if (pressed) setClassicHud(!_classicHud); return true; }
 	if (key == Options::keyFpsHideHud) { if (pressed) toggleHud(); return true; }
 	if (key == Options::keyFpsNextFireMode) { if (pressed) cycleFireMode(1); return true; }
@@ -3607,9 +3598,7 @@ bool FirstPersonMode::handleKey(Action *action, bool active)
 	if (key == Options::keyFpsDown) { if (pressed) moveUpDown(_save->getSelectedUnit(), Pathfinding::DIR_DOWN, action, true); return true; }
 	if (key == Options::keyFpsFlight)
 	{
-#if SDL_VERSION_ATLEAST(2, 0, 0)
 		if (event.key.repeat) return true; // Holding the key cannot confirm a drop.
-#endif
 		if (pressed) toggleFlight(_save->getSelectedUnit());
 		return true;
 	}
@@ -3627,7 +3616,7 @@ bool FirstPersonMode::handleKey(Action *action, bool active)
 	// The game's reload key (R): the game's own reload, and the warning line says why when it loads
 	// nothing (see reload). With Ctrl, Alt or Shift held it stays the game's, which then ignores it,
 	// as it does every hotkey (see InteractiveSurface::keyboardPress).
-	if (key == Options::keyBattleReload && !(event.key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_SHIFT)))
+	if (key == Options::keyBattleReload && !(event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_SHIFT)))
 	{
 		if (pressed) reload(action);
 		return true;
@@ -3659,11 +3648,11 @@ bool FirstPersonMode::handleKey(Action *action, bool active)
 	// S and D do); 7 and 9 a snap turn. A press is remembered until the move can start (see
 	// tileMoveVelocity), so a quick tap always counts; a key of the other axis pressed within
 	// NumpadComboWait of it joins it.
-	if (key == KeypadKey8 || key == KeypadKey2 || key == KeypadKey4 || key == KeypadKey6)
+	if (key == SDLK_KP_8 || key == SDLK_KP_2 || key == SDLK_KP_4 || key == SDLK_KP_6)
 	{
 		if (pressed && _save->getSide() == FACTION_PLAYER) // (not remembered through the aliens' turn)
 		{
-			const int forward = key == KeypadKey8 ? 1 : key == KeypadKey2 ? -1 : 0, strafe = key == KeypadKey6 ? 1 : key == KeypadKey4 ? -1 : 0;
+			const int forward = key == SDLK_KP_8 ? 1 : key == SDLK_KP_2 ? -1 : 0, strafe = key == SDLK_KP_6 ? 1 : key == SDLK_KP_4 ? -1 : 0;
 			const Uint32 now = SDL_GetTicks();
 			const bool joins = (_numpadMove[0] || _numpadMove[1]) && now - _numpadPressAt <= NumpadComboWait;
 			if (joins)
@@ -3680,15 +3669,15 @@ bool FirstPersonMode::handleKey(Action *action, bool active)
 		}
 		return true;
 	}
-	if (key == KeypadKey7 || key == KeypadKey9)
+	if (key == SDLK_KP_7 || key == SDLK_KP_9)
 	{
 		if (pressed && vrOn())
 		{
-			vrSnapTurn(key == KeypadKey7 ? -1 : 1); // (VR mode: a snap turn of the soldier and the world, see vrSnapTurn)
+			vrSnapTurn(key == SDLK_KP_7 ? -1 : 1); // (VR mode: a snap turn of the soldier and the world, see vrSnapTurn)
 		}
 		else if (pressed)
 		{
-			_snapTurnDegrees += key == KeypadKey7 ? -45.0 : 45.0;
+			_snapTurnDegrees += key == SDLK_KP_7 ? -45.0 : 45.0;
 			_snapTurnFacing = true;
 		}
 		return true;
@@ -3724,7 +3713,7 @@ bool FirstPersonMode::handleMouseLook(Action *action)
 	const SDL_Event &event = *action->getDetails();
 	const bool wheelTurned = wheelStep(event) != 0;
 
-	if (event.type == SDL_MOUSEMOTION)
+	if (event.type == SDL_EVENT_MOUSE_MOTION)
 	{
 		// Turn the view, except right after the mouse was captured (the cursor's jump to the
 		// window centre isn't a look). A screen that was on top only for a moment can hand the
@@ -3744,25 +3733,25 @@ bool FirstPersonMode::handleMouseLook(Action *action)
 		// The wheel steps through the fire modes (up: the previous one).
 		cycleFireMode(wheelStep(event));
 	}
-	else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_MIDDLE && !_dragLook)
+	else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE && !_dragLook)
 	{
 		// The middle button shows the unit under the crosshair (setting "Middle click
 		// identifies"), or else frees the cursor.
 		if (!identifyPointedUnit()) setMouseLook(false);
 	}
-	else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT && !_dragLook)
+	else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT && !_dragLook)
 	{
 		// The left button pulls the trigger: a shot at the middle of the view (the crosshair).
 		_triggerHeld = true;
 		_burstConfirmed = false;
 		fire(viewPixelX(canvasWidth() / 2), viewPixelY(canvasHeight() / 2));
 	}
-	else if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT)
+	else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)
 	{
 		// ...and letting go releases it (in FPS-style auto, no further burst follows).
 		_triggerHeld = false;
 	}
-	else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT && !_dragLook)
+	else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT && !_dragLook)
 	{
 		// The right button forgets a target marked for confirm fire, or cancels a picked action
 		// (or a walk), as on the isometric map; with nothing to cancel, it opens the closed door
@@ -3780,7 +3769,7 @@ bool FirstPersonMode::handleMouseLook(Action *action)
 			else _zoomButtonHeld = true;
 		}
 	}
-	else if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_RIGHT)
+	else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_RIGHT)
 	{
 		// Letting go of the right button stops the zoom, or ends a drag look (back to the free
 		// cursor).
@@ -3806,12 +3795,12 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 
 	// Moving over the map camera on the isometric map: the map's cursor stays where it was (and
 	// an aimed action's target with it, which the camera looks at), not under the picture.
-	if (!active && event.type == SDL_MOUSEMOTION && onMapCamera(_cursorX, _cursorY))
+	if (!active && event.type == SDL_EVENT_MOUSE_MOTION && onMapCamera(_cursorX, _cursorY))
 	{
 		return true;
 	}
 	// The Live command feed's: the mouse's moves (its buttons and wheel below, after our top bar's buttons).
-	if (event.type == SDL_MOUSEMOTION && feedShown())
+	if (event.type == SDL_EVENT_MOUSE_MOTION && feedShown())
 	{
 		return handleFeedMouse(action);
 	}
@@ -3826,7 +3815,7 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 		const double mouseX = action->getAbsoluteXMouse(), mouseY = action->getAbsoluteYMouse();
 		// The inset never fires a shot or changes the weapon's fire mode.
 		if (active && _minimap.contains((int)toCanvasX(mouseX), (int)toCanvasY(mouseY))
-			&& (wheelTurned || event.type == SDL_MOUSEBUTTONDOWN))
+			&& (wheelTurned || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN))
 		{
 			if (wheelTurned) Options::fpsMinimap = std::clamp(Options::fpsMinimap - wheelStep(event), 1, 3);
 			return true;
@@ -3838,7 +3827,7 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 		}
 
 		// Let every button see the release, so none stays drawn pressed.
-		if (event.type == SDL_MOUSEBUTTONUP)
+		if (event.type == SDL_EVENT_MOUSE_BUTTON_UP)
 		{
 			for (TextButton *button : _btnSquad) handleOnCanvas(button, action);
 			for (TextButton *button : { _btnView, _btnHud, _btnInventory, _btnIsoArt, _btnIsoFree, _btnIsoTurnLeft, _btnIsoTurnRight, _btnEndTurn, _btnFly, _btnLight, _btnNight, _btnSpecial, _btnTurret, _btnPrev, _btnNext })
@@ -3862,7 +3851,7 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 			scrollSquad(wheelStep(event));
 			return true;
 		}
-		if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT && (buttonUnderCursor == _btnPrev || buttonUnderCursor == _btnNext))
+		if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT && (buttonUnderCursor == _btnPrev || buttonUnderCursor == _btnNext))
 		{
 			scrollSquad(buttonUnderCursor == _btnPrev ? -1 : 1);
 			return true;
@@ -3872,7 +3861,7 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 		// soldier's button opens the soldier cam (their card's camera, enlarged), or closes it.
 		if (buttonUnderCursor)
 		{
-			if (event.type == SDL_MOUSEBUTTONDOWN)
+			if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 			{
 				handleOnCanvas(buttonUnderCursor, action); // pressed look and click sound
 				if (event.button.button == SDL_BUTTON_LEFT)
@@ -3902,12 +3891,12 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 		// map under it gets nothing: no soldier walks off by a click on the picture.
 		if (!active && onMapCamera((int)(toCanvasX(mouseX)), (int)(toCanvasY(mouseY))))
 		{
-			if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
+			if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
 			{
 				_mapSoldierCamOpen = false;
 				toggleView();
 			}
-			else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT)
+			else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT)
 			{
 				_mapSoldierCamOpen = !_mapSoldierCamOpen;
 			}
@@ -3923,7 +3912,7 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 		// The lift arrows ride the lift (the up/down keys do the same).
 		if (const int liftArrow = liftArrowAt(toCanvasX(mouseX), toCanvasY(mouseY))) // 1 up, -1 down
 		{
-			if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
+			if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
 			{
 				moveUpDown(_save->getSelectedUnit(), liftArrow > 0 ? Pathfinding::DIR_UP : Pathfinding::DIR_DOWN, action);
 			}
@@ -3938,8 +3927,8 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 			return button->getVisible() && mouseX >= button->getX() && mouseX < button->getX() + button->getWidth()
 				&& mouseY >= button->getY() && mouseY < button->getY() + button->getHeight();
 		};
-		const bool press = event.type == SDL_MOUSEBUTTONDOWN && (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT);
-		const bool release = event.type == SDL_MOUSEBUTTONUP && (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT);
+		const bool press = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT);
+		const bool release = event.type == SDL_EVENT_MOUSE_BUTTON_UP && (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT);
 		if (press || release)
 		{
 			// An enemy button: the left button turns the view to that enemy, the right one picks
@@ -3972,7 +3961,7 @@ bool FirstPersonMode::handleFreeCursor(Action *action, bool active)
 		// fire mode, the middle button goes back to mouse look, the right button starts a drag
 		// look, and the left button fires at the cursor.
 		const bool overClassicHud = _classicHud && mouseY >= _state->_icons->getY();
-		if ((event.type == SDL_MOUSEBUTTONDOWN || wheelTurned) && !overClassicHud) // (SDL2's wheel isn't a button)
+		if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && !overClassicHud)
 		{
 			if (wheelTurned)
 			{
@@ -4057,19 +4046,13 @@ bool FirstPersonMode::blit()
 				if (verbose ? frames == 120 : everySum >= 60000.0)
 				{
 					// (SDL's video driver too: x11, wayland, ... a slow flip may be the desktop's way of showing the window)
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-					const SDL_Surface *display = game->getScreen()->getSurface();
+					const SDL_Surface *display = game->getScreen()->getDisplaySurface();
 					const char *videoDriver = SDL_GetCurrentVideoDriver();
-#else
-					const SDL_Surface *display = SDL_GetVideoSurface();
-					char videoName[64] = {};
-					const char *videoDriver = SDL_VideoDriverName(videoName, (int)sizeof(videoName));
-#endif
 					Log(LOG_INFO) << "OpenXcom3D: the frame every " << everySum / frames << " ms (" << (int)std::lround(1000.0 * frames / std::max(1.0, everySum))
 						<< " fps, worst " << worst << " ms): the battlescape drawn in " << drawnSum / frames << " ms (including inset cameras "
 						<< cardSum / frames << " ms, 3DIso submission " << submitSum / frames << " ms), the flip " << flipSum / frames
 						<< " ms, outside blit and flip " << (everySum - drawnSum - flipSum) / frames << " ms (display "
-						<< (display ? display->w : 0) << "x" << (display ? display->h : 0) << "x" << (display ? (int)display->format->BitsPerPixel : 0) << ", the game's screen "
+						<< (display ? display->w : 0) << "x" << (display ? display->h : 0) << "x" << (display ? (int)SDL_BITSPERPIXEL(display->format) : 0) << ", the game's screen "
 						<< game->getScreen()->getWidth() << "x" << game->getScreen()->getHeight() << ", SDL video " << (videoDriver ? videoDriver : "?") << ")";
 					everySum = worst = drawnSum = flipSum = cardSum = submitSum = 0.0;
 					frames = 0;
@@ -4131,7 +4114,7 @@ bool FirstPersonMode::blit()
 	{
 		// (With the canvas on the display too: the view and the overlays are put together below, and that is laid in.)
 		if (_view->shown()) _view->drawIfAsked();
-		SDL_FillRect(screen, nullptr, FirstPerson::presentKey(screen));
+		SDL_FillSurfaceRect(screen, nullptr, FirstPerson::presentKey(screen));
 	}
 	else if (_view->getVisible() && !shellDrawsEyes)
 	{
@@ -4140,7 +4123,7 @@ bool FirstPersonMode::blit()
 			if (_view->shown())
 			{
 				_view->drawIfAsked();
-				SDL_FillRect(screen, nullptr, FirstPerson::presentKey(screen));
+				SDL_FillSurfaceRect(screen, nullptr, FirstPerson::presentKey(screen));
 				FirstPerson::presentView(_view);
 			}
 		}
@@ -4181,7 +4164,7 @@ bool FirstPersonMode::blit()
 	const bool isoCardWhole = isoShown && _isoView->isoOnCard();
 	const bool isoPresented = isoShown && (isoCardWhole || (((_isoView->getWidth() == pictureWidth && _isoView->getHeight() == pictureHeight) || isoScaledUp)
 		&& (!isoMapSized || _isoView->isoFullColours())));
-	if (isoPresented) SDL_FillRect(screen, nullptr, FirstPerson::presentKey(screen));
+	if (isoPresented) SDL_FillSurfaceRect(screen, nullptr, FirstPerson::presentKey(screen));
 	// 3DIso on the card: its rays sent first, the card drawing them while the map's overlays and the HUD are drawn here (the
 	// owner's choice), the picture taken after: at the display's size after the HUD and our overlays (it is laid in under them
 	// when the frame is shown), at the map's in its place (the HUD goes over it). The same picture as drawn in one go.
@@ -4286,9 +4269,7 @@ bool FirstPersonMode::blit()
 	// Our overlays (see drawOverlays). VR mode with the shell drawing the eyes: the HUD's own
 	// picture too, for its quad layer.
 	drawOverlays(screen, false, composing);
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
 	if ((_deck.wheel || FirstPerson::deckProfile()) && _game->isState(_state)) drawDeck(screen);
-#endif
 	if (isoAhead && isoPresented)
 	{
 		if (!isoShowLast) _isoView->drawIfAsked();
@@ -4493,7 +4474,7 @@ void FirstPersonMode::drawOverlays(SDL_Surface *target, bool forHud, bool compos
 		}
 		else
 		{
-			SDL_FillRect(picture, nullptr, 0); // (no view this frame: the palette's first colour, black)
+			SDL_FillSurfaceRect(picture, nullptr, 0); // (no view this frame: the palette's first colour, black)
 		}
 		magnify(picture, _canvas->getSurface(), true);
 		_composed->setPalette(_state->getPalette());
@@ -4666,15 +4647,15 @@ void FirstPersonMode::magnify(SDL_Surface *screen, SDL_Surface *source, bool tra
 	SDL_LockSurface(source);
 
 	// A 32-bit screen's colour for each of the source's 256 (none needed for an 8-bit screen).
-	const bool trueColorScreen = screen->format->BytesPerPixel == 4;
+	const bool trueColorScreen = SDL_BYTESPERPIXEL(screen->format) == 4;
 	std::array<Uint32, 256> screenColors{};
 	if (trueColorScreen)
 	{
-		const SDL_Palette *sourcePalette = source->format->palette;
+		const SDL_Palette *sourcePalette = SDL_GetSurfacePalette(source);
 		for (int index = 0; sourcePalette && index < std::min(256, sourcePalette->ncolors); ++index)
 		{
 			const SDL_Color &color = sourcePalette->colors[index];
-			screenColors[index] = SDL_MapRGB(screen->format, color.r, color.g, color.b);
+			screenColors[index] = SDL_MapSurfaceRGB(screen, color.r, color.g, color.b);
 		}
 	}
 
@@ -4893,7 +4874,7 @@ void FirstPersonMode::updateIsoView()
 	_isoView->setWantsTrueColor(isoDisplay && (_isoExtras & FirstPersonView::IsoExtraTrueColour)); // (including the first frame after creation or resize)
 	_isoView->setDamageNumbers(Options::fpsDamageNumbers ? &_damageNumbers : nullptr);
 	// (3DIso's switches act on the key's press, see handleKey; its camera keys are held, read here)
-	// (3DIso's keys, the player's: see the settings' Controls; none set: never held. SDL 1.2's and SDL2's alike, see isKeyHeld)
+	// (3DIso's keys, the player's: see the settings' Controls, see isKeyHeld)
 	auto held = [](SDL_Keycode key) { return key != SDLK_UNKNOWN && isKeyHeld(key); };
 	const bool flareKey = held(Options::keyFpsFlare);
 	if (flareKey && !_isoFlareKeyDown && _isoMode == 1 && !isActive() && !_isoFlight.on) throwIsoFlare();
@@ -4924,11 +4905,11 @@ void FirstPersonMode::updateIsoView()
 		_isoFrameSeconds = seconds;
 		// (the camera's keys only while 3DIso shows: in 3D they're the 3D view's)
 		const bool cameraShown = _isoMode == 1 && !isActive() && !_isoFlight.on && !feedShown() && !map->showsHiddenMovement();
-		const int cameraFocus = SDL_APPACTIVE | SDL_APPINPUTFOCUS | SDL_APPMOUSEFOCUS;
-		const bool cameraKeys = cameraShown && !commandWheelOpen() && _game->isState(_state) && (SDL_GetAppState() & cameraFocus) == cameraFocus;
+		const int cameraFocus = SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_MOUSE_FOCUS;
+		const bool cameraKeys = cameraShown && !commandWheelOpen() && _game->isState(_state) && (SDL_GetWindowFlags(_game->getScreen()->getWindow()) & cameraFocus) == cameraFocus;
 		// A release can be consumed by a popup or another application. Reconcile
 		// held input every frame; cancellation must not replay old fling velocity.
-		if (!cameraKeys || (_isoFreeDrag.button && !(SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(_isoFreeDrag.button))))
+		if (!cameraKeys || (_isoFreeDrag.button && !(Input::mouseState(nullptr, nullptr) & Input::buttonMask(_isoFreeDrag.button))))
 			cancelIsoCameraMotion();
 		if (cameraKeys && _isoShot.phase == 0) // (the shot camera has the zoom while it follows a shot)
 		{
@@ -5178,7 +5159,6 @@ void FirstPersonMode::updateIsoView()
 		// steeper (from 10 to 80 degrees down), smoothly; drawn in 3D (see FirstPersonView::setIsoTurn).
 		const bool turnExtra = _isoExtrasOn && (_isoExtras & FirstPersonView::IsoExtraTurn);
 		const bool turning = turnExtra && !_isoFlight.on;
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
 		// Treat both sticks as camera-space vectors, even after a rotation.
 		// Preserve subpixel travel so slow pushes work at high frame rates.
 		if (_isoFree && cameraKeys && FirstPerson::deckProfile() && !_deck.wheel && !_isoFreeDrag.button)
@@ -5197,9 +5177,8 @@ void FirstPersonMode::updateIsoView()
 				_isoTiltTarget = std::clamp(_isoTiltTarget + FirstPerson::controllerAxis(3) * speed * 0.5, -20.0, 50.0);
 			}
 		}
-#endif
 		if (_isoFree && (!turnExtra || _isoMode != 1)) setIsoFree(false); // (the free camera only where 3DIso turns; kept in 3D and back)
-		const bool shifted = (SDL_GetModState() & KMOD_SHIFT) != 0;
+		const bool shifted = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
 		const bool turnLeftKey = cameraKeys && (held(Options::keyFpsIsoTurnLeft) || FirstPerson::controllerButton(FirstPerson::PadRight)), turnRightKey = cameraKeys && (held(Options::keyFpsIsoTurnRight) || FirstPerson::controllerButton(FirstPerson::PadLeft));
 		const bool turnLeft = turnLeftKey && !shifted, turnRight = turnRightKey && !shifted;
 		const bool tiltFlatter = cameraKeys && (held(Options::keyFpsIsoTiltFlatter) || (turnLeftKey && shifted));
@@ -5303,7 +5282,7 @@ void FirstPersonMode::updateIsoView()
 		if (!pictureShown && !feedShown()) map->setSelectorTransform(nullptr);
 		// (where the player points on the map: the extra "downed icons" shows the body there, as 3D shows the one under the crosshair)
 		int mouseX = 0, mouseY = 0;
-		const Uint8 mouseButtons = SDL_GetMouseState(&mouseX, &mouseY);
+		const Uint8 mouseButtons = Input::mouseState(&mouseX, &mouseY);
 		Screen *screen = _game->getScreen();
 		const double screenX = (mouseX - screen->getCursorLeftBlackBand()) / screen->getXScale(), screenY = (mouseY - screen->getCursorTopBlackBand()) / screen->getYScale();
 		// Automatic edge scrolling is a held pointer position, not a second
@@ -5317,13 +5296,11 @@ void FirstPersonMode::updateIsoView()
 			// window's edge (a window on the desktop, the Dock under it): the map keeps scrolling that way, as on the
 			// isometric map, whose last motion at the edge leaves its scroll running (the owner, play-testing: "going
 			// with a cursor to the bottom the map does not scroll"; the window had lost the mouse, and with it the scroll).
-			const int focus = SDL_APPACTIVE | SDL_APPINPUTFOCUS;
-			const Uint8 appState = SDL_GetAppState();
+			const int focus = SDL_WINDOW_INPUT_FOCUS;
+			const auto appState = SDL_GetWindowFlags(_game->getScreen()->getWindow());
 			const bool canScroll = pictureShown && (appState & focus) == focus && _game->isState(_state)
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
 				// Gamescope can park an untouched cursor at (0,0) on entry.
 				&& !_deck.wheel && (!FirstPerson::deckProfile() || (_deck.edgeReady && !_isoFree))
-#endif
 				&& _game->getCursor()->getVisible() && map->getCursorType() != CT_NONE
 				&& !mouseButtons && !_isoFreeDrag.button && !_state->_isMouseScrolling
 				&& !onMapCamera((int)toCanvasX(screenX), (int)toCanvasY(screenY))
@@ -5334,7 +5311,7 @@ void FirstPersonMode::updateIsoView()
 				// the system says of it now: the last position inside, or one clamped to the window)
 				const int lastX = screen->getWidth() - 1, lastY = screen->getHeight() - 1;
 				int pointX = std::clamp(mouseX, 0, lastX), pointY = std::clamp(mouseY, 0, lastY);
-				if (!(appState & SDL_APPMOUSEFOCUS))
+				if (!(appState & SDL_WINDOW_MOUSE_FOCUS))
 				{
 					const int nearest = std::min({ pointX, lastX - pointX, pointY, lastY - pointY });
 					if (nearest == lastY - pointY) pointY = lastY;
@@ -5838,9 +5815,9 @@ void FirstPersonMode::isoZoomAt(double mouseX, double mouseY, double factor)
 bool FirstPersonMode::handleIsoFreeCamera(Action *action)
 {
 	const SDL_Event &event = *action->getDetails();
-	const bool wheel = wheelStep(event) != 0; // (SDL 1.2's wheel buttons or SDL2's wheel)
-	const bool isButton = !wheel && (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP);
-	if (!wheel && !isButton && event.type != SDL_MOUSEMOTION) return false;
+	const bool wheel = wheelStep(event) != 0;
+	const bool isButton = !wheel && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP);
+	if (!wheel && !isButton && event.type != SDL_EVENT_MOUSE_MOTION) return false;
 	if (wheel || isButton)
 	{
 		int eventX = 0, eventY = 0;
@@ -5854,7 +5831,7 @@ bool FirstPersonMode::handleIsoFreeCamera(Action *action)
 		&& canvasX >= _isoFreeMarks->getX() && canvasX < _isoFreeMarks->getX() + _isoFreeMarks->getWidth()
 		&& canvasY >= _isoFreeMarks->getY() && canvasY < _isoFreeMarks->getY() + _isoFreeMarks->getHeight())
 	{
-		if (event.type == SDL_MOUSEBUTTONDOWN) setIsoFree(false);
+		if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) setIsoFree(false);
 		return true;
 	}
 	const bool overMap = canvasY >= BarY + _bendInset[1] + BarH && mouseY < _state->_icons->getY() && !onMapCamera((int)canvasX, (int)canvasY);
@@ -5864,7 +5841,7 @@ bool FirstPersonMode::handleIsoFreeCamera(Action *action)
 	if (wheel)
 	{
 		if (!overMap) return false;
-		if (SDL_GetModState() & KMOD_CTRL)
+		if (SDL_GetModState() & SDL_KMOD_CTRL)
 		{
 			if (wheelStep(event) < 0) _state->_map->getCamera()->up(); // (up: the level above, as the map's wheel)
 			else _state->_map->getCamera()->down();
@@ -5874,7 +5851,7 @@ bool FirstPersonMode::handleIsoFreeCamera(Action *action)
 		_isoFreeWheelTick = SDL_GetTicks();
 		return true;
 	}
-	if (event.type == SDL_MOUSEBUTTONDOWN && (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE) && !_isoFreeDrag.button)
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE) && !_isoFreeDrag.button)
 	{
 		if (!overMap) return false;
 		cancelIsoCameraMotion();
@@ -5886,12 +5863,12 @@ bool FirstPersonMode::handleIsoFreeCamera(Action *action)
 		mouseEventPosition(event, _isoFreeDrag.windowX, _isoFreeDrag.windowY);
 		return true;
 	}
-	if (event.type == SDL_MOUSEMOTION && _isoFreeDrag.button && !(SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(_isoFreeDrag.button)))
+	if (event.type == SDL_EVENT_MOUSE_MOTION && _isoFreeDrag.button && !(Input::mouseState(nullptr, nullptr) & Input::buttonMask(_isoFreeDrag.button)))
 	{
 		cancelIsoCameraMotion(); // (its release went elsewhere: another screen on top, the window left)
 		return false;
 	}
-	if (event.type == SDL_MOUSEMOTION && _isoFreeDrag.button)
+	if (event.type == SDL_EVENT_MOUSE_MOTION && _isoFreeDrag.button)
 	{
 		const double fromStartX = mouseX - _isoFreeDrag.startX, fromStartY = mouseY - _isoFreeDrag.startY;
 		if (!_isoFreeDrag.moved && fromStartX * fromStartX + fromStartY * fromStartY < 9.0) return true; // (not yet a drag: maybe a click)
@@ -5914,9 +5891,9 @@ bool FirstPersonMode::handleIsoFreeCamera(Action *action)
 			const int windowWidth = _game->getScreen()->getWidth(), windowHeight = _game->getScreen()->getHeight();
 			if (windowX < windowWidth / 8 || windowX >= windowWidth * 7 / 8 || windowY < windowHeight / 8 || windowY >= windowHeight * 7 / 8)
 			{
-				SDL_EventState(SDL_MOUSEMOTION, SDL_IGNORE);
-				SDL_WarpMouse((Uint16)_isoFreeDrag.windowX, (Uint16)_isoFreeDrag.windowY);
-				SDL_EventState(SDL_MOUSEMOTION, SDL_ENABLE);
+				SDL_SetEventEnabled(SDL_EVENT_MOUSE_MOTION, false);
+				Input::warpMouse((Uint16)_isoFreeDrag.windowX, (Uint16)_isoFreeDrag.windowY);
+				SDL_SetEventEnabled(SDL_EVENT_MOUSE_MOTION, true);
 				_isoFreeDrag.lastX = _isoFreeDrag.startX;
 				_isoFreeDrag.lastY = _isoFreeDrag.startY;
 			}
@@ -5959,7 +5936,7 @@ bool FirstPersonMode::handleIsoFreeCamera(Action *action)
 		}
 		return true;
 	}
-	if (event.type == SDL_MOUSEBUTTONUP && _isoFreeDrag.button && event.button.button == _isoFreeDrag.button)
+	if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && _isoFreeDrag.button && event.button.button == _isoFreeDrag.button)
 	{
 		const bool dragged = _isoFreeDrag.moved, modifierDrag = _isoFreeDrag.modifierDrag;
 		_isoFreeDrag = IsoFreeDrag();

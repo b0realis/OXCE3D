@@ -47,7 +47,7 @@
  * in the 3D view and on the isometric map alike (see FirstPersonDamageNumbers.cpp).
  */
 #include <vector>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 namespace OpenXcom
 {

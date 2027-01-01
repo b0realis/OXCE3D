@@ -57,7 +57,7 @@
 #include <algorithm>
 #include <cmath>
 #include <random>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Logger.h"
 #include "../Engine/Options.h"
 
@@ -547,19 +547,15 @@ std::vector<Sint16> toMixer(const std::vector<float> &left, const std::vector<fl
  * rain (and the wind under it) in a rain battle, wind in snow and dust, and the fire always
  * (any battle may burn). Then takes six mixer channels for them: the game has 16 and reserves
  * the first five; we add six and reserve eleven, so ours are 5..10 and the game keeps the
- * eleven free channels it had for its sound effects. Nothing is made, and nothing plays, with a
- * mixer that isn't 16-bit.
+ * eleven free channels it had for its sound effects. SDL converts our 16-bit source format to the device format.
  * @param weather The battle's weather: "rain", "snow", "dust" or empty.
  */
 void FirstPersonAmbience::make(const std::string &weather)
 {
 	_made = true;
-	int rate = 0, channels = 0;
-	Uint16 format = 0;
-	if (!Mix_QuerySpec(&rate, &format, &channels) || format != AUDIO_S16SYS || channels < 1 || channels > 2)
-	{
-		return;
-	}
+	if (!Audio::mixer()) return;
+	const int rate = Audio::sampleFormat().freq;
+	const int channels = Audio::sampleFormat().channels;
 	const Uint32 startTicks = SDL_GetTicks();
 	if (weather == "rain")
 	{
@@ -584,15 +580,11 @@ void FirstPersonAmbience::make(const std::string &weather)
 	for (int loop = 0; loop < LOOP_COUNT; ++loop)
 	{
 		if (_samples[loop].empty()) continue;
-		_chunks[loop] = Mix_QuickLoad_RAW((Uint8 *)_samples[loop].data(), (Uint32)(_samples[loop].size() * sizeof(Sint16)));
-		if (_chunks[loop]) Mix_VolumeChunk(_chunks[loop], 0);
+		_chunks[loop] = MIX_LoadRawAudioNoCopy(Audio::mixer(), _samples[loop].data(),
+			_samples[loop].size() * sizeof(Sint16), &Audio::sampleFormat(), false);
 	}
-	// Our channels, after the game's five reserved ones. The new channels at the end (the
-	// game's now) start at full volume: they take the game's sound volume, as its others have.
-	const int channelCount = Mix_AllocateChannels(-1), soundVolume = Mix_Volume(FirstChannel, -1);
-	Mix_AllocateChannels(channelCount + LOOP_COUNT);
-	for (int channel = channelCount; channel < channelCount + LOOP_COUNT; ++channel) Mix_Volume(channel, soundVolume);
-	Mix_ReserveChannels(FirstChannel + LOOP_COUNT);
+	if (!Audio::resize(Audio::channels() + LOOP_COUNT)) return;
+	Audio::reserve(FirstChannel + LOOP_COUNT);
 	_channelsTaken = true;
 	Log(LOG_INFO) << "OpenXcom3D: ambient sounds (" << (weather.empty() ? "no weather" : weather) << ") made in " << SDL_GetTicks() - startTicks << " ms";
 }
@@ -604,14 +596,11 @@ FirstPersonAmbience::~FirstPersonAmbience()
 {
 	if (_channelsTaken)
 	{
-		for (int loop = 0; loop < LOOP_COUNT; ++loop) Mix_HaltChannel(FirstChannel + loop);
-		Mix_ReserveChannels(FirstChannel);
-		Mix_AllocateChannels(Mix_AllocateChannels(-1) - LOOP_COUNT);
+		for (int loop = 0; loop < LOOP_COUNT; ++loop) Audio::stop(FirstChannel + loop);
+		Audio::reserve(FirstChannel);
+		Audio::resize(Audio::channels() - LOOP_COUNT);
 	}
-	for (Mix_Chunk *chunk : _chunks)
-	{
-		if (chunk) Mix_FreeChunk(chunk);
-	}
+	for (auto *chunk : _chunks) Audio::release(chunk);
 }
 
 /**
@@ -658,8 +647,8 @@ void FirstPersonAmbience::update(const AmbientScene *scene, double elapsedSecond
 	for (int loop = 0; loop < LOOP_COUNT; ++loop)
 	{
 		const int channel = FirstChannel + loop;
-		if (_chunks[loop] && (!Mix_Playing(channel) || Mix_GetChunk(channel) != _chunks[loop])) allPlaying = false;
-		if (Mix_Playing(channel) && Mix_GetChunk(channel) != _chunks[loop]) anyBusy = true;
+		if (_chunks[loop] && (!Audio::playing(channel) || Audio::current(channel) != _chunks[loop])) allPlaying = false;
+		if (Audio::playing(channel) && Audio::current(channel) != _chunks[loop]) anyBusy = true;
 	}
 	if (!allPlaying)
 	{
@@ -667,12 +656,12 @@ void FirstPersonAmbience::update(const AmbientScene *scene, double elapsedSecond
 		{
 			return;
 		}
-		SDL_LockAudio();
+		MIX_LockMixer(Audio::mixer());
 		for (int loop = 0; loop < LOOP_COUNT; ++loop)
 		{
-			if (_chunks[loop]) Mix_PlayChannel(FirstChannel + loop, _chunks[loop], -1);
+			if (_chunks[loop]) Audio::play(FirstChannel + loop, _chunks[loop], -1, 0, 0, 0.0f);
 		}
-		SDL_UnlockAudio();
+		MIX_UnlockMixer(Audio::mixer());
 		_panLeft = _panRight = -1;
 	}
 
@@ -712,7 +701,7 @@ void FirstPersonAmbience::update(const AmbientScene *scene, double elapsedSecond
 		const float wanted = hushed ? 0.0f : target[loop] * level;
 		_gain[loop] = hushed ? 0.0f : _gain[loop] + (wanted - _gain[loop]) * ease;
 		if (wanted == 0.0f && _gain[loop] < 0.004f) _gain[loop] = 0.0f;
-		Mix_VolumeChunk(_chunks[loop], (int)std::lround(std::clamp(_gain[loop], 0.0f, 1.0f) * MIX_MAX_VOLUME));
+		Audio::setGain(FirstChannel + loop, std::clamp(_gain[loop], 0.0f, 1.0f));
 	}
 	// The fire to its side, as much as the fires lie to one side.
 	if (scene && Options::StereoSound && _chunks[FIRE_NEAR])
@@ -721,8 +710,8 @@ void FirstPersonAmbience::update(const AmbientScene *scene, double elapsedSecond
 		const int left = (int)std::lround(255 * (1.0f - std::max(side, 0.0f))), right = (int)std::lround(255 * (1.0f + std::min(side, 0.0f)));
 		if (std::abs(left - _panLeft) > 2 || std::abs(right - _panRight) > 2)
 		{
-			Mix_SetPanning(FirstChannel + FIRE_NEAR, (Uint8)left, (Uint8)right);
-			Mix_SetPanning(FirstChannel + FIRE_FAR, (Uint8)left, (Uint8)right);
+			Audio::setPan(FirstChannel + FIRE_NEAR, left / 255.0f, right / 255.0f);
+			Audio::setPan(FirstChannel + FIRE_FAR, left / 255.0f, right / 255.0f);
 			_panLeft = left;
 			_panRight = right;
 		}

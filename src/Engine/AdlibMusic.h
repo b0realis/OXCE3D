@@ -18,7 +18,6 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Music.h"
-#include <map>
 #include <string>
 
 namespace OpenXcom
@@ -35,7 +34,7 @@ private:
 	size_t _size;
 	float _volume;
 	static int delay, rate;
-	static std::map<int, int> delayRates;
+	static void SDLCALL fill(void *data, SDL_AudioStream *stream, int additional, int total);
 public:
 	/// Creates a blank music track.
 	AdlibMusic(float volume = 1.0f);
@@ -44,7 +43,7 @@ public:
 	/// Loads music from the specified file.
 	void load(const std::string &filename) override;
 	/// Loads music from the specified rwops.
-	void load(SDL_RWops *rwops) override;
+	void load(SDL_IOStream *rwops) override;
 	/// Plays the music.
 	void play(int loop = -1) const override;
 	/// Adlib music player.

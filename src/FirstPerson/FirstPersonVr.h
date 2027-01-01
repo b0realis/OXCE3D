@@ -85,7 +85,7 @@
  */
 #include <algorithm>
 #include <cmath>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 namespace OpenXcom
 {

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Link the production engine into a native SDL virtual-gamepad/UI smoke test.
+"""Link the production engine into a native SDL3 virtual-gamepad/UI smoke test.
 
 Requires a built Makefile-based Mac engine, a TFTD profile and a tactical save.
 Only the test profile is written; original game data is linked, never copied into
 the repository or packages. Disconnect physical pads while running this test.
 """
 import argparse
-import os
 from pathlib import Path
 import shlex
 import shutil
@@ -14,7 +13,7 @@ import subprocess
 
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--build', type=Path, default=root / 'build-m4-optimized')
+parser.add_argument('--build', type=Path, default=root / 'build-native-m4')
 parser.add_argument('--profile', type=Path, required=True, help='Existing TFTD profile with options.cfg and TFTD/mods data paths')
 parser.add_argument('--save', type=Path, required=True, help='A TFTD tactical save to copy into the test profile')
 parser.add_argument('--output', type=Path, required=True, help='New disposable directory for captures, binary and test profile')
@@ -34,7 +33,7 @@ link = shlex.split((make / 'link.txt').read_text())
 flags = {key: shlex.split(value) for line in (make / 'flags.make').read_text().splitlines()
          if ' = ' in line for key, value in [line.split(' = ', 1)]}
 obj, binary = output / 'controller-smoke.o', output / 'controller-smoke'
-subprocess.run([link[0], *flags['CXX_FLAGS'], *flags['CXX_INCLUDES'], '-I', str(root / 'src'),
+subprocess.run([link[0], *flags['CXX_FLAGS'], *flags['CXX_DEFINES'], *flags['CXX_INCLUDES'], '-I', str(root / 'src'),
                 '-c', str(root / 'tools/ci/controller_macos_smoke.cpp'), '-o', str(obj)], check=True)
 command = []
 index = 0
@@ -44,10 +43,9 @@ while index < len(link):
         command += ['-o', str(binary)]
         index += 2
         continue
-    if not (arg.endswith('/main.cpp.o') or arg.endswith('/apple/SDLMain.m.o') or arg == '-lSDLmain'):
+    if not arg.endswith('/main.cpp.o'):
         command.append(arg)
     index += 1
 subprocess.run(command + [str(obj)], cwd=build / 'src', check=True)
-env = dict(os.environ, DYLD_LIBRARY_PATH=str(build / 'deps/prefix/lib'))
 subprocess.run([str(binary), '-data', str(root / 'bin'), '-user', str(profile),
-                '-cfg', str(profile), '-master', 'xcom2'], cwd=output, env=env, check=True)
+                '-cfg', str(profile), '-master', 'xcom2'], cwd=output, check=True)

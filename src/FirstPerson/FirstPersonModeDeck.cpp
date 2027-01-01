@@ -1,7 +1,6 @@
 // GPL-3.0-or-later. The handheld layout lives in the battle it controls.
 // Steam supplies a normal gamepad plus a mouse and a few extra inputs.
-#include <SDL.h>
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
+#include <SDL3/SDL.h>
 #include "FirstPersonMode.h"
 #include "FirstPersonApi.h"
 #include "FirstPersonController.h"
@@ -125,8 +124,8 @@ bool FirstPersonMode::wheelEvent(Action *action)
 	const SDL_Event &event = *action->getDetails();
 	if (!_deck.desktop)
 	{
-		if (event.type != SDL_KEYDOWN || event.key.keysym.sym != SDLK_q || !(event.key.keysym.mod & KMOD_SHIFT)
-			|| (event.key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_META)) || _deck.wheel || _deck.padWheel
+		if (event.type != SDL_EVENT_KEY_DOWN || event.key.key != SDLK_Q || !(event.key.mod & SDL_KMOD_SHIFT)
+			|| (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) || _deck.wheel || _deck.padWheel
 			|| _isoFlight.on || feedShown() || _save->isPreview() || !canAct() || !_state->playableUnitSelected()
 			|| _dragLook || _isoFreeDrag.button || _state->_isMouseScrolling) return false;
 		auto *unit = _save->getSelectedUnit();
@@ -137,18 +136,18 @@ bool FirstPersonMode::wheelEvent(Action *action)
 		openWheel(unit);
 		return true;
 	}
-	if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)
+	if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)
 	{
 		resetDeck();
 		return true;
 	}
-	if (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONUP)
+	if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
 	{
 		// In mouse look, accumulate motion about the centre. With a visible
 		// cursor use screen coordinates, compensating for borders and scaling.
 		if (wantsMouseCapture())
 		{
-			if (event.type == SDL_MOUSEMOTION)
+			if (event.type == SDL_EVENT_MOUSE_MOTION)
 			{
 				_deck.mouseX += event.motion.xrel / action->getXScale();
 				_deck.mouseY += event.motion.yrel / action->getYScale();
@@ -159,13 +158,13 @@ bool FirstPersonMode::wheelEvent(Action *action)
 		}
 		else
 		{
-			const bool motion = event.type == SDL_MOUSEMOTION;
+			const bool motion = event.type == SDL_EVENT_MOUSE_MOTION;
 			_deck.mouseX = ((motion ? event.motion.x : event.button.x) - action->getLeftBlackBand()) / action->getXScale() - _game->getScreen()->getWidth()/2;
 			_deck.mouseY = ((motion ? event.motion.y : event.button.y) - action->getTopBlackBand()) / action->getYScale() - _game->getScreen()->getHeight()/2;
 		}
 		const double reach = std::hypot(_deck.mouseX, _deck.mouseY);
 		_deck.sector = reach < (wantsMouseCapture() ? 12 : 39) || reach > 96 ? -1 : direction(_deck.mouseX, _deck.mouseY);
-		if (event.type == SDL_MOUSEBUTTONUP && (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT))
+		if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT))
 		{
 			const int sector = _deck.sector;
 			auto *unit = _save->getSelectedUnit();
@@ -179,8 +178,8 @@ bool FirstPersonMode::wheelEvent(Action *action)
 		return true;
 	}
 	// Release events for previously held movement keys still reach the game.
-	return event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_KEYDOWN
-		|| (event.type == SDL_KEYUP && event.key.keysym.sym == SDLK_q);
+	return event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_KEY_DOWN
+		|| (event.type == SDL_EVENT_KEY_UP && event.key.key == SDLK_Q);
 }
 
 // Build all enabled bits together. Descriptions are needed only when a
@@ -305,16 +304,16 @@ void FirstPersonMode::deckSelect(BattleUnit *unit, int sector)
 // Only the Deck layout consumes these keys, and only on the battlescape.
 bool FirstPersonMode::deckEvent(const SDL_Event &event)
 {
-	if (event.type == SDL_MOUSEMOTION && !_deck.wheel && !isActive() && !_isoFree &&
+	if (event.type == SDL_EVENT_MOUSE_MOTION && !_deck.wheel && !isActive() && !_isoFree &&
 		(event.motion.xrel || event.motion.yrel)) _deck.edgeReady = true;
 
-	if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
+	if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)
 	{
-		const auto key = event.key.keysym.sym;
-		const bool down = event.type == SDL_KEYDOWN;
+		const auto key = event.key.key;
+		const bool down = event.type == SDL_EVENT_KEY_DOWN;
 		// In first person wait for release before opening the full map. Also
 		// check elapsed time here for a hold completed between two pad polls.
-		if (key == SDLK_m && _deck.mapHeld)
+		if (key == SDLK_M && _deck.mapHeld)
 		{
 			if (!down)
 			{
@@ -322,7 +321,7 @@ bool FirstPersonMode::deckEvent(const SDL_Event &event)
 				if (!_deck.mapToggled && isActive() && !_deck.wheel && !_deck.padWheel && !_isoFlight.on
 					&& _save->getSide() == FACTION_PLAYER)
 				{
-					if (SDL_GetTicks() - _deck.mapTime >= MapHoldTime) toggleMinimap();
+					if (Uint32(SDL_GetTicks()) - _deck.mapTime >= MapHoldTime) toggleMinimap();
 					else if (canAct()) showTacticalMap();
 				}
 			}
@@ -330,7 +329,7 @@ bool FirstPersonMode::deckEvent(const SDL_Event &event)
 		}
 		// Track both edges, including a release while the wheel owns input.
 		// Steam sends L5 as N. Use the map's shared toggle once per press.
-		if (key == SDLK_n && (!down || !(event.key.keysym.mod & (KMOD_CTRL | KMOD_ALT))))
+		if (key == SDLK_N && (!down || !(event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT))))
 		{
 			if (down && !_deck.nightHeld && !_deck.wheel && !_deck.padWheel && !_deck.consumed &&
 				!_isoFlight.on && !feedShown() && !_save->isPreview())
@@ -361,7 +360,7 @@ bool FirstPersonMode::deckEvent(const SDL_Event &event)
 			_deck.clickHeld = down;
 			return true;
 		}
-		const SDLKey directions[] = { SDLK_LEFTBRACKET, SDLK_PERIOD, SDLK_RIGHTBRACKET, SDLK_COMMA };
+		const SDL_Keycode directions[] = { SDLK_LEFTBRACKET, SDLK_PERIOD, SDLK_RIGHTBRACKET, SDLK_COMMA };
 		for (unsigned i = 0; i < 4; ++i)
 		{
 			if (key != directions[i]) continue;
@@ -393,7 +392,7 @@ bool FirstPersonMode::deckEvent(const SDL_Event &event)
 
 		// A tap still opens the full tactical map. In iso there is no inset,
 		// so preserve the original immediate response on press.
-		if (key == SDLK_m && !(event.key.keysym.mod & (KMOD_CTRL | KMOD_ALT)))
+		if (key == SDLK_M && !(event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)))
 		{
 			if (down && !_isoFlight.on && !_save->isPreview())
 			{
@@ -426,7 +425,7 @@ bool FirstPersonMode::deckEvent(const SDL_Event &event)
 		}
 	}
 	return (_deck.wheel || _deck.padWheel || _deck.consumed) &&
-		(event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP);
+		(event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP);
 }
 
 bool FirstPersonMode::deckInput(const FirstPerson::PadSample &pad, const FirstPerson::PadSample &previous, Uint32 now, bool usingPad)
@@ -585,7 +584,7 @@ void FirstPersonMode::drawDeck(SDL_Surface *screen)
 {
 	if (_isoFlight.on || !screen) return;
 	const bool hints = !_deck.wheel;
-	if (hints && (_deck.hintView < 0 || !Options::fpsControllerHints || SDL_GetTicks() - _deck.hintTime > 4200 || _save->getSide() != FACTION_PLAYER)) return;
+	if (hints && (_deck.hintView < 0 || !Options::fpsControllerHints || Uint32(SDL_GetTicks()) - _deck.hintTime > 4200 || _save->getSide() != FACTION_PLAYER)) return;
 	const int size = isActive() ? std::clamp(Options::fpsMinimap,0,3) : -1;
 	// Fit the temporary tips between the inset and compass, even at 320x200.
 	const bool inset = hints && _minimap.frame && _minimap.frame->getVisible();
@@ -693,4 +692,3 @@ void FirstPersonMode::drawDeck(SDL_Surface *screen)
 	if (hints) _deckHintsShown |= 1u << _deck.hintView;
 }
 }
-#endif

@@ -30,7 +30,7 @@
  * It keeps a thread of its own with a hidden OpenGL context (GpuContext), so it never touches
  * the game's display, whichever way that draws.
  */
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <memory>
 #include <string>
 #include <functional>

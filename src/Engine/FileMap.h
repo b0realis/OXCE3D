@@ -26,7 +26,7 @@
 #include <unordered_set>
 #include "../Engine/Yaml.h"
 #include "../Engine/CrossPlatform.h"
-#include <SDL_rwops.h>
+#include <SDL3/SDL_iostream.h>
 #include "ModInfo.h"
 
 namespace OpenXcom
@@ -47,9 +47,9 @@ namespace FileMap
 		FileRecord();
 
 		/// Open file warped in RWops.
-		SDL_RWops *getRWops() const;
+		SDL_IOStream *getRWops() const;
 		/// Read the whole file to memory and warp in RWops.
-		SDL_RWops *getRWopsReadAll() const;
+		SDL_IOStream *getRWopsReadAll() const;
 
 		std::unique_ptr<std::istream> getIStream() const;
 		RawData getUnzippedData() const;
@@ -63,11 +63,11 @@ namespace FileMap
 	/// Get FileRecord for the fullpath ..
 	const FileRecord *at(const std::string &relativeFilePath);
 
-	/// Gets SDL_RWops for the file data of a data file blah blah read above.
-	SDL_RWops *getRWops(const std::string &relativeFilePath);
+	/// Gets SDL_IOStream for the file data of a data file blah blah read above.
+	SDL_IOStream *getRWops(const std::string &relativeFilePath);
 
-	/// Gets SDL_RWops for the file data of a data file blah blah read above. Reads the whole file to memory.
-	SDL_RWops *getRWopsReadAll(const std::string &relativeFilePath);
+	/// Gets SDL_IOStream for the file data of a data file blah blah read above. Reads the whole file to memory.
+	SDL_IOStream *getRWopsReadAll(const std::string &relativeFilePath);
 
 	/// Gets an std::istream interface to the file data. Has to be deleted on the caller's end.
 	std::unique_ptr<std::istream>getIStream(const std::string &relativeFilePath);
@@ -114,7 +114,7 @@ namespace FileMap
 	void scanModDir(const std::string& dirname, const std::string& basename, bool protectedLocation);
 
 	/// scans a .zip from the rwops for mods
-	void scanModZipRW(SDL_RWops *rwops, const std::string& fullpath);
+	void scanModZipRW(SDL_IOStream *rwops, const std::string& fullpath);
 
 	/// removes mods that lack extResourses, depend on missing mods
 	/// or participate in dependency loops
@@ -127,7 +127,7 @@ namespace FileMap
 	const FileRecord* getModRuleFile(const ModInfo* modInfo, const std::string& relpath);
 
 	/// Unzip a file from a .zip into memory.
-	SDL_RWops *zipGetFileByName(const std::string& zipfile, const std::string& fullpath);
+	SDL_IOStream *zipGetFileByName(const std::string& zipfile, const std::string& fullpath);
 
 }
 

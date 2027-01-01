@@ -50,6 +50,7 @@
  * FPS-style spread and recoil, the crosshair with the shot's odds and cost, tactical flares,
  * and aiming guided missiles and psi on the isometric map.
  */
+#include "../Engine/Input.h"
 #include "FirstPersonMode.h"
 #include "FirstPersonController.h"
 #include <algorithm>
@@ -230,7 +231,7 @@ public:
 	{
 		State::handle(action);
 		const SDL_Event &event = *action->getDetails();
-		if ((event.type == SDL_MOUSEBUTTONDOWN && _game->isRightClick(action)) || (event.type == SDL_KEYDOWN && event.key.keysym.sym == Options::keyCancel))
+		if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && _game->isRightClick(action)) || (event.type == SDL_EVENT_KEY_DOWN && event.key.key == Options::keyCancel))
 		{
 			_game->popState();
 		}
@@ -4962,7 +4963,7 @@ void FirstPersonMode::deathCryPlayed(BattlescapeState *state, const BattleUnit *
 	if (!mode || !mode->_isoView || !unit || channel < 0 || mode->isActive() || !mode->_isoView->getVisible() || mode->isoShowsEffects()) return;
 	const int left = mode->_isoView->obliterationFadeLeft(unit);
 	if (left < 0) return;
-	Mix_FadeOutChannel(channel, std::max(left, ObliterationCryLeast));
+	Audio::stop(channel, std::max(left, ObliterationCryLeast));
 	if (std::getenv("OXC3D_COMBAT_TRACE"))
 	{
 		Log(LOG_INFO) << "OpenXcom3D combat: death cry of unit " << unit->getId() << " fades out over " << std::max(left, ObliterationCryLeast) << " ms";
@@ -6612,7 +6613,7 @@ void FirstPersonMode::endShotAim()
 void FirstPersonMode::keepFiringWhileHeld(BattleUnit *unit, bool playerTurn)
 {
 	// The button may have been let go while another screen had the mouse.
-	if (_triggerHeld && !(SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT)))
+	if (_triggerHeld && !(Input::mouseState(nullptr, nullptr) & Input::buttonMask(SDL_BUTTON_LEFT)))
 	{
 		_triggerHeld = false;
 	}

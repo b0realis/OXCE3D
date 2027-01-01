@@ -17,7 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "OptionsAudioState.h"
-#include <SDL_mixer.h>
+#include "../Engine/Audio.h"
 #include "../Engine/Game.h"
 #include "../Mod/Mod.h"
 #include "../Engine/LocalizedText.h"
@@ -29,11 +29,10 @@
 #include "../Engine/Action.h"
 #include "../Engine/Options.h"
 #include "../Engine/Sound.h"
+#include "../Engine/Music.h"
 
 namespace OpenXcom
 {
-/* MUS_NONE, MUS_CMD, MUS_WAV, MUS_MOD, MUS_MID, MUS_OGG, MUS_MP3, MUS_MP3_MAD, MUS_FLAC, MUS_MODPLUG */
-const std::string OptionsAudioState::musFormats[] = {"Adlib", "?", "WAV", "MOD", "MIDI", "OGG", "MP3", "MP3", "FLAC", "MOD"};
 const std::string OptionsAudioState::sndFormats[] = {"?", "1.4", "1.0"};
 
 /**
@@ -96,7 +95,7 @@ OptionsAudioState::OptionsAudioState(OptionsOrigin origin) : OptionsBaseState(or
 	// Set up object
 	_txtMusicVolume->setText(tr("STR_MUSIC_VOLUME"));
 
-	_slrMusicVolume->setRange(0, SDL_MIX_MAXVOLUME);
+	_slrMusicVolume->setRange(0, Audio::MaxVolume);
 	_slrMusicVolume->setValue(Options::musicVolume);
 	_slrMusicVolume->onChange((ActionHandler)&OptionsAudioState::slrMusicVolumeChange);
 	_slrMusicVolume->setTooltip("STR_MUSIC_VOLUME_DESC");
@@ -105,7 +104,7 @@ OptionsAudioState::OptionsAudioState(OptionsOrigin origin) : OptionsBaseState(or
 
 	_txtSoundVolume->setText(tr("STR_SFX_VOLUME"));
 
-	_slrSoundVolume->setRange(0, SDL_MIX_MAXVOLUME);
+	_slrSoundVolume->setRange(0, Audio::MaxVolume);
 	_slrSoundVolume->setValue(Options::soundVolume);
 	_slrSoundVolume->onChange((ActionHandler)&OptionsAudioState::slrSoundVolumeChange);
 	_slrSoundVolume->onMouseRelease((ActionHandler)&OptionsAudioState::slrSoundVolumeRelease);
@@ -115,7 +114,7 @@ OptionsAudioState::OptionsAudioState(OptionsOrigin origin) : OptionsBaseState(or
 
 	_txtUiVolume->setText(tr("STR_UI_VOLUME"));
 
-	_slrUiVolume->setRange(0, SDL_MIX_MAXVOLUME);
+	_slrUiVolume->setRange(0, Audio::MaxVolume);
 	_slrUiVolume->setValue(Options::uiVolume);
 	_slrUiVolume->onChange((ActionHandler)&OptionsAudioState::slrUiVolumeChange);
 	_slrUiVolume->onMouseRelease((ActionHandler)&OptionsAudioState::slrUiVolumeRelease);
@@ -151,8 +150,7 @@ OptionsAudioState::OptionsAudioState(OptionsOrigin origin) : OptionsBaseState(or
 	_cbxMusicFormat->onMouseIn((ActionHandler)&OptionsAudioState::txtTooltipIn);
 	_cbxMusicFormat->onMouseOut((ActionHandler)&OptionsAudioState::txtTooltipOut);
 
-	std::string curMusic = musFormats[Mix_GetMusicType(0)]; // this is confusing
-	// since  both GM (GM.CAT) and MIDI (*.mid) are the same from SDL_mixer POV.
+	const std::string curMusic = Music::format();
 	_txtCurrentMusic->setText(tr("STR_CURRENT_FORMAT").arg(curMusic));
 
 	_txtSoundFormat->setText(tr("STR_PREFERRED_SFX_FORMAT"));
@@ -249,7 +247,7 @@ void OptionsAudioState::slrUiVolumeChange(Action *)
  */
 void OptionsAudioState::slrUiVolumeRelease(Action *)
 {
-	TextButton::soundPress->play(Mix_GroupAvailable(0));
+	TextButton::soundPress->play(Audio::uiChannel());
 }
 
 /**

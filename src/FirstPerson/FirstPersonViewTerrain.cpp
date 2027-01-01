@@ -63,7 +63,7 @@
 #include <iterator>
 #include <map>
 #include <set>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Game.h"
 #include "../Engine/Logger.h"
 #include "../Engine/Options.h"
@@ -1046,7 +1046,7 @@ void colorHiddenSides(FirstPersonView::VoxelModel &model, const Surface *sprite)
 	// drawn along its edge), so it gets one plain colour: of the colours its top shows, the one
 	// nearest their average. A plate is a model with all its voxels in the bottom 4 layers.
 	model.ceiling = 0;
-	const SDL_Palette *palette = const_cast<Surface*>(sprite)->getSurface()->format->palette;
+	const SDL_Palette *palette = SDL_GetSurfacePalette(const_cast<Surface*>(sprite)->getSurface());
 	if (!model.empty && model.max[2] <= 3 && palette && palette->ncolors >= 256)
 	{
 		// Sum up the red, green and blue of the top's colours.
@@ -5671,7 +5671,7 @@ void FirstPersonView::buildModel(const MapData *mapData, int spriteIndex, bool c
 	bool hasHollows = false;
 	if (_ufoDataSets.count(mapData->getDataset()->getName()))
 	{
-		const SDL_Palette *spritePalette = const_cast<Surface*>(sprite)->getSurface()->format->palette;
+		const SDL_Palette *spritePalette = SDL_GetSurfacePalette(const_cast<Surface*>(sprite)->getSurface());
 		const SDL_Color *palette = spritePalette && spritePalette->ncolors >= 256 ? spritePalette->colors : nullptr;
 		int brightness = 0;
 		for (int index = 0; palette && index < 256; ++index) brightness += palette[index].r + palette[index].g + palette[index].b;

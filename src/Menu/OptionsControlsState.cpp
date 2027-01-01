@@ -17,7 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "OptionsControlsState.h"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Options.h"
 #include "../Engine/LocalizedText.h"
 #include "../Interface/Window.h"
@@ -225,7 +225,7 @@ void OptionsControlsState::addControls(const std::vector<OptionInfo> &keys)
 	for (const auto& optionInfo : keys)
 	{
 		std::string name = tr(optionInfo.description());
-		SDLKey *key = optionInfo.asKey();
+		SDL_Keycode *key = optionInfo.asKey();
 		std::string keyName = ucWords(SDL_GetKeyName(*key));
 		if (*key == SDLK_UNKNOWN)
 			keyName = "";
@@ -315,7 +315,7 @@ void OptionsControlsState::lstControlsKeyPress(Action *action)
 {
 	if (_selected != -1)
 	{
-		SDLKey key = action->getDetails()->key.keysym.sym;
+		SDL_Keycode key = action->getDetails()->key.key;
 		if (key != 0 &&
 			key != SDLK_LSHIFT && key != SDLK_LALT && key != SDLK_LCTRL &&
 			key != SDLK_RSHIFT && key != SDLK_RALT && key != SDLK_RCTRL)

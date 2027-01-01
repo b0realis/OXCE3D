@@ -72,7 +72,7 @@
 #endif
 #include <windows.h>
 #endif
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../Engine/Options.h"
 #include "../Engine/Scalers/xbrz.h"
 #include "../Engine/Surface.h"
