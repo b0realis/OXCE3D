@@ -1093,7 +1093,16 @@ void UnitSprite::drawRoutine5()
 	}
 	else
 	{
-		selectUnit(s, 0 + (_part * 8), viewDir());
+		// ROSIGMA 3.3 uses a 16-phase idle script on a sheet with only 168
+		// cells. The script starts at cell 160, past the four standing parts.
+		// Use the intact native stance only for that player armor and sheet.
+		const auto *armor = _unit->getArmor();
+		if (_mod->getFirstPerson().isEnabled() && _unitSurface->getTotalFrames() == 168
+			&& armor->getType() == "STR_PENITENT_ARMOR_BLOODYROSE"
+			&& armor->getSpriteSheet() == "BLOODYROSE_PENITENTENGINE_battle.PCK")
+			s.src = _unitSurface->getFrame(_part * 8 + viewDir());
+		else
+			selectUnit(s, _part * 8, viewDir());
 	}
 
 	blitBody(s);
