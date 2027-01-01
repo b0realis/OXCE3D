@@ -2,7 +2,7 @@
 # Configures build-macos: the game for the macOS app, for Apple silicon and Intel at
 # once (universal) and macOS 11 and newer, against the libraries build_libs.sh made (run it
 # first). OXCE's own app bundle is switched off: make_release_macos.sh puts the app together
-# itself (OpenXcom3D's name, the starter that finds the games' data, the two SDL libraries
+# itself (OpenXcom3D's name, the starter that finds the games' data, the SDL libraries
 # inside), so the build is a plain bin/openxcom with OXCE's data next to it, as on Linux.
 # Source paths are made relative, so no home folder goes out with it.
 set -e

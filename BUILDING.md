@@ -20,7 +20,21 @@ export OX3D_SDL3=1
 
 Then follow the macOS steps below or the Linux, Steam Deck or Windows cross-build in the [workflow](.github/workflows/build.yml). CI enables the experiment for all four package targets. Direct CMake and Visual Studio builds keep their usual dependencies. For a control build set `OX3D_SDL3=0` in a separate clean checkout at the same commit. Both adapters have the same SDL2 library filename. Keep each package together and use separate test profiles copied from the same starting save.
 
+For a side-by-side trial, extract the Windows or Deck ZIP or the Linux tarball into its own folder. Windows Setup upgrades the installed game and the AppImage shares the usual profile. On macOS, run the launcher from the extracted folder with a separate profile, for example `OPENXCOM3D_PROFILE="$HOME/OXCE3D-SDL3-test" ./Play-UFO.command`. Keep the test copy of your game data and mods in that profile.
+
 The SDL3 build checks the [pinned sources](tools/sdl3.sh) by SHA-256. To see the loaded runtime on macOS or Linux, launch the executable with `SDL2COMPAT_DEBUG_LOGGING=1` and look for `talking to SDL3`. On Windows, check that the running game loads all three DLLs from its own `bin` folder. For comparisons use the same screen size, renderer, zoom, camera path and frame limit. Check mouse capture, palette changes, sound and controller input as well as frame times.
+
+### First M4 comparison
+
+The table gives median uncapped frames per second over six runs per build and view. A local benchmark linked the release engine objects, polled events, moved the camera and presented each frame in a 1920 × 1080 Cocoa window. Each run used 60 warm-up frames and 300 timed frames on the same 50 × 50 × 4 UFO crash site with 21 units, fire and smoke. Each of the six possible build orders ran once.
+
+| View | OpenXcom3D 1.21 (`f568acf`) | OXCE3D SDL2 (`6364feb1e`) | OXCE3D SDL3 |
+|---|---:|---:|---:|
+| Classic ISO | 1,210.1 | 1,212.8 | 1,237.9 |
+| 3DIso, GPU | 104.7 | 104.7 | 105.1 |
+| First person, GPU | 120.6 | 120.1 | 120.3 |
+
+The two OXCE3D columns use the same 8.7.2 executable with different runtime libraries. Both GPU views were within 0.4% of the SDL2 control. Terrain, unit and gameplay RNG checks matched across all 54 runs. These are rendering measurements for one scene on one Mac.
 
 ## Visual Studio 2022
 

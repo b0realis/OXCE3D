@@ -2,7 +2,7 @@
 # Builds, on a Mac, the libraries the macOS app comes with, for Apple silicon and Intel at once
 # (universal) and macOS 11 (2020) and newer, from the same sources as the Linux and Windows
 # releases, each checked against its SHA-256:
-# - SDL2 and sdl12-compat (SDL 1.2 on top of SDL2): dynamic libraries the app carries;
+# - sdl12-compat with SDL2 or with sdl2-compat and SDL3, bundled as dynamic libraries
 # - SDL_image 1.2 with PNG, SDL_mixer 1.2 with Ogg Vorbis and MIDI (TiMidity), SDL_gfx, libpng,
 #   libogg and libvorbis: static libraries linked into the game itself;
 # - zlib is the system's (every macOS has it).
