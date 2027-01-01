@@ -236,8 +236,10 @@ public:
 	/// Gets follow projectile flag.
 	bool getFollowProjectile() const { return _followProjectile && !_projectileCamera.steady(); }
 	ProjectileCamera &projectileCamera() { return _projectileCamera; }
-	bool needsProjectileFocus() const;
-	void frameProjectile(bool targetOnScreen);
+	/// Add a hit animation, including rounds that land early in a volley.
+	void addHitAnimation(Explosion *hit);
+	/// Test the actual viewport of the active isometric renderer. True for a live correction.
+	bool updateProjectileCamera(const std::function<bool(const Position &)> &inView, bool zoom = false);
 	void finishProjectileCamera();
 	/// 3DIso (research): the shot in flight is in sight (the map draws it).
 	bool isProjectileInFOV() const { return _projectileInFOV; }

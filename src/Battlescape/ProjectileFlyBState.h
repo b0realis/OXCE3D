@@ -44,6 +44,8 @@ private:
 	int _range;
 	/// Tries to create a projectile sprite.
 	bool createNewProjectile();
+	/// Last round of the whole firing action, including the other gun.
+	bool noMoreShotsToShoot() const;
 	bool _initialized, _targetFloor;
 	bool _altAtOrder = false, _nextLeg = false;
 	// dual wield (first-person view): the other gun's round, fired and flying beside each round

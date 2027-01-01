@@ -464,6 +464,7 @@ void ProjectileFlyBState::init()
 				const Position aim = _action.type == BA_LAUNCH && !_action.waypoints.empty() ? _action.waypoints.back() : _action.target;
 				map->projectileCamera().begin(Options::battleProjectileCamera, fixed, isPlayer && !reactionShoot, aim);
 			}
+			map->projectileCamera().newRound(noMoreShotsToShoot());
 		}
 		else if (map->isAltPressed() || noFollow)
 		{
@@ -979,7 +980,7 @@ void ProjectileFlyBState::partnerHit()
 		{
 			if (!_partnerHitShown) // (shown already when it landed first, see partnerStops)
 			{
-				_parent->getMap()->getExplosions()->push_back(new Explosion(at, ammoRules->getHitAnimation(), 0, false, false, ammoRules->getHitAnimationFrames()));
+				_parent->getMap()->addHitAnimation(new Explosion(at, ammoRules->getHitAnimation(), 0, false, false, ammoRules->getHitAnimationFrames()));
 				if (ammoRules->getHitSound() != Mod::NO_SOUND)
 				{
 					_parent->getMod()->getSoundByDepth(_parent->getDepth(), ammoRules->getHitSound())->play(-1, _parent->getMap()->getSoundAngle(at.toTile()));
@@ -1051,7 +1052,7 @@ void ProjectileFlyBState::partnerStops()
 		return; // (out of the map: nothing to show)
 	}
 	_partnerEarlyHit = new Explosion(_partner->getPosition(0), ammoRules->getHitAnimation(), 0, false, false, ammoRules->getHitAnimationFrames());
-	_parent->getMap()->getExplosions()->push_back(_partnerEarlyHit);
+	_parent->getMap()->addHitAnimation(_partnerEarlyHit);
 	if (ammoRules->getHitSound() != Mod::NO_SOUND)
 	{
 		_parent->getMod()->getSoundByDepth(_parent->getDepth(), ammoRules->getHitSound())->play(-1, _parent->getMap()->getSoundAngle(_partner->getPosition(0).toTile()));
@@ -1221,7 +1222,7 @@ void ProjectileFlyBState::landGroupRound(GroupRound &landing)
 				projectileHitUnit(at);
 			}
 			hit = new Explosion(at, ammoRules->getHitAnimation(), 0, false, false, ammoRules->getHitAnimationFrames());
-			_parent->getMap()->getExplosions()->push_back(hit);
+			_parent->getMap()->addHitAnimation(hit);
 			_parent->playSound(ammoRules->getHitSound(), at.toTile());
 			const int range = groupRange(landing);
 			const int power = weaponRules->getIgnoreAmmoPower() ? weaponRules->getPowerBonus(attack) - weaponRules->getPowerRangeReduction(range)
@@ -1391,6 +1392,15 @@ void ProjectileFlyBState::deinit()
 	_parent->getMap()->setFollowProjectile(true);
 }
 
+// Share the firing decision with Smart tracking. Alternating guns may still
+// have a turn left, and a volley can outlast the first gun's magazine.
+bool ProjectileFlyBState::noMoreShotsToShoot() const
+{
+	if (_takingTurns) return nextTurnGun() < 0;
+	const bool thisGun = _action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) && _action.weapon->getAmmoForAction(_action.type);
+	return !thisGun && !(_action.dualWeapon && _partnerShots > 0);
+}
+
 /**
  * Animates the projectile (moves to the next point in its trajectory).
  * If the animation is finished the projectile sprite is removed from the map,
@@ -1398,14 +1408,6 @@ void ProjectileFlyBState::deinit()
  */
 void ProjectileFlyBState::think()
 {
-	/// checks if a weapon has any more shots to fire.
-	/// (dual wield: either gun, taking turns; a volley's other gun with rounds left over fires them after this one's, see below)
-	auto noMoreShotsToShoot = [this]() {
-		if (_takingTurns) return nextTurnGun() < 0;
-		const bool thisGun = _action.weapon->haveNextShotsForAction(_action.type, _action.autoShotCounter) && _action.weapon->getAmmoForAction(_action.type);
-		return !thisGun && !(_action.dualWeapon && _partnerShots > 0);
-	};
-
 	_parent->getSave()->getBattleState()->clearMouseScrollingState();
 	/* TODO refactoring : store the projectile in this state, instead of getting it from the map each time? */
 	if (_parent->getMap()->getProjectile() == 0)
@@ -1428,7 +1430,8 @@ void ProjectileFlyBState::think()
 			&& !_action.actor->isOut()
 			&& (hasFloor || unitCanFly))
 		{
-			createNewProjectile();
+			if (createNewProjectile())
+				_parent->getMap()->projectileCamera().newRound(noMoreShotsToShoot());
 			if (!_parent->getMap()->projectileCamera().steady() && _action.cameraPosition.z != -1)
 			{
 				_parent->getMap()->getCamera()->setMapOffset(_action.cameraPosition);

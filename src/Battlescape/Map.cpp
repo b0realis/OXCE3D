@@ -1105,6 +1105,20 @@ void Map::drawTerrain(Surface *surface)
 		bulletsBeside.push_back(span);
 	}
 
+	// A hit can outlive its projectile. Only the main picture owns the camera.
+	// 3DIso supplies its rotated projection separately, before drawing the overlay.
+	if (!_ownPictureHidden && !_maskPass && _projectileCamera.mode == ProjectileCamera::Smart)
+	{
+		updateProjectileCamera([this](const Position &voxel)
+		{
+			Position point;
+			_camera->convertVoxelToScreen(voxel, &point);
+			int left = 0, top = 0, right = getWidth(), bottom = _visibleMapHeight;
+			_camera->viewWindow(left, top, right, bottom);
+			return point.x >= left && point.x < right && point.y >= top && point.y < bottom;
+		});
+	}
+
 	// if we got bullet, get the highest x and y tiles to draw it on
 	// (OpenXcom3D: not one that landed while the rest of its shot flies on: it's gone; and drawn
 	// while hits play too: with each pellet on its own, or a volley's other round landing first,
@@ -1138,18 +1152,6 @@ void Map::drawTerrain(Surface *surface)
 		// if the projectile is outside the viewport - center it back on it
 		_camera->convertVoxelToScreen(_projectile->getPosition(), &bulletPositionScreen);
 
-		// 3DIso tests its own rotated projection before drawing this map's overlay.
-		if (!_ownPictureHidden && _projectileInFOV && needsProjectileFocus())
-		{
-			const Position aim = _projectileCamera.target;
-			Position point;
-			_camera->convertVoxelToScreen(aim.toVoxel() + Position(8, 8, 12), &point);
-			int left = 0, top = 0, right = surface->getWidth(), bottom = _visibleMapHeight;
-			_camera->viewWindow(left, top, right, bottom);
-			const int level = _camera->getViewLevel();
-			const bool shown = _camera->getShowSingleLayer() ? aim.z == level : aim.z <= level || _camera->getShowAllLayers();
-			frameProjectile(shown && point.x >= left && point.x < right && point.y >= top && point.y < bottom);
-		}
 		if (_projectileInFOV && getFollowProjectile())
 		{
 			// (OpenXcom3D: with the map in a window of the screen, the window's edges and middle; else the screen's as ever)
@@ -2540,24 +2542,65 @@ CursorType Map::getCursorType() const
 	return _cursorType;
 }
 
-// Wait for an observed shot. Never use an unseen enemy's destination or the
-// computed end of a missed round to choose where to point the camera.
-bool Map::needsProjectileFocus() const
+void Map::addHitAnimation(Explosion *hit)
 {
-	if (!_projectileCamera.pending || !_projectile || !_followProjectile || showsHiddenMovement()) return false;
-	const Tile *target = _save->getTile(_projectileCamera.target);
-	if (!target) return false;
-	if (_projectileCamera.player) return true;
-	const Tile *round = _save->getTile(_projectile->getPosition().toTile());
-	return round && round->getVisible() && target->getVisible();
+	_explosions.push_back(hit);
+	// isHit() denotes a melee or psi animation. A shotgun's extra pellet
+	// sprites go straight into the list so the camera follows the lead round.
+	if (!hit->isHit()) _projectileCamera.landed(hit->getPosition());
 }
 
-void Map::frameProjectile(bool targetOnScreen)
+// Use only observed flight and resolved hits. Looking ahead to the trajectory's
+// endpoint would disclose unseen collisions and make misses move the camera early.
+bool Map::updateProjectileCamera(const std::function<bool(const Position &)> &inView, bool zoom)
 {
 	auto &shot = _projectileCamera;
-	if (!shot.frame(targetOnScreen, _camera->getMapOffset())) return;
-	_camera->centerOnPosition(shot.target, false);
+	const bool hit = shot.hitPending;
+	shot.hitPending = false;
+	if (shot.mode != ProjectileCamera::Smart || !_followProjectile || showsHiddenMovement()) return false;
+	// The classic map hides small impact animations outside the squad's sight.
+	if (hit && !_ownPictureHidden && !_explosionInFOV) return false;
+	if (!hit && (!_projectile || _projectileLanded)) return false;
+	const Position current = _camera->getMapOffset();
+	// Most frames of rapid fire need no tile lookup or projection.
+	if (shot.burst && shot.framed && !hit && current == shot.after) return false;
+
+	const Position voxel = hit ? shot.impact : _projectile->getPosition();
+	const Tile *tile = _save->getTile(voxel.toTile());
+	if (!tile || voxel.x < 0 || voxel.y < 0 || voxel.z < 0) return false;
+	if (!shot.player)
+	{
+		const Tile *target = _save->getTile(shot.target);
+		if (!tile->getVisible() || !target || !target->getVisible()) return false;
+	}
+
+	const auto shownLevel = [this](const Position &pos)
+	{
+		const int level = _camera->getViewLevel();
+		return _camera->getShowSingleLayer() ? pos.z == level : pos.z <= level || _camera->getShowAllLayers();
+	};
+	if (shot.pending)
+	{
+		// If flight was skipped, go straight to the hit. No detour to the aim tile.
+		if (hit) shot.focus = voxel;
+		const bool shown = shownLevel(shot.focus.toTile()) && (zoom || inView(shot.focus));
+		if (shot.frame(shown, current))
+		{
+			_camera->centerOnPosition(shot.focus.toTile(), false);
+			shot.after = _camera->getMapOffset();
+			return hit;
+		}
+	}
+	const bool level = shownLevel(voxel.toTile());
+	// A zoom travelling to the target may still show the muzzle. Wait for
+	// the target to enter the picture before treating that motion as a miss.
+	const bool approaching = zoom && !hit && !shot.entered && !inView(shot.focus);
+	if (!shot.follow(!approaching && level && inView(voxel), hit, current)) return false;
+	shot.focus = voxel;
+	// The optional 3DIso zoom owns its pan. The map still owns the floor.
+	if (!zoom || !level) _camera->centerOnPosition(voxel.toTile(), false);
 	shot.after = _camera->getMapOffset();
+	return true;
 }
 
 void Map::finishProjectileCamera()

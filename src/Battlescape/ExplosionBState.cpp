@@ -272,6 +272,8 @@ void ExplosionBState::init()
 			}
 			// explosion sound
 			_parent->playSound(sound);
+			if (!_tile && action != BA_SELF_DESTRUCT)
+				_parent->getMap()->projectileCamera().landed(_center, true);
 			if (_parent->getMap()->getFollowProjectile() || (_explosionCounter > 0 && !_parent->getMap()->projectileCamera().steady()))
 			{
 				_parent->getMap()->getCamera()->centerOnPosition(_center.toTile(), false);
@@ -369,7 +371,7 @@ void ExplosionBState::init()
 		{
 			Explosion *explosion = new Explosion(_center, anim, 0, false, (_hit || _psi), animFrames); // Don't burn the tile
 			explosion->setMiss(miss && (_hit || _psi)); // (OpenXcom3D: a blow or psi attack that missed: no sparks in 3D)
-			_parent->getMap()->getExplosions()->push_back(explosion);
+			_parent->getMap()->addHitAnimation(explosion);
 		}
 		if (_parent->getMap()->getFollowProjectile())
 		{
