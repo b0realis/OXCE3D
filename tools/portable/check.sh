@@ -30,9 +30,10 @@ for lib in $(needed "$B"); do
 done
 readelf -d "$B" | grep -q 'RPATH.*\[\$ORIGIN/../lib\]' || { echo "doesn't look for its libraries in ../lib (an RPATH of \$ORIGIN/../lib)"; ok=0; }
 if strings "$B" | grep -q "$HOME"; then echo "has $HOME paths in it"; ok=0; fi
-# The libraries it comes with: SDL2, sdl12-compat, SDL_image, SDL_mixer.
+# Include dynamically loaded compatibility layers in the same ABI checks.
 if [ -n "$L" ]; then
-	for name in libSDL2-2.0.so.0 libSDL-1.2.so.0 libSDL_image-1.2.so.0 libSDL_mixer-1.2.so.0; do
+	. "$(dirname "$0")/sdl_runtime.sh"
+	for name in $SDL_LIBS; do
 		f="$L/$name"
 		[ -f "$f" ] || { echo "lib/ lacks $name"; ok=0; continue; }
 		glibc_ok "$f" || ok=0

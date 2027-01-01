@@ -109,6 +109,14 @@ Check ($options -match "active: true\r?\n\s+id: xcom1" -and $options -match "act
 Check ($null -ne (Get-Process -Name openxcom -ErrorAction SilentlyContinue)) 'the game is running'
 Start-Sleep -Seconds 6
 Check (Test-Path (Join-Path $profileDir 'openxcom.log')) 'the game wrote its log in user\'
+if ($env:OX3D_SDL3 -eq '1') {
+	# Both compatibility layers load their backend at runtime. Checking
+	# the PE imports or running -version alone would miss a broken chain.
+	$modules = (Get-Process -Name openxcom).Modules.FileName
+	foreach ($dll in 'SDL.dll', 'SDL2.dll', 'SDL3.dll') {
+		Check ($modules -contains "$game\bin\$dll") "The running game loaded the packaged $dll"
+	}
+}
 Stop-Game
 $interrupted = (Get-FileHash (Join-Path $profileDir 'openxcom.log')).Hash
 

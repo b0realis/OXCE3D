@@ -4,6 +4,7 @@
 set -eu
 [ "$#" = 1 ] && [ -f "$1" ] || { echo "usage: $0 DECK.zip" >&2; exit 1; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
+. "$root/tools/portable/sdl_runtime.sh"
 expected=${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -24,7 +25,7 @@ templates="$HOME/.local/share/Steam/controller_base/templates"
 template=controller_neptune_oxc3d_deck.vdf
 mkdir -p "$templates" "$game/user/UFO"
 cp "$game/user/options.cfg" "$work/desktop.cfg"
-out=$("$game/play-deck.sh" -version)
+out=$(check_sdl_runtime "$game/play-deck.sh")
 echo "$out"
 echo "$out" | grep -F "OpenXcom3D Steam Deck 1280x800"
 echo "$out" | grep -F "OpenXcom3D build $expected"

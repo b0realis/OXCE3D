@@ -7,6 +7,21 @@ git clone https://github.com/b0realis/OXCE3D.git
 cd OXCE3D
 ```
 
+## SDL3 experiment
+
+The `Oxce3D-SDL3` branch tests SDL3 as the desktop runtime. The engine calls SDL 1.2 through [sdl12-compat](https://github.com/libsdl-org/sdl12-compat). That library and our controller code both call [sdl2-compat](https://github.com/libsdl-org/sdl2-compat), which opens SDL3. The game still uses its existing CPU and OpenGL renderers. A native SDL3 port and the SDL GPU API are outside this experiment.
+
+For a packaged build, select the runtime **before** building dependencies and keep the same setting through packaging. Run these commands in a fresh checkout.
+
+```sh
+git switch Oxce3D-SDL3
+export OX3D_SDL3=1
+```
+
+Then follow the macOS steps below or the Linux, Steam Deck or Windows cross-build in the [workflow](.github/workflows/build.yml). CI enables the experiment for all four package targets. Direct CMake and Visual Studio builds keep their usual dependencies. For a control build set `OX3D_SDL3=0` in a separate clean checkout at the same commit. Both adapters have the same SDL2 library filename. Keep each package together and use separate test profiles copied from the same starting save.
+
+The SDL3 build checks the [pinned sources](tools/sdl3.sh) by SHA-256. To see the loaded runtime on macOS or Linux, launch the executable with `SDL2COMPAT_DEBUG_LOGGING=1` and look for `talking to SDL3`. On Windows, check that the running game loads all three DLLs from its own `bin` folder. For comparisons use the same screen size, renderer, zoom, camera path and frame limit. Check mouse capture, palette changes, sound and controller input as well as frame times.
+
 ## Visual Studio 2022
 
 1. Install the **Desktop development with C++** workload with MSVC, the Windows SDK and CMake tools. The repository includes OXCE’s x64 SDL development libraries in `deps`.

@@ -10,6 +10,7 @@
 # Usage: linux_release_check.sh OpenXcom3D-<version>-linux-x86_64.tar.gz OpenXcom3D-<version>-x86_64.AppImage
 TARBALL="$1"
 APPIMAGE="$2"
+. "$(dirname "$0")/../portable/sdl_runtime.sh"
 [ -f "$TARBALL" ] && [ -f "$APPIMAGE" ] || { echo "usage: linux_release_check.sh TARBALL APPIMAGE"; exit 1; }
 failures=0
 # One check's result (its exit status, what it checks), and a count of the failed ones
@@ -25,8 +26,8 @@ tar xzf "$TARBALL" -C "$work"
 R=$(ls -d "$work"/OpenXcom3D-*-linux-x86_64)
 [ -f "$R/data/standard/OpenXcom3D/metadata.yml" ] && [ ! -e "$R/user/mods/OpenXcom3D" ]
 check $? "the portable add-on is independent of the user profile"
-out=$(LD_BIND_NOW=1 "$R/bin/openxcom" -version 2>&1); code=$?
-check $code "the game loads and says its version: $out"
+out=$(check_sdl_runtime "$R/bin/openxcom" 2>&1); code=$?
+check $code "the game loads the bundled SDL libraries and says its version: $out"
 if [ -n "${GITHUB_SHA:-}" ]; then
 	echo "$out" | grep -qF "OpenXcom3D build $GITHUB_SHA"
 	check $? "the game reports the workflow revision"
@@ -58,7 +59,7 @@ check $? "the AppImage put the mod in its profile and the starting options in it
 template=controller_neptune_oxc3d_deck.vdf
 templates="$work/userhome/.local/share/Steam/controller_base/templates"
 mkdir -p "$templates" "$work/userhome/.local/share/openxcom3d/UFO"
-run_appimage --steam-deck -version && [ -s "$templates/$template" ] &&
+check_sdl_runtime run_appimage --steam-deck && [ -s "$templates/$template" ] &&
 	expected=$(sha256sum < "$R/steamdeck/$template") &&
 	[ "$(sha256sum < "$templates/$template")" = "$expected" ]
 check $? "the AppImage installs the archive's Steam Deck template"

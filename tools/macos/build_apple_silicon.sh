@@ -3,6 +3,7 @@
 # Each revision gets its own package, assembled from current source data and documentation.
 set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/tools/sdl3.sh"
 VERSION=$(sed -n 's/^version: *//p' "$ROOT/mod/OpenXcom3D/metadata.yml")
 COMMIT=$(git -C "$ROOT" rev-parse HEAD)
 BUILD_TAG="${OX3D_BUILD_TAG:-$(git -C "$ROOT" rev-parse --short HEAD)}"
@@ -23,7 +24,7 @@ case "$TARGET" in
         ;;
     *) echo "unknown OX3D_TARGET: $TARGET" >&2; exit 1 ;;
 esac
-NAME="OpenXcom3D-$VERSION-macos-$VARIANT-$BUILD_TAG"
+NAME="OpenXcom3D-$VERSION$SDL_SUFFIX-macos-$VARIANT-$BUILD_TAG"
 R="$ROOT/release/$NAME"
 APP="$R/OpenXcom3D.app"
 C="$APP/Contents"
@@ -34,6 +35,7 @@ JOBS="${JOBS:-8}"
 [ -f "$PREFIX/lib/libSDL2-2.0.0.dylib" ] || {
     echo "Build the libraries first with the matching OX3D_TARGET (tools/macos/build_libs.sh)." >&2; exit 1;
 }
+check_sdl_prefix "$PREFIX"
 [ ! -e "$R" ] && [ ! -e "$R.zip" ] || {
     echo "Package already exists: $R; set a new OX3D_BUILD_TAG for another build." >&2; exit 1;
 }
@@ -65,16 +67,16 @@ cp "$ROOT/tools/macos/README-macOS.txt" "$ROOT/README.md" "$ROOT/OpenXcom3D_manu
     "$ROOT/docs/logo/openxcom3d_logo.png" "$R/"
 sh "$ROOT/tools/engine_patch.sh" > "$R/openxcom3d.patch"
 cp "$ROOT/LICENSE.txt" "$R/LICENSE.txt"
-for part in SDL2/LICENSE.txt sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
+for part in $SDL_LICENSES sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
     SDL_gfx/COPYING libpng/LICENSE libogg/COPYING libvorbis/COPYING; do
     cp "$PREFIX/../work/$part" "$R/licenses/$(echo "$part" | tr '/' '-')"
 done
 # Keep the launcher defaults and bundle metadata in step with the upstream macOS packager.
-python3 - "$ROOT" "$C" "$VERSION" "$VARIANT" "$COMMIT" "$TARGET" "$BUILD_TAG" <<'PY'
+python3 - "$ROOT" "$C" "$VERSION" "$VARIANT" "$COMMIT" "$TARGET" "$BUILD_TAG" "$OX3D_SDL3" <<'PY'
 import hashlib, json, plistlib, re, subprocess, sys
 from pathlib import Path
 root, contents = map(Path, sys.argv[1:3])
-version, variant, commit, target, build_tag = sys.argv[3:]
+version, variant, commit, target, build_tag, sdl3 = sys.argv[3:]
 packager = (root / 'tools/make_release_macos.sh').read_text()
 options = re.search(r'cat > "\$C/Resources/options\.cfg" <<\x27CFG\x27\n(.*?)\nCFG', packager, re.S)
 plist = re.search(r'cat > "\$C/Info\.plist" <<PLIST\n(.*?)\nPLIST', packager, re.S)
@@ -88,7 +90,7 @@ metadata.update(CFBundleDisplayName=f'OpenXcom3D {variant}',
                 OpenXcom3DSourceRevision=commit, OpenXcom3DBuildTarget=target)
 (contents / 'Info.plist').write_bytes(plistlib.dumps(metadata))
 info = {'source_commit': commit, 'version': version, 'target': target,
-        'build_tag': build_tag,
+        'build_tag': build_tag, 'sdl_runtime': 3 if sdl3 == '1' else 2,
         'source_patch_sha256': hashlib.sha256((contents.parent.parent / 'openxcom3d.patch').read_bytes()).hexdigest(),
         'architecture': 'arm64', 'optimization': ['-O3', '-flto=thin'],
         'png_arm_neon': target == 'apple-m4'}
@@ -109,7 +111,7 @@ for path in $(otool -l "$C/MacOS/openxcom" | awk '$1 == "cmd" && $2 == "LC_RPATH
     install_name_tool -delete_rpath "$path" "$C/MacOS/openxcom"
 done
 install_name_tool -add_rpath @executable_path/../Frameworks "$C/MacOS/openxcom"
-for name in libSDL-1.2.0.dylib libSDL2-2.0.0.dylib; do
+for name in $SDL_DYLIBS; do
     lib="$C/Frameworks/$name"
     cp "$PREFIX/lib/$name" "$lib"
     if [ "$(lipo -archs "$lib")" != arm64 ]; then
@@ -140,7 +142,7 @@ cat > "$R/README-M4.txt" <<'TXT'
 OpenXcom3D: Apple M4 release
 
 Game: arm64 only, -O3, -mcpu=apple-m4, ThinLTO, release symbols stripped.
-All eight bundled third-party libraries are rebuilt from the upstream pinned
+All bundled third-party libraries are rebuilt from the upstream pinned
 sources with -O3, -mcpu=apple-m4 and ThinLTO. PNG uses ARM NEON optimizations.
 Game source provenance is in BUILD-INFO.json. Any local source changes are
 included as a patch. Original assets and floating-point settings are unchanged.
@@ -165,7 +167,7 @@ OpenXcom3D: local Apple silicon release (including M5)
 
 Built from the same game source as the standard macOS release, with:
   arm64 only; -O3; ThinLTO; release symbols stripped.
-  The two bundled SDL libraries retain the upstream build settings and are
+  The bundled SDL libraries retain the upstream build settings and are
   reduced to their arm64 slices. Floating-point behavior is unchanged.
 
 This uses the compiler's baseline Apple silicon CPU target. The installed

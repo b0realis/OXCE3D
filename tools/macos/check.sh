@@ -1,15 +1,19 @@
 #!/bin/sh
 # Checks that the macOS app runs on any Mac from macOS 11 on, Apple silicon and Intel alike,
-# with nothing installed: the game and its two libraries hold both kinds of Mac, ask for no newer
+# with nothing installed: the game and its libraries hold both kinds of Mac, ask for no newer
 # macOS, need only the system's libraries and the ones inside the app (which find each other
 # there), carry no home folder paths, and the app is signed (ad hoc: Apple silicon runs nothing
 # unsigned).
 # Usage: check.sh OpenXcom3D.app
+. "$(dirname "$0")/../sdl3.sh"
 APP="$1"
 C="$APP/Contents"
 [ -x "$C/MacOS/openxcom" ] || { echo "usage: check.sh OpenXcom3D.app"; exit 1; }
 ok=1
-for f in "$C/MacOS/openxcom" "$C/Frameworks/libSDL-1.2.0.dylib" "$C/Frameworks/libSDL2-2.0.0.dylib"; do
+for lib in $SDL_DYLIBS; do
+    [ -f "$C/Frameworks/$lib" ] || { echo "Missing $lib"; exit 1; }
+done
+for f in "$C/MacOS/openxcom" "$C"/Frameworks/*.dylib; do
 	name=$(basename "$f")
 	[ -f "$f" ] || { echo "the app lacks $name"; ok=0; continue; }
 	# both kinds of Mac, and macOS 11 at most for each

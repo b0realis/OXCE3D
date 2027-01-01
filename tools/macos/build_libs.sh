@@ -11,6 +11,7 @@
 # (the automatic builds run it on GitHub's Macs).
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/tools/sdl3.sh"
 TARGET="${OX3D_TARGET:-universal}"
 case "$TARGET" in
     universal)
@@ -40,7 +41,7 @@ rm -rf "$PREFIX" "$D/work"
 mkdir -p "$SRC" "$D/work" "$PREFIX"
 
 # name, file, URL, SHA-256 (the Linux and Windows releases' sources; sdl12-compat as Windows', 1.2.74)
-SOURCES="
+SOURCES="$SDL3_SOURCES
 libpng libpng-1.6.47.tar.gz https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.47.tar.gz 631a4c58ea6c10c81f160c4b21fa8495b715d251698ebc2552077e8450f30454
 libogg libogg-1.3.5.tar.gz https://downloads.xiph.org/releases/ogg/libogg-1.3.5.tar.gz 0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664
 libvorbis libvorbis-1.3.7.tar.gz https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.gz 0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab
@@ -101,8 +102,13 @@ echo "libogg";     unpack libogg;            run_configure --disable-shared --en
 # (libvorbis's configure asks Apple's linker for a flag it dropped long ago)
 echo "libvorbis";  unpack libvorbis;         sed -i '' 's/-force_cpusubtype_ALL//g' configure
 run_configure --disable-shared --enable-static --with-ogg="$PREFIX"; make -j$JOBS > /dev/null; make install > /dev/null
-echo "SDL2";       unpack SDL2;              cmake_configure -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_TESTS=OFF -B build
-cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
+if [ "$OX3D_SDL3" = 1 ]; then
+    build_sdl3
+else
+    echo "SDL2"; unpack SDL2
+    cmake_configure -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_TESTS=OFF -B build
+    cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
+fi
 # (sdl12-compat puts the pointer at twice the place asked for on a Retina display: see the patch's own words)
 echo "sdl12-compat"; unpack sdl12-compat;         patch -p1 -s < "$ROOT/tools/macos/sdl12-compat-hidpi-warp.patch"
 grep -q "GetRendererOutputSize" src/SDL12_compat.c || { echo "sdl12-compat: the pointer patch did not apply" >&2; exit 1; }

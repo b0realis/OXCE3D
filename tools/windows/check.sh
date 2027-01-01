@@ -1,10 +1,9 @@
 #!/bin/sh
-# Checks the Windows game and the two DLLs it comes with (see configure.sh and build_libs.sh): a
-# 64-bit Windows program (no console window), loading nothing but Windows' own DLLs and SDL.dll
-# (the C++ runtime and the codecs are linked in); SDL.dll needing only Windows (it opens SDL2.dll
-# itself), SDL2.dll only Windows; and no home folder in any of them.
+# Check a 64-bit GUI executable, the SDL DLLs it loads (including via
+# LoadLibrary) and their imports. No external runtime or home folder paths.
 # Usage: check.sh EXE [DLLDIR]
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/tools/sdl3.sh"
 OBJDUMP="$ROOT/build-win64/deps/toolchain/bin/x86_64-w64-mingw32-objdump"
 E="$1"
 L="$2"
@@ -30,13 +29,17 @@ only_needs "$E" KERNEL32.dll USER32.dll GDI32.dll ADVAPI32.dll SHELL32.dll SHLWA
 	OPENGL32.dll imagehlp.dll dbghelp.dll WINMM.dll SDL.dll
 no_home "$E"
 if [ -n "$L" ]; then
-	for dll in SDL.dll SDL2.dll; do
+	for dll in $SDL_DLLS; do
 		[ -f "$L/$dll" ] || { echo "$L lacks $dll"; ok=0; continue; }
 		no_home "$L/$dll"
+		"$OBJDUMP" -p "$L/$dll" | grep -q "Magic.*PE32+" || { echo "$dll isn't 64-bit"; ok=0; }
+		if [ "$dll" = SDL.dll ]; then
+			only_needs "$L/$dll" KERNEL32.dll USER32.dll
+		else
+			only_needs "$L/$dll" KERNEL32.dll USER32.dll GDI32.dll WINMM.dll IMM32.dll ole32.dll OLEAUT32.dll \
+				VERSION.dll ADVAPI32.dll SETUPAPI.dll SHELL32.dll
+		fi
 	done
-	only_needs "$L/SDL.dll" KERNEL32.dll USER32.dll
-	only_needs "$L/SDL2.dll" KERNEL32.dll USER32.dll GDI32.dll WINMM.dll IMM32.dll ole32.dll OLEAUT32.dll VERSION.dll \
-		ADVAPI32.dll SETUPAPI.dll SHELL32.dll
 fi
-[ $ok = 1 ] && echo "windows: 64-bit, loads $(needed "$E" | grep -vi '^api-ms-win-crt' | tr '\n' ' ')(and the C runtime)${L:+, SDL.dll and SDL2.dll next to it}"
+[ $ok = 1 ] && echo "windows: 64-bit, loads $(needed "$E" | grep -vi '^api-ms-win-crt' | tr '\n' ' ')(and the C runtime)${L:+, $SDL_DLLS next to it}"
 [ $ok = 1 ]

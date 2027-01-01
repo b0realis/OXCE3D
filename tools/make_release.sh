@@ -3,9 +3,12 @@
 # Both use the same libraries, controller layouts and launchers.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/tools/sdl3.sh"
+. "$ROOT/tools/portable/sdl_runtime.sh"
 # the version: the mod's (mod/OpenXcom3D/metadata.yml)
 VERSION=$(sed -n 's/^version: *//p' "$ROOT/mod/OpenXcom3D/metadata.yml")
 [ -n "$VERSION" ] || { echo "no mod/OpenXcom3D/metadata.yml"; exit 1; }
+VERSION="$VERSION$SDL_SUFFIX"
 TARGET=${1-linux}
 case $TARGET in
     linux) BUILD="$ROOT/build" ;;
@@ -17,6 +20,7 @@ R="$ROOT/release/$NAME"
 B="$BUILD/bin"
 W="$ROOT/build/portable"
 [ -x "$B/openxcom" ] || { echo "build $BUILD first"; exit 1; }
+check_sdl_prefix "$W/prefix"
 # Exercise both launchers before replacing the output of a previous build.
 python3 "$ROOT/tools/ci/check_deck_launcher.py"
 # Validate both presentation routes before replacing a release. Builders
@@ -37,19 +41,20 @@ mkdir -p "$R/docs"
 cp "$ROOT/docs/CONTROLLERS.md" "$R/docs/"
 # without their symbol tables (the crash log only reads the exported symbols, which stay)
 strip -o "$R/bin/openxcom" "$B/openxcom"
-for lib in libSDL2-2.0.so.0 libSDL-1.2.so.0 libSDL_image-1.2.so.0 libSDL_mixer-1.2.so.0; do
+for lib in $SDL_LIBS; do
 	strip --strip-unneeded -o "$R/lib/$lib" "$W/prefix/lib/$lib"
 done
+check_sdl_runtime "$R/bin/openxcom"
 # the libraries' licences (all allow this; the game itself is GPL 3, see LICENSE in the source)
-for part in SDL2/LICENSE.txt sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
+for part in $SDL_LICENSES sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
 	SDL_gfx/COPYING zlib/LICENSE libpng/LICENSE libogg/COPYING libvorbis/COPYING; do
 	cp "$W/work/$part" "$R/licenses/$(echo "$part" | tr '/' '-')"
 done
-cat > "$R/licenses/README.txt" <<'TXT'
+cat > "$R/licenses/README.txt" <<TXT
 The libraries in lib/ (and linked into bin/openxcom), built from their unchanged sources by
 tools/portable/build_libs.sh in the OpenXcom3D repository:
 
-  SDL2 2.32.10          zlib licence        https://github.com/libsdl-org/SDL
+$SDL_NOTICE
   sdl12-compat 1.2.72   zlib licence        https://github.com/libsdl-org/sdl12-compat
   SDL_image 1.2.12      zlib licence        https://github.com/libsdl-org/SDL_image (SDL-1.2 branch)
   SDL_mixer 1.2.12      zlib licence        https://github.com/libsdl-org/SDL_mixer (SDL-1.2 branch)

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Configures build-win64 as the Windows release build, on Linux: one 64-bit openxcom.exe
-# for Windows 10 and 11 that runs as it comes, with SDL.dll and SDL2.dll next to it:
+# for Windows 10 and 11 that runs as it comes, with the SDL libraries next to it:
 # - the compiler is llvm-mingw (tools/windows/toolchain.cmake), the libraries the ones
 #   build_libs.sh made (run it first), found through their pkg-config files;
 # - SDL_image, SDL_mixer, SDL_gfx and their codecs are linked in, and so is the compiler's C++

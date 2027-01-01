@@ -2,6 +2,8 @@
 
 # OpenXcom3D
 
+> **Oxce3D-SDL3 experiment** · [Test packages](https://github.com/b0realis/OXCE3D/actions/workflows/build.yml?query=branch%3AOxce3D-SDL3) carry SDL3 under the existing engine and controller interfaces. Look for `-SDL3-` in the filename. [Build both versions and compare them](BUILDING.md#sdl3-experiment).
+
 **Oxce3D** is the official short name for OpenXcom3D. Look for **OpenXcom3D** in the Mods menu, downloads and profile folders.
 
 *A humble attempt at a wish from young days: to stand on the battlescape of* UFO: Enemy Unknown *and look around through a soldier's eyes.*

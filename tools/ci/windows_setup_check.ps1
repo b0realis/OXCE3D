@@ -39,7 +39,11 @@ Check (!(Test-Path "$old\installed.flag")) 'Portable ZIP has no install marker'
 Run-Setup $Setup "/S /IMPORT=`"$work`"" $false
 Check (!(Test-Path $app)) 'Invalid import rejected before installing'
 Run-Setup $Setup '/S'
-Check ((Get-FileHash "$old\bin\openxcom.exe").Hash -eq (Get-FileHash "$app\bin\openxcom.exe").Hash) 'Identical ZIP and installed executable'
+$binaries = 'openxcom.exe', 'SDL.dll', 'SDL2.dll'
+if ($env:OX3D_SDL3 -eq '1') { $binaries += 'SDL3.dll' }
+foreach ($file in $binaries) {
+    Check ((Get-FileHash "$old\bin\$file").Hash -eq (Get-FileHash "$app\bin\$file").Hash) "Identical ZIP and installed $file"
+}
 Check ((Test-Path "$app\data\standard\OpenXcom3D\metadata.yml") -and (Test-Path "$player\mods")) 'Bundled mod and player mods are separate'
 Check ((Get-ItemProperty $key).InstallLocation -eq $app) 'Per-user uninstall entry'
 $shell = New-Object -ComObject WScript.Shell

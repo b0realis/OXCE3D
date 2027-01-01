@@ -7,14 +7,16 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # the version: the mod's (mod/OpenXcom3D/metadata.yml)
+. "$ROOT/tools/sdl3.sh"
 VERSION=$(sed -n 's/^version: *//p' "$ROOT/mod/OpenXcom3D/metadata.yml")
 [ -n "$VERSION" ] || { echo "no mod/OpenXcom3D/metadata.yml"; exit 1; }
-NAME=OpenXcom3D-$VERSION-macos
+NAME=OpenXcom3D-$VERSION$SDL_SUFFIX-macos
 R="$ROOT/release/$NAME"
 APP="$R/OpenXcom3D.app"
 C="$APP/Contents"
 B="$ROOT/build-macos"
 D="$B/deps"
+check_sdl_prefix "$D/prefix"
 [ -x "$B/bin/openxcom" ] || { echo "build build-macos first (see tools/macos/configure.sh)"; exit 1; }
 # Hosted Macs may lack accelerated OpenGL. Check both filter routes here.
 # Run check_iso_display.py with --presentation on hardware for IOSurface.
@@ -24,13 +26,13 @@ mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources/data" "$C/Resources/mods" "$R/
 mkdir -p "$R/docs"
 cp "$ROOT/docs/CONTROLLERS.md" "$R/docs/"
 
-# The game, and SDL 1.2 (sdl12-compat) and SDL2 next to each other in Frameworks: the game finds
-# SDL 1.2 there by its library path, and sdl12-compat looks for SDL2 next to itself.
+# Each compatibility library looks for the next library beside itself.
 cp "$B/bin/openxcom" "$C/MacOS/openxcom"
-cp "$D/prefix/lib/libSDL-1.2.0.dylib" "$D/prefix/lib/libSDL2-2.0.0.dylib" "$C/Frameworks/"
+for lib in $SDL_DYLIBS; do
+    cp "$D/prefix/lib/$lib" "$C/Frameworks/$lib"
+    install_name_tool -id "@rpath/$lib" "$C/Frameworks/$lib"
+done
 chmod 755 "$C/MacOS/openxcom" "$C"/Frameworks/*.dylib
-install_name_tool -id @rpath/libSDL-1.2.0.dylib "$C/Frameworks/libSDL-1.2.0.dylib"
-install_name_tool -id @rpath/libSDL2-2.0.0.dylib "$C/Frameworks/libSDL2-2.0.0.dylib"
 built_as=$(otool -arch arm64 -L "$C/MacOS/openxcom" | awk '/libSDL-1\.2/ { print $1; exit }')
 [ "$built_as" = "@rpath/libSDL-1.2.0.dylib" ] || install_name_tool -change "$built_as" @rpath/libSDL-1.2.0.dylib "$C/MacOS/openxcom"
 # (the build's own library paths go, the app's Frameworks folder comes in)
@@ -97,16 +99,16 @@ sh "$ROOT/tools/macos/check.sh" "$APP"
 cp "$ROOT/tools/macos/README-macOS.txt" "$ROOT/README.md" "$ROOT/OpenXcom3D_manual.md" "$ROOT/docs/logo/openxcom3d_logo.png" "$R/"
 sh "$ROOT/tools/engine_patch.sh" > "$R/openxcom3d.patch"
 cp "$ROOT/LICENSE.txt" "$R/LICENSE.txt"
-for part in SDL2/LICENSE.txt sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
+for part in $SDL_LICENSES sdl12-compat/LICENSE.txt SDL_image/COPYING SDL_mixer/COPYING SDL_mixer/timidity/COPYING \
 	SDL_gfx/COPYING libpng/LICENSE libogg/COPYING libvorbis/COPYING; do
 	cp "$D/work/$part" "$R/licenses/$(echo "$part" | tr '/' '-')"
 done
-cat > "$R/licenses/README.txt" <<'TXT'
-The libraries in OpenXcom3D.app/Contents/Frameworks (libSDL2-2.0.0.dylib, libSDL-1.2.0.dylib) and
-linked into OpenXcom3D.app/Contents/MacOS/openxcom, built from their unchanged sources by
+cat > "$R/licenses/README.txt" <<TXT
+The libraries in OpenXcom3D.app/Contents/Frameworks ($SDL_DYLIBS) and
+linked into OpenXcom3D.app/Contents/MacOS/openxcom, built from pinned sources by
 tools/macos/build_libs.sh in the OpenXcom3D repository:
 
-  SDL2 2.32.10          zlib licence        https://github.com/libsdl-org/SDL
+$SDL_NOTICE
   sdl12-compat 1.2.74   zlib licence        https://github.com/libsdl-org/sdl12-compat
   SDL_image 1.2.12      zlib licence        https://github.com/libsdl-org/SDL_image (SDL-1.2 branch)
   SDL_mixer 1.2.12      zlib licence        https://github.com/libsdl-org/SDL_mixer (SDL-1.2 branch)

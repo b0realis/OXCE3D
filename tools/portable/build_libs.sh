@@ -2,8 +2,7 @@
 # Builds the libraries the self-contained release carries in lib/, so that it runs with nothing
 # installed but glibc 2.34 or newer and the system's own display, sound and graphics drivers
 # (Ubuntu 22.04 and newer, Debian 12, Fedora, Arch, the Steam Deck ...):
-# - SDL2, built to open X11, Wayland, PulseAudio (PipeWire's too) and ALSA from the system when
-#   the game starts, so it needs none of them to load;
+# - SDL2 or sdl2-compat on SDL3, with display and audio backends loaded at run time;
 # - sdl12-compat: SDL 1.2 on top of SDL2, as current distributions ship it;
 # - SDL_image 1.2 with PNG, SDL_mixer 1.2 with Ogg Vorbis and MIDI, their codecs linked in;
 # - SDL_gfx, a static library linked into the game itself.
@@ -12,15 +11,20 @@
 # make_release.sh copies lib/ from it. Sources are downloaded once into build/portable/src.
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/tools/sdl3.sh"
 P="$ROOT/tools/portable"
 W="$ROOT/build/portable"
 SRC="$W/src"
 PREFIX="$W/prefix"
 JOBS=8
+# Unlike a clean CI build, a local build can reuse a previous prefix.
+# Stop before overwriting either implementation's libSDL2-2.0.so.0.
+if [ -e "$PREFIX/lib/libSDL2-2.0.so.0" ]; then check_sdl_prefix "$PREFIX"; fi
 mkdir -p "$SRC" "$W/work" "$PREFIX"
 
 # name, file, URL, SHA-256
 SOURCES="
+$SDL3_SOURCES
 zlib zlib-1.3.1.tar.gz https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 libpng libpng-1.6.47.tar.gz https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.47.tar.gz 631a4c58ea6c10c81f160c4b21fa8495b715d251698ebc2552077e8450f30454
 libogg libogg-1.3.5.tar.gz https://downloads.xiph.org/releases/ogg/libogg-1.3.5.tar.gz 0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664
@@ -74,12 +78,25 @@ echo "libpng";     unpack libpng;            $CMAKE -DPNG_SHARED=OFF -DPNG_STATI
 	-DZLIB_LIBRARY="$PREFIX/lib/libz.a" -DZLIB_INCLUDE_DIR="$PREFIX/include" -B build > /dev/null; cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
 echo "libogg";     unpack libogg;            ./configure --prefix="$PREFIX" --disable-shared --enable-static --with-pic > /dev/null; make -j$JOBS > /dev/null; make install > /dev/null
 echo "libvorbis";  unpack libvorbis;         ./configure --prefix="$PREFIX" --disable-shared --enable-static --with-pic --with-ogg="$PREFIX" > /dev/null; make -j$JOBS > /dev/null; make install > /dev/null
-# SDL2: every backend the system provides is opened when the game starts (the *_SHARED options),
-# so the library itself needs only glibc.
-echo "SDL2";       unpack SDL2;              $CMAKE -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_TESTS=OFF -DSDL_RPATH=OFF \
-	-DSDL_X11_SHARED=ON -DSDL_WAYLAND=ON -DSDL_WAYLAND_SHARED=ON -DSDL_WAYLAND_LIBDECOR_SHARED=ON -DSDL_PULSEAUDIO_SHARED=ON -DSDL_ALSA_SHARED=ON \
-	-DSDL_KMSDRM_SHARED=ON -DSDL_PIPEWIRE_SHARED=ON -DSDL_JACK=OFF -DSDL_SNDIO=OFF -DSDL_ESD=OFF -DSDL_ARTS=OFF -DSDL_NAS=OFF -DSDL_HIDAPI_LIBUSB=OFF \
-	-DHAVE_STRLCPY=0 -DHAVE_STRLCAT=0 -DHAVE_WCSLCPY=0 -DHAVE_WCSLCAT=0 -DCMAKE_SHARED_LINKER_FLAGS="$COMPAT" -B build > /dev/null; cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
+if [ "$OX3D_SDL3" = 1 ]; then
+	# Only SDL3 needs pkg-config to see system driver headers. Load drivers
+	# dynamically. Keep glibc 2.34 by selecting SDL's string fallbacks and
+	# the older _np spelling of posix_spawn_file_actions_addchdir.
+	(
+		unset PKG_CONFIG_LIBDIR
+		cmake_configure() { $CMAKE -DCMAKE_SHARED_LINKER_FLAGS="$COMPAT" "$@"; }
+		build_sdl3 -DSDL_DEPS_SHARED=ON -DSDL_RPATH=OFF -DSDL_HIDAPI_LIBUSB=OFF \
+			-DLIBC_HAS_STRLCPY=0 -DLIBC_HAS_STRLCAT=0 -DLIBC_HAS_WCSLCPY=0 -DLIBC_HAS_WCSLCAT=0 \
+			-DLIBC_HAS_WCSTOL=0 -DHAVE_POSIX_SPAWN_FILE_ACTIONS_ADDCHDIR=0
+	)
+else
+	echo "SDL2"; unpack SDL2
+	$CMAKE -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_TESTS=OFF -DSDL_RPATH=OFF \
+		-DSDL_X11_SHARED=ON -DSDL_WAYLAND=ON -DSDL_WAYLAND_SHARED=ON -DSDL_WAYLAND_LIBDECOR_SHARED=ON -DSDL_PULSEAUDIO_SHARED=ON -DSDL_ALSA_SHARED=ON \
+		-DSDL_KMSDRM_SHARED=ON -DSDL_PIPEWIRE_SHARED=ON -DSDL_JACK=OFF -DSDL_SNDIO=OFF -DSDL_ESD=OFF -DSDL_ARTS=OFF -DSDL_NAS=OFF -DSDL_HIDAPI_LIBUSB=OFF \
+		-DHAVE_STRLCPY=0 -DHAVE_STRLCAT=0 -DHAVE_WCSLCPY=0 -DHAVE_WCSLCAT=0 -DCMAKE_SHARED_LINKER_FLAGS="$COMPAT" -B build > /dev/null
+	cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
+fi
 echo "sdl12-compat"; unpack sdl12-compat;         $CMAKE -DSDL2_INCLUDE_DIR="$PREFIX/include/SDL2" -DSDL12TESTS=OFF -DSTATICDEVEL=OFF -B build > /dev/null
 cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
 [ -f "$PREFIX/lib/pkgconfig/sdl.pc" ] || ln -sf sdl12_compat.pc "$PREFIX/lib/pkgconfig/sdl.pc"

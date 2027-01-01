@@ -2,8 +2,8 @@
 # Builds what the Windows release (64-bit, Windows 10 and 11) needs besides the game, on Linux:
 # - the compiler: llvm-mingw (Clang for Windows, with the MinGW-w64 headers and libraries),
 #   downloaded once and checked against its SHA-256;
-# - SDL2 and sdl12-compat (SDL 1.2 on top of SDL2, as in the Linux release): SDL2.dll and
-#   SDL.dll, the two DLLs that go next to the game;
+# - SDL.dll (sdl12-compat) and SDL2.dll. With OX3D_SDL3=1, SDL2.dll is
+#   sdl2-compat and loads SDL3.dll from the same directory;
 # - SDL_image 1.2 with PNG, SDL_mixer 1.2 with Ogg Vorbis and MIDI (Windows' own and TiMidity),
 #   SDL_gfx, zlib, libpng, libogg and libvorbis: static libraries, linked into the game.
 # The sources are the Linux release's (tools/portable/build_libs.sh), the same versions with the
@@ -11,6 +11,7 @@
 # libraries to prefix/. configure.sh sets up the game's build with them.
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/tools/sdl3.sh"
 D="$ROOT/build-win64/deps"
 SRC="$D/src"
 PREFIX="$D/prefix"
@@ -36,7 +37,7 @@ export PATH="$TC/bin:$PATH"
 # The libraries' sources (name, file, URL, SHA-256): the Linux release's (tools/portable/build_libs.sh),
 # but sdl12-compat 1.2.74, the bugfix release of 1.2.72 for Windows: 1.2.72's SDL.dll crashes there
 # when SDL_VIDEODRIVER isn't set (strcmp of NULL in SDL_InitSubSystem)
-SOURCES="
+SOURCES="$SDL3_SOURCES
 zlib zlib-1.3.1.tar.gz https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 libpng libpng-1.6.47.tar.gz https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.47.tar.gz 631a4c58ea6c10c81f160c4b21fa8495b715d251698ebc2552077e8450f30454
 libogg libogg-1.3.5.tar.gz https://downloads.xiph.org/releases/ogg/libogg-1.3.5.tar.gz 0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664
@@ -87,8 +88,19 @@ echo "libpng";     unpack libpng;            $CMAKE -DPNG_SHARED=OFF -DPNG_STATI
 	-DZLIB_LIBRARY="$PREFIX/lib/libz.a" -DZLIB_INCLUDE_DIR="$PREFIX/include" -B build > /dev/null; cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
 echo "libogg";     unpack libogg;            ./configure $CONFIGURE --disable-shared --enable-static > /dev/null; make -j$JOBS > /dev/null; make install > /dev/null
 echo "libvorbis";  unpack libvorbis;         ./configure $CONFIGURE --disable-shared --enable-static --with-ogg="$PREFIX" > /dev/null; make -j$JOBS > /dev/null; make install > /dev/null
-echo "SDL2";       unpack SDL2;              $CMAKE -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_TESTS=OFF -B build > /dev/null
-cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
+if [ "$OX3D_SDL3" = 1 ]; then
+	# Keep the C++ runtime inside SDL3.dll, just as we do for the game.
+	cmake_configure() {
+		# Release DLLs ship stripped. Avoid emitting DWARF for the large
+		# compatibility translation unit under LLVM-MinGW.
+		$CMAKE -DCMAKE_SHARED_LINKER_FLAGS=-static -DHAVE_GDWARF_4=OFF "$@" > /dev/null
+	}
+	build_sdl3
+else
+	echo "SDL2"; unpack SDL2
+	$CMAKE -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF -DSDL_TESTS=OFF -B build > /dev/null
+	cmake --build build -j$JOBS > /dev/null; cmake --install build > /dev/null
+fi
 # (sdl12-compat links SDL.dll with GCC's libgcc, for what the compiler calls by itself: Clang's
 # own library of those, compiler-rt's builtins, stands in for it)
 mkdir -p "$D/work/libgcc"; cp "$(ls "$TC"/lib/clang/*/lib/windows/libclang_rt.builtins-x86_64.a)" "$D/work/libgcc/libgcc.a"
