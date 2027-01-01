@@ -465,6 +465,8 @@ void ProjectileFlyBState::init()
 				const Position aim = _action.type == BA_LAUNCH && !_action.waypoints.empty() ? _action.waypoints.back() : _action.target;
 				map->projectileCamera().begin(Options::battleProjectileCamera, fixed, isPlayer && !reactionShoot, aim);
 			}
+			// Count discharges across both hands, never the pellets in one shell.
+			map->projectileCamera().newRound(nextGun() < 0);
 		}
 		else if (map->isAltPressed() || noFollow)
 		{
@@ -1204,7 +1206,11 @@ bool ProjectileFlyBState::resolveContact(Round &round, bool last)
 		return false;
 	if (round.special && (ammo->getSpawnUnit() || ammo->getSpawnItem()))
 		_aftermath.spawns.push_back({pos.before.toTile(), attack});
-	if (!round.tracked && !blast)
+	// Only the representative path from each gun can pull the view. A
+	// piercing round reaches this point only after its last crossing.
+	if (round.tracked)
+		_parent->getMap()->projectileCamera().landed(pos.last, blast);
+	else if (!blast)
 		FirstPerson::pelletLanded(_parent->getSave()->getBattleState(), pos.last, round.path->getPosition(-12),
 			round.impact, attack.weapon_item, attack.damage_item);
 	showPelletHit(shell, pos.last, blast, power, last);
@@ -1364,7 +1370,8 @@ void ProjectileFlyBState::think()
 		&& !_action.actor->isOut()
 		&& (hasFloor || unitCanFly))
 	{
-		createNewProjectile(gun);
+		if (createNewProjectile(gun))
+			_parent->getMap()->projectileCamera().newRound(nextGun() < 0);
 		if (!_parent->getMap()->projectileCamera().steady() && _action.cameraPosition.z != -1)
 		{
 			_parent->getMap()->getCamera()->setMapOffset(_action.cameraPosition);

@@ -218,10 +218,15 @@ int main(int argc, char **argv) try
 		cost += FirstPerson::dualWieldCharge(action.Time, BattleActionCost(action.dualType, actor, action.dualWeapon).Time);
 	// Apply after profile initialization so the preset cannot reset instant flight.
 	Options::fpsPelletsInFlight = skip >= 0;
+	Options::battleProjectileCamera = ProjectileCamera::Smart;
 	RNG::setSeed(10001);
 	queue->statePushFront(new ProjectileFlyBState(queue, action));
 	require(map->getProjectile() && map->getPellets().size() == (pellets > 1 ? 6 : 0), "Wrong projectile count");
 	require(bool(map->getPartnerProjectile()) == (akimbo && !alternating), "Wrong partner projectile");
+	// A shell or a simultaneous pair is one discharge. The short rifle
+	// magazine must not end camera tracking while the pistol is still firing.
+	const auto &shot = map->projectileCamera();
+	require(shot.burst == burst && shot.lastRound == !burst, "Wrong camera burst at launch");
 	const Uint32 now = SDL_GetTicks();
 	require(map->dischargeAge(actor->getId(), now) != ~Uint32(0), "No recoil cue for the shooter");
 	require(map->dischargeAge(target->getId(), now) == ~Uint32(0), "Recoil cue leaked to the target");
@@ -232,6 +237,8 @@ int main(int argc, char **argv) try
 	while (!queue->getStates().empty())
 	{
 		require(++ticks < 500, "Stalled projectile");
+		if (burst && !flightDone())
+			require(shot.burst && shot.lastRound == (rounds.getAmmoQuantity() == 12 - partnerShots), "Wrong last hand for the camera");
 		render();
 		if (gpu)
 		{
