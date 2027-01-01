@@ -723,6 +723,23 @@ int main(int argc,char **argv){try{
  (keyboard->*member(Edit{}))->setText("Discard this");button(joy,PadB,1);tick();require(top()==state&&state->field->getText()=="Aquanaut1","Cancel preserves original text");initTop();button(joy,PadB,0);tick();tick();
  state->field->setConstraint(TEC_NUMERIC_POSITIVE);require(!state->field->acceptControllerText("-8",false),"numeric constraints reject signs");require(state->field->acceptControllerText("123",false),"numeric constraints accept digits");require(!state->field->acceptControllerText(std::string(300,'1'),false),"field width rejects oversized draft");
  state->field->setConstraint(TEC_NONE);require(state->field->acceptControllerText("Caf\xc3\xa9",false),"existing Unicode field input preserved");
+ // A printable key produces a physical event and one committed UTF-8 string.
+ // A search listener must not see an empty field between those two events.
+ {
+  const auto keyboard=Options::keyboardMode;
+  Options::keyboardMode=KEYBOARD_ON;
+  const auto initial=state->field->getText();
+  state->field->setText("");state->field->setFocus(true);
+  const int edits=state->changes;
+  SDL_Event letter{};letter.type=SDL_EVENT_KEY_DOWN;letter.key.key=SDLK_C;
+  game.dispatchControllerEvent(letter);
+  require(state->changes==edits && state->field->getText().empty(),"printable key waits for committed text");
+  SDL_Event text{};text.type=SDL_EVENT_TEXT_INPUT;text.text.text="Caf\xc3\xa9";
+  game.dispatchControllerEvent(text);
+  require(state->changes==edits+1 && state->field->getText()==text.text.text,"UTF-8 commit edits exactly once");
+  state->field->setFocus(false);state->field->setText(initial);
+  Options::keyboardMode=keyboard;
+ }
  state->capture=true;tick();tick();axis(joy,1,-22000);tick();require(controllerAxis(1)<-.4,"forward analog movement");
  // A second pad can already be present when the playing pad disconnects.
  SDL_JoystickID second=attach();require(second && second!=device && SDL_IsGamepad(second),"second virtual gamepad");

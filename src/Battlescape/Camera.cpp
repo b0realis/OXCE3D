@@ -246,7 +246,7 @@ void Camera::keyboardPress(Action *action, State *)
 		return;
 	}
 
-	int key = action->getDetails()->key.key;
+	const SDL_Keycode key = action->getDetails()->key.key;
 	int scrollSpeed = Options::battleScrollSpeed;
 	if (key == Options::keyBattleLeft)
 	{
@@ -288,7 +288,7 @@ void Camera::keyboardRelease(Action *action, State *)
 		return;
 	}
 
-	int key = action->getDetails()->key.key;
+	const SDL_Keycode key = action->getDetails()->key.key;
 	if (key == Options::keyBattleLeft)
 	{
 		_scrollKeyX = 0;

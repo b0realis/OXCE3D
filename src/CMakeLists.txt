@@ -756,13 +756,25 @@ if(WIN32)
   add_custom_command(TARGET openxcom POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:openxcom>"
     VERBATIM)
-  install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION bin)
+  install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION "${CMAKE_INSTALL_BINDIR}")
 else()
   add_custom_command(TARGET openxcom POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/lib"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>"
       "${CMAKE_BINARY_DIR}/lib/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>"
     VERBATIM)
+  if(NOT (APPLE AND CREATE_BUNDLE))
+    # A standalone cmake --install must carry the same runtime as the ZIP.
+    install(FILES "${CMAKE_BINARY_DIR}/lib/$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>"
+      DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    if(NOT CMAKE_INSTALL_RPATH)
+      if(APPLE)
+        set_property(TARGET openxcom PROPERTY INSTALL_RPATH "@executable_path/../${CMAKE_INSTALL_LIBDIR}")
+      else()
+        set_property(TARGET openxcom PROPERTY INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+      endif()
+    endif()
+  endif()
 endif()
 
 if(MSVC)

@@ -113,6 +113,22 @@ void Screen::configureWindow(int width, int height)
 	SDL_Window *window = getWindow();
 	const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
 	const bool fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+	if (Options::fullscreen && (!fullscreen || width != _width || height != _height))
+	{
+		// SDL defaults to desktop fullscreen. Request exclusive mode only for
+		// an exact, supported alternative. Never round a custom window size up.
+		const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+		const SDL_DisplayMode *desktop = SDL_GetDesktopDisplayMode(display);
+		SDL_DisplayMode mode{};
+		const bool exclusive = desktop && (width != desktop->w || height != desktop->h)
+			&& SDL_GetClosestFullscreenDisplayMode(display, width, height, 0, true, &mode)
+			&& mode.w == width && mode.h == height;
+		if (!SDL_SetWindowFullscreenMode(window, exclusive ? &mode : nullptr))
+		{
+			Log(LOG_WARNING) << "Display mode change failed: " << SDL_GetError();
+			SDL_SetWindowFullscreenMode(window, nullptr);
+		}
+	}
 	if (fullscreen != Options::fullscreen && !SDL_SetWindowFullscreen(window, Options::fullscreen))
 	{
 		Log(LOG_WARNING) << "Fullscreen change failed: " << SDL_GetError();
@@ -338,6 +354,7 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 	// palette and filter changes. Only changing presentation backend needs a new one.
 	const bool replace = !_window || bool(_context) != useOpenGL();
 	const bool resumeInput = replace && _window && SDL_TextInputActive(getWindow());
+	const bool resumeLook = replace && _window && SDL_GetWindowRelativeMouseMode(getWindow());
 	if (replace)
 	{
 		closeWindow();
@@ -358,6 +375,7 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 	}
 	if (replace || resetVideo) configureWindow(width, height);
 	if (resumeInput) SDL_StartTextInput(getWindow());
+	if (resumeLook) SDL_SetWindowRelativeMouseMode(getWindow(), true);
 	if (!SDL_GetWindowSize(getWindow(), &_width, &_height)) throw Exception(SDL_GetError());
 
 	_baseWidth = Options::baseXResolution;

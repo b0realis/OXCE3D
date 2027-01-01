@@ -1048,7 +1048,7 @@ void InventoryState::btnGlobalEquipmentLayoutClick(Action *action)
 	// SDLK_0 = 48, SDLK_1 = 49, SDLK_9 = 57
 	// SDLK_0 selects the 10-th inventory layout
 	// by repeating a key you can load a layout from the next decade
-	const int sym = action->getDetails()->key.key;
+	const SDL_Keycode sym = action->getDetails()->key.key;
 	const int layout_no = (sym == 48) ? 10 : sym - 48;
 
 	if (sym == _prev_key && !_game->isCtrlPressed())

@@ -223,8 +223,8 @@ jobs:
           fetch-depth: 0
       - name: Game
         run: sh tools/macos/configure.sh && cmake --build build-macos -j "$(sysctl -n hw.ncpu)"
-      - name: SDL3 mixer channels and streaming
-        run: sh tools/ci/check_native_audio.sh build-macos
+      - name: Native SDL3 mixer and input
+        run: sh tools/ci/check_native_sdl.sh build-macos
       - name: The app
         run: sh tools/make_release_macos.sh
       # The game starts (its Apple silicon half here, its Intel half under Rosetta), and the

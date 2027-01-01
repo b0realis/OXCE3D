@@ -468,7 +468,7 @@ void BaseInfoState::handleKeyPress(Action *action)
 			Options::keyBaseSelect7,
 			Options::keyBaseSelect8
 		};
-		int key = action->getDetails()->key.key;
+		const SDL_Keycode key = action->getDetails()->key.key;
 		for (size_t i = 0; i < _game->getSavedGame()->getBases()->size(); ++i)
 		{
 			if (key == baseKeys[i])

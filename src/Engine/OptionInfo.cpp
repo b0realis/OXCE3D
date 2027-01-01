@@ -40,8 +40,13 @@ constexpr SDL_Keycode specialKeys[] = {
 	SDLK_PRINTSCREEN, SDLK_SYSREQ, SDLK_CANCEL, SDLK_MENU, SDLK_POWER, 0x20ac, SDLK_UNDO
 };
 
-SDL_Keycode bindingKey(unsigned value)
+// Some Unicode keys share a number with a legacy shortcut (U+010D and
+// keypad minus are both 269). Tag only those literals, below SDL's key masks.
+constexpr unsigned literalKey = 1u << 28;
+
+constexpr SDL_Keycode bindingKey(unsigned value)
 {
+	if (value >= literalKey && value < SDLK_EXTENDED_MASK) return value - literalKey;
 	if (value == 12) return SDLK_CLEAR;
 	if (value == 19) return SDLK_PAUSE;
 	const unsigned index = value - 256;
@@ -49,14 +54,21 @@ SDL_Keycode bindingKey(unsigned value)
 	return value;
 }
 
-int bindingNumber(SDL_Keycode key)
+constexpr int bindingNumber(SDL_Keycode key)
 {
 	if (key == SDLK_CLEAR) return 12;
 	if (key == SDLK_PAUSE) return 19;
+	if (bindingKey(key) != key) return static_cast<int>(literalKey + key);
 	if (key < 256) return static_cast<int>(key);
-	const auto it = std::find(std::begin(specialKeys), std::end(specialKeys), key);
-	return it == std::end(specialKeys) ? static_cast<int>(key) : 256 + int(it - specialKeys);
+	for (unsigned i = 0; i < std::size(specialKeys); ++i)
+		if (specialKeys[i] == key) return 256 + i;
+	return static_cast<int>(key);
 }
+
+static_assert(bindingKey(97) == SDLK_A && bindingKey(256) == SDLK_KP_0 && bindingKey(273) == SDLK_UP);
+static_assert(bindingKey(293) == SDLK_F12 && bindingKey(304) == SDLK_LSHIFT && bindingKey(316) == SDLK_PRINTSCREEN);
+static_assert(bindingKey(269) == SDLK_KP_MINUS && bindingNumber(SDLK_KP_MINUS) == 269);
+static_assert(bindingKey(bindingNumber(U'\u010d')) == U'\u010d');
 }
 
 

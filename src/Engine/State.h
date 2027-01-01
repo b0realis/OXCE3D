@@ -55,6 +55,7 @@ protected:
 	std::vector<Surface*> _surfacesOwned;
 	bool _screen;
 	bool _soundPlayed;
+	bool _hasTextFields = false;
 	InteractiveSurface *_modal;
 	RuleInterface *_ruleInterface;
 	RuleInterface *_ruleInterfaceParent;

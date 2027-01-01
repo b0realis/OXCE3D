@@ -15,7 +15,9 @@ The game calls SDL3 directly. [NativeSDL.cmake](cmake/NativeSDL.cmake) pins and 
 
 For a separate test profile, copy your data, mods and saves into a temporary directory. Launch with `-user /path/to/profile/ -cfg /path/to/profile/`. The usual launchers can share your existing profile. Use the portable Windows ZIP for comparisons because Setup updates the installed game. The options reader translates existing numeric key bindings and saves shared keys in the original numbering. Keep a backup before trying the experiment.
 
-To verify the runtime, run `python3 tools/ci/sdl3_smoke.py build-macos/lib` or substitute your Linux build's lib directory. On macOS, `otool -L build-macos/bin/openxcom` should list only one SDL library, `@rpath/libSDL3.0.dylib`. For linked tests, run `sh tools/ci/check_native_audio.sh build-macos` and `python3 tools/ci/check_iso_display.py build-macos --filters`. Use `--presentation` on a Mac with hardware OpenGL. The [workflow](.github/workflows/build.yml) also builds Linux, Steam Deck, Windows and the universal macOS app.
+To verify the runtime, run `python3 tools/ci/sdl3_smoke.py build-macos/lib` or substitute your Linux build's lib directory. On macOS, `otool -L build-macos/bin/openxcom` should list only one SDL library, `@rpath/libSDL3.0.dylib`. For linked tests, run `sh tools/ci/check_native_sdl.sh build-macos` and `python3 tools/ci/check_iso_display.py build-macos --filters`. Use `--presentation` on a Mac with hardware OpenGL. The [workflow](.github/workflows/build.yml) also builds Linux, Steam Deck, Windows and the universal macOS app.
+
+See the [three-way Apple M4 performance and gameplay comparison](docs/SDL3-M4.md) for measured frame times, test conditions and known limitations.
 
 ## Visual Studio 2022
 
