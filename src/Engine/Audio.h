@@ -12,6 +12,8 @@ void shutdown();
 MIX_Mixer *mixer();
 MIX_Track *music();
 const SDL_AudioSpec &sampleFormat();
+/// Predecode a sound effect and close its stream, including on failure.
+MIX_Audio *loadEffect(SDL_IOStream *source);
 
 /// OXCE addresses channels by number. Keep those stable when the 3D views add tracks.
 int channels();

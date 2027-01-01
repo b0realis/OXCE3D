@@ -46,7 +46,7 @@ Sound::UniqueSoundPtr Sound::NewSound(MIX_Audio* sound)
  */
 void Sound::load(const std::string &filename) {
 	auto rw = FileMap::getRWops(filename);
-	auto s = NewSound(MIX_LoadAudio_IO(Audio::mixer(), rw, true, true));
+	auto s = NewSound(Audio::loadEffect(rw));
 	if (!s)
 	{
 		Log(LOG_ERROR) << "Sound::load(" << filename << "): mix error=" << SDL_GetError();
@@ -61,7 +61,7 @@ void Sound::load(const std::string &filename) {
  * @param rw SDL_IOStream of the sound data.
  */
 void Sound::load(SDL_IOStream *rw) {
-	auto s = NewSound(MIX_LoadAudio_IO(Audio::mixer(), rw, true, true));
+	auto s = NewSound(Audio::loadEffect(rw));
 	if (!s)
 	{
 		Log(LOG_ERROR) << "Sound::load(data): mix error=" << SDL_GetError();

@@ -46,3 +46,9 @@ The terrain, units and gameplay random number state matched across all builds fo
 Across UFO, TFTD and ten mod profiles, 5,232 sprite measurements and 1,374 reference images matched. All 72 combat cases matched both controls across Classic ISO, 3DIso and first person, including damage, stun, experience and final gameplay random state.
 
 One existing difference deserves separate investigation. Comparing skipped with animated projectiles **within** each build changed stun and final random state in eight of twelve weapon and distance combinations, and health loss in seven. This happened with both controls as well as native SDL3. We kept projectile rules unchanged for this comparison.
+
+## Sound and startup
+
+The timing runs used muted sound. Separate tests with a dummy output device exercised the mixer and the actual campaign launchers. The native sound loader decoded 961 WAV and AIFF files from X-Piratez, The X-Com Files and TWoTS with finite durations. It lets the game control effect repetition, including for files with embedded sampler loops. The automated test uses synthetic samples.
+
+All twelve profiles reached the main menu. Eleven had no logged errors. The tested Bureau 11 archive reported the same four invalid reload sounds and two invalid gadget images on phase 1 and phase 2. Three of the files named `reload.wav` contain PNG data. No mod files were changed. These checks cover resource loading and playback logic. Speaker output and physical Steam Deck input still need hands-on testing.

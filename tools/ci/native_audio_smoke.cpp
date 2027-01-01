@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Run with tools/ci/check_native_audio.sh BUILD. No game data or speakers needed.
+// Run with tools/ci/check_native_sdl.sh BUILD. No game data or speakers needed.
 #include "Audio.h"
 #include <atomic>
 #include <cstdio>
@@ -30,9 +30,40 @@ static void SDLCALL fill(void *data, SDL_AudioStream *stream, int additional, in
 	static_cast<std::atomic<bool> *>(data)->store(true);
 }
 
+static void legacyEffects()
+{
+	// Eight silent samples, with an understated outer size as in UFO SAMPLE2.CAT.
+	Uint8 wav[52 + 68] = {
+		'R','I','F','F', 36,0,0,0, 'W','A','V','E', 'f','m','t',' ', 16,0,0,0,
+		1,0,1,0, 17,43,0,0, 17,43,0,0, 1,0,8,0, 'd','a','t','a', 8,0,0,0,
+		128,128,128,128,128,128,128,128, 's','m','p','l', 60,0,0,0
+	};
+	auto checkEffect = [](const Uint8 *data, size_t size, int frames, const char *name) {
+		auto *effect = Audio::loadEffect(SDL_IOFromConstMem(data, size));
+		check(effect && MIX_GetAudioDuration(effect) == frames, name);
+		Audio::release(effect);
+	};
+	checkEffect(wav, 52, 8, "short RIFF length");
+	check(wav[4] == 36, "preserve the original sound bank");
+	wav[4] = sizeof(wav) - 8;
+	wav[60 + 28] = 1; // One infinite sampler loop from frame 0 to frame 7.
+	wav[60 + 36 + 12] = 7;
+	checkEffect(wav, sizeof(wav), 8, "effect ignores embedded loop");
+
+	// Three silent frames. FORM counts the missing final padding byte.
+	const Uint8 aiff[] = {
+		'F','O','R','M', 0,0,0,50, 'A','I','F','F', 'C','O','M','M', 0,0,0,18,
+		0,1, 0,0,0,3, 0,8, 64,12,172,68,0,0,0,0,0,0,
+		'S','S','N','D', 0,0,0,11, 0,0,0,0, 0,0,0,0, 0,0,0
+	};
+	checkEffect(aiff, sizeof(aiff), 3, "missing AIFF padding");
+	check(!Audio::loadEffect(SDL_IOFromConstMem(aiff, 12)), "reject truncated audio");
+}
+
 int main()
 {
 	check(SDL_Init(0) && Audio::open(44100, 16, 512), "open mixer");
+	legacyEffects();
 	const auto spec = Audio::sampleFormat();
 	Sint16 samples[44100 * 2] = {};
 	auto *sound = MIX_LoadRawAudioNoCopy(Audio::mixer(), samples, sizeof samples, &spec, false);

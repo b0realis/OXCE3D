@@ -85,6 +85,58 @@ void shutdown()
 MIX_Mixer *mixer() { return output; }
 MIX_Track *music() { return score; }
 const SDL_AudioSpec &sampleFormat() { return samples; }
+
+MIX_Audio *loadEffect(SDL_IOStream *source)
+{
+	if (!source) return nullptr;
+	Uint8 header[12] = {};
+	SDL_ReadIO(source, header, sizeof(header));
+	SDL_SeekIO(source, 0, SDL_IO_SEEK_SET);
+
+	// SDL's WAV reader accepts the original UFO banks' short RIFF sizes and
+	// skips stale metadata after the samples. Pass just the PCM to the mixer
+	// so only OXCE requests loops (X-Piratez tank sounds embed an infinite one).
+	if (!SDL_memcmp(header, "RIFF", 4) && !SDL_memcmp(header + 8, "WAVE", 4))
+	{
+		SDL_AudioSpec spec{};
+		Uint8 *pcm = nullptr;
+		Uint32 length = 0;
+		if (SDL_LoadWAV_IO(source, false, &spec, &pcm, &length))
+		{
+			SDL_CloseIO(source);
+			auto *effect = MIX_LoadRawAudioNoCopy(output, pcm, length, &spec, true);
+			if (!effect) SDL_free(pcm);
+			return effect;
+		}
+		SDL_SeekIO(source, 0, SDL_IO_SEEK_SET);
+	}
+
+	// Some old AIFFs count a missing final pad byte. Correct only the
+	// container length on a private copy, preserving the exact frame count.
+	if (!SDL_memcmp(header, "FORM", 4) && !SDL_memcmp(header + 8, "AIFF", 4))
+	{
+		Uint32 length;
+		SDL_memcpy(&length, header + 4, sizeof(length));
+		const Sint64 size = SDL_GetIOSize(source);
+		if (size % 2 && size >= 12 && SDL_Swap32BE(length) == size - 7)
+		{
+			size_t actual = 0;
+			auto *bytes = static_cast<Uint8 *>(SDL_LoadFile_IO(source, &actual, true));
+			if (!bytes || actual != size_t(size))
+			{
+				SDL_free(bytes);
+				return nullptr;
+			}
+			length = SDL_Swap32BE(Uint32(size - 8));
+			SDL_memcpy(bytes + 4, &length, sizeof(length));
+			auto *effect = MIX_LoadAudio_IO(output, SDL_IOFromConstMem(bytes, actual), true, true);
+			SDL_free(bytes);
+			return effect;
+		}
+	}
+	return MIX_LoadAudio_IO(output, source, true, true);
+}
+
 int channels() { return int(effects.size()); }
 void reserve(int count) { reserved = count; }
 int uiChannel() { return available(1, 3); }
