@@ -4432,6 +4432,7 @@ void FirstPersonView::drawUnits()
 						}
 					}
 				}
+				if (!isoNoDistanceCull()) FirstPerson::cleanSpriteEdges(unit, *_spriteBuffer);
 			}
 			if (fading) tintFading(unit, fadeTinted); // (its burst's colour coming over it, see fadeObliterated)
 			tintCharred(charShare);

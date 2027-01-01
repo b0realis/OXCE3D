@@ -2801,6 +2801,11 @@ void BattlescapeGenerator::generateMap(const std::vector<MapScript*> *script, co
 	}
 	_save->setAmbientVolume(_terrain->getAmbientVolume());
 
+	// Reserve the full height up front. The map loader must still reject
+	// any oversized block instead of clipping it or its route nodes.
+	if (_terrain->getName() == "ORK_BASE")
+		_mapsize_z = _mod->getFirstPerson().deploymentHeight(_save->getMissionType(), _mapsize_z);
+
 	// set up our map generation vars
 	_dummy = new MapBlock("dummy");
 
