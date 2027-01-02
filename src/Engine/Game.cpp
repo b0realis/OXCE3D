@@ -119,6 +119,17 @@ Game::Game(const std::string &title) : _screen(0), _cursor(0), _lang(0), _save(0
 	_timeOfLastFrame = 0;
 }
 
+/// A state can pop itself during an event. Destroy it only outside dispatch.
+static void deletePoppedStates(std::list<State*> &pending)
+{
+	while (!pending.empty())
+	{
+		State *state = pending.back();
+		pending.pop_back();
+		delete state;
+	}
+}
+
 /**
  * Deletes the display screen, cursor, states and shuts down all the SDL subsystems.
  */
@@ -128,6 +139,9 @@ Game::~Game()
 	Sound::stop();
 	Music::stop();
 
+	// Quitting can skip the next frame. Join any popped map's upscaler
+	// while the battlescape and its shared sprite caches are still alive.
+	deletePoppedStates(_deleted);
 	for (auto* state : _states)
 	{
 		delete state;
@@ -166,12 +180,7 @@ void Game::run()
 	while (!_quit)
 	{
 		Uint32 frameDrawnIn = 0; // OpenXcom3D: how long this pass's frame took to draw (see the rest below)
-		// Clean up states
-		while (!_deleted.empty())
-		{
-			delete _deleted.back();
-			_deleted.pop_back();
-		}
+		deletePoppedStates(_deleted);
 
 		// Initialize active state
 		if (!_init)

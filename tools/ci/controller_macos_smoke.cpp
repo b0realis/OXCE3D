@@ -665,9 +665,16 @@ static void checkGameplayPresets()
  require(!fpsKillFeed && fpsMinimap==3 && fpsIsoFlashlight==1,"custom preset survives cycling");
 }
 
-int main(int argc,char **argv){try{
- SDL_SetHint(SDL_HINT_VIDEO_DRIVER,"dummy");SDL_SetHint(SDL_HINT_AUDIO_DRIVER,"dummy");
- CrossPlatform::processArgs(argc,argv);if(!Options::init())return 1;
+// This test drives the UI without Game::run(). Track the two popped tactical
+// maps through an invisible child so a leaked map fails even if its worker
+// happens to be idle when the process exits.
+struct MapLifetimeProbe final : Surface {
+ int &released;
+ explicit MapLifetimeProbe(int &count) : Surface(1,1), released(count) {}
+ ~MapLifetimeProbe() override { ++released; }
+};
+
+static void checkController(int &releasedMaps) {
  Options::displayWidth=1280;Options::displayHeight=800;Options::baseXResolution=640;Options::baseYResolution=400;
  Options::useOpenGL=Options::fullscreen=false;Options::fpsTrueColor=false;Options::mute=true;Options::oxceRawScreenShots=false;
  Game game("Controller validation");State::setGamePtr(&game);Options::updateMods();game.loadMods();game.loadLanguages();
@@ -1262,6 +1269,7 @@ int main(int argc,char **argv){try{
   key(SDLK_M,true);
   if(mode->isActive())key(SDLK_M,false);
   require(dynamic_cast<FirstPersonMapState*>(top())!=nullptr,"L4 opens tactical map");initTop();
+  top()->preAdd(new MapLifetimeProbe(releasedMaps));
   top()->think();game.getScreen()->clear();top()->blit();game.getScreen()->flip();game.getScreen()->screenshot("tactical-range.png");
   key(SDLK_M,false);tick();key(SDLK_M,true);require(top()==bs,"L4 closes tactical map");
   initTop();key(SDLK_M,false);settle();
@@ -1505,5 +1513,14 @@ int main(int argc,char **argv){try{
  require(tapOption("Gameplay")=="XMbl" && Options::fpsIsoFlashlight==2 && Options::fpsObstacleFlash,
          "XMbl menu uses cursor lamp and obstacle flash");
  game.popState();initTop();
- SDL_DetachVirtualJoystick(device);SDL_CloseJoystick(joy);closeControllers();SDL_QuitSubSystem(SDL_INIT_GAMEPAD);std::cout<<"CONTROLLER_INTEGRATION_OK"<<std::endl;
+ SDL_DetachVirtualJoystick(device);SDL_CloseJoystick(joy);closeControllers();SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+}
+
+int main(int argc,char **argv){try{
+ SDL_SetHint(SDL_HINT_VIDEO_DRIVER,"dummy");SDL_SetHint(SDL_HINT_AUDIO_DRIVER,"dummy");
+ CrossPlatform::processArgs(argc,argv);if(!Options::init())return 1;
+ int releasedMaps=0;
+ checkController(releasedMaps);
+ require(releasedMaps==2,"shutdown releases both popped maps without another frame");
+ std::cout<<"CONTROLLER_INTEGRATION_OK"<<std::endl;
  }catch(const std::exception &e){std::cerr<<"FAIL "<<e.what()<<std::endl;return 1;}return 0;}
