@@ -79,6 +79,7 @@ private:
 	// traced as each round is fired, flying beside it, and hitting as it lands; with their impacts
 	std::vector<std::pair<Projectile*, int>> _pellets, _partnerPellets; // (the other gun's, a shotgun in the other hand)
 	bool _pelletsFly = false, _partnerPelletsFly = false;
+	bool _skipGroup = false; // Fast-forward only the current shot, even in a burst.
 	void createPellets();
 	void tracePellets(const BattleAction &action, BattleItem *ammo, const Position &target, const Projectile &round, std::vector<std::pair<Projectile*, int>> &into);
 	Explosion *pelletLands(Projectile *proj, int impact, const BattleActionAttack &attack, int offset);
