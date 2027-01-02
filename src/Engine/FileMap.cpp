@@ -589,6 +589,25 @@ static VFSLayer* MappedVFSLayersAdd(std::unique_ptr<VFSLayer>&& layer)
 
 	throw Exception("MappedVFSLayersAdd(): fail");
 }
+
+// Standard mods load first. An older OpenXcom3D copy in the player's
+// profile is expected after an upgrade, whether it is a directory or a ZIP.
+static bool alreadyMapped(const ModInfo &candidate, const std::string &context)
+{
+	const auto it = ModsAvailable.find(candidate.getId());
+	if (it == ModsAvailable.end()) return false;
+	if (candidate.getId() == "OpenXcom3D")
+	{
+		Log(LOG_WARNING) << "OpenXcom3D: using " << it->second->modInfo.getPath()
+			<< ", ignoring duplicate " << candidate.getPath();
+	}
+	else
+	{
+		Log(LOG_ERROR) << context << "modId " << candidate.getId() << " already mapped in, skipping " << candidate.getPath();
+	}
+	return true;
+}
+
 static void ModsAvailableAdd(std::unique_ptr<ModRecord>&& mrec)
 {
 	auto [it, ok] = ModsAvailable.insert(std::make_pair(mrec->modInfo.getId(), mrec.get()));
@@ -789,11 +808,7 @@ static void mapZippedMod(mz_zip_archive *zip, const std::string& zipfname, const
 	}
 	auto mrec = std::make_unique<ModRecord>(modpath);
 	mrec->modInfo.load(reader);
-	auto mri = ModsAvailable.find(mrec->modInfo.getId());
-	if (mri != ModsAvailable.end()) {
-		Log(LOG_ERROR) << log_ctx << "modId " << mrec->modInfo.getId() << " already mapped in, skipping " << modpath;
-		return;
-	}
+	if (alreadyMapped(mrec->modInfo, log_ctx)) return;
 	Log(LOG_VERBOSE) << log_ctx << "mapped mod '" << mrec->modInfo.getId() << "' from " << modpath
 					 << " master=" << mrec->modInfo.getMaster() << " version=" << mrec->modInfo.getVersion();
 	mrec->push_back(MappedVFSLayersAdd(std::move(layer)));
@@ -1041,16 +1056,7 @@ void scanModDir(const std::string& dirname, const std::string& basename, bool pr
 		}
 		auto mrec = std::make_unique<ModRecord>(modpath);
 		mrec->modInfo.load(reader);
-		auto mri = ModsAvailable.find(mrec->modInfo.getId());
-		if (mri != ModsAvailable.end()) {
-			if (mri->first == "OpenXcom3D") {
-				Log(LOG_WARNING) << "OpenXcom3D: using v" << mri->second->modInfo.getVersion()
-					<< ", ignoring duplicate v" << mrec->modInfo.getVersion() << " in " << basename;
-				continue;
-			}
-			Log(LOG_ERROR) << log_ctx << "modId " << mrec->modInfo.getId() << " already mapped in, skipping " << mp_basename;
-			continue;
-		}
+		if (alreadyMapped(mrec->modInfo, log_ctx)) continue;
 		Log(LOG_VERBOSE) << log_ctx << "modId " << mrec->modInfo.getId() << " mapped in from " << mp_basename;
 		mrec->push_back(MappedVFSLayersAdd(std::move(layer)));
 		ModsAvailableAdd(std::move(mrec));
