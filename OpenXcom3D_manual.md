@@ -42,7 +42,7 @@ Choose **New Battle**, select a soldier and press **V** to switch views. **C** o
 - **New profile** — quit the game. Copy saves (`.sav`) and any autosaves or quicksaves (`.asav`) into the matching folders. Keep any newer saves in the new profile. Use `xcom1` for UFO, `xcom2` for TFTD, `xcom2-twots` for the TWoTS launcher or the mod’s own save folder. Put the matching versions of your third-party mods in the new profile’s `mods/` folder. Leave the old OpenXcom3D mod behind.
 - **Fresh settings** — for a new profile, let the game create `options.cfg` and the New Battle setup (`battle.cfg` in the campaign folder). This includes the separate Steam Deck and TWoTS settings. Reapply preferences in **Options**.
 
-An empty `user/mods/` folder is normal in a fresh 1.21 portable release. The game loads `data/standard/OpenXcom3D` first and ignores an older duplicate. In **Mods**, select the correct base game and enable OpenXcom3D and any required add-ons. Test a copy of your save. Keep the old folder if the new profile links to game data or mods inside it.
+An empty `mods/` folder is normal in a new profile. The portable releases, Linux AppImage and standard Linux installer load `data/standard/OpenXcom3D` first. An older folder or ZIP in your profile can stay in place. In **Mods**, select the correct base game and enable OpenXcom3D and any required add-ons. Test a copy of your save. Keep the old folder if the new profile links to game data or mods inside it.
 
 You need your own copy of the original game data: *UFO: Enemy Unknown / X-COM: UFO Defense* and/or *X-COM: Terror From The Deep*, e.g. from Steam or GOG.
 
