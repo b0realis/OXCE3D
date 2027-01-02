@@ -93,8 +93,18 @@ int main()
 	while (!called.load() && SDL_GetTicks() < end) SDL_Delay(5);
 	check(called.load() && MIX_PauseTrack(track) && MIX_TrackPaused(track), "stream and pause");
 	check(MIX_ResumeTrack(track), "resume");
+	check(MIX_PauseTrack(track) && Audio::open(44100, 16, 512), "reopen with a paused stream");
+	track = Audio::music();
+	check(!MIX_GetTrackAudioStream(track) && !MIX_TrackPlaying(track) && !MIX_TrackPaused(track),
+		"fresh score after device change");
+	// Digital music can replace an Adlib stream. Detaching the old stream
+	// must leave the new audio detachable without invalidating the mod's PCM.
+	auto *song = MIX_LoadRawAudioNoCopy(Audio::mixer(), samples, sizeof samples, &spec, false);
+	check(song && MIX_SetTrackAudio(track, song) && Audio::start(track, -1), "replace stream with PCM");
 	Audio::stopMusic();
-	check(!MIX_GetTrackAudioStream(track), "detach stream");
+	check(!MIX_GetTrackAudio(track) && !MIX_TrackPlaying(track), "detach score");
+	check(Audio::play(-1, song) == 5, "reuse song after detach");
+	Audio::release(song);
 	Audio::shutdown();
 	SDL_Quit();
 	std::puts("SDL3 audio OK: reserved channels, clipped burst, reopen, streaming, pause and cleanup");

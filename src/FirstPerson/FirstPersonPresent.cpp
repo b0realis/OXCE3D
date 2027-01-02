@@ -699,6 +699,18 @@ bool showFrame(bool card, SDL_Surface *screen, const Surface *view, const Uint32
 #endif
 }
 
+void discardWindowFrame()
+{
+	viewToPresent = nullptr;
+	fullToPresent = nullptr;
+	pendingInset = {};
+#ifndef __NO_OPENGL
+	if (onCard.fence)
+		if (auto *gpu = readyFirstPersonGpu()) gpu->frameShown(onCard.fence);
+	onCard = {};
+#endif
+}
+
 // Called while the old SDL context is current, before a video-mode
 // change. A replacement context can reuse all of the same GL names.
 void releaseDisplay()

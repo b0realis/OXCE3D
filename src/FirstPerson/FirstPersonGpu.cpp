@@ -6773,6 +6773,73 @@ void FirstPersonGpu::dropPendingRead()
 	state.packed.on = false;
 }
 
+// A live resize can generate dozens of different full-resolution targets.
+// Keep a few sizes for common toggles, then recycle only the size-dependent
+// pictures. Programs, terrain, models and the worker context stay warm.
+bool FirstPersonGpu::trimWindowTargets()
+{
+	State &s = *_state;
+	s.idle();
+	if (s.presentTargets.size() < 4 && s.targets.size() < 16) return false;
+
+	dropPendingRead();
+#if defined(__APPLE__) && !defined(__NO_OPENGL)
+	if (s.displayed) glFinish(); // finish window reads before retiring IOSurfaces
+	s.displayed = nullptr;
+#endif
+	s.run([&] {
+		Gl::Finish();
+		for (auto &patch : s.latePatches)
+		{
+			if (patch.fence) Gl::DeleteSync(patch.fence);
+			patch.fence = nullptr;
+			patch.pending = false;
+		}
+		for (auto &entry : s.targets) s.freeTargets(entry.second);
+		s.targets.clear();
+		s.isoKept.latest = -1;
+		for (auto &entry : s.effectTargets)
+		{
+			Gl::DeleteFramebuffers(1, &entry.second.framebuffer);
+			Gl::DeleteTextures(4, entry.second.textures);
+		}
+		s.effectTargets.clear();
+		s.effectsFinalGo.clear();
+		for (auto &entry : s.bodyTargets)
+		{
+			Gl::DeleteFramebuffers(1, &entry.second.framebuffer);
+			Gl::DeleteTextures(3, entry.second.textures);
+		}
+		s.bodyTargets.clear();
+		for (auto &entry : s.glowTargets)
+		{
+			Gl::DeleteFramebuffers(5, entry.second.framebuffers);
+			Gl::DeleteTextures(6, entry.second.textures);
+		}
+		s.glowTargets.clear();
+		for (auto &entry : s.washTargets)
+		{
+			Gl::DeleteFramebuffers(1, &entry.second.framebuffer);
+			Gl::DeleteTextures(1, &entry.second.texture);
+		}
+		s.washTargets.clear();
+		for (auto &entry : s.presentTargets)
+		{
+			// The colour, glow and ray textures alias the targets freed above.
+			auto &p = entry.second;
+			Gl::DeleteFramebuffers(1, &p.framebuffer);
+			Gl::DeleteTextures(1, &p.frame);
+			Gl::DeleteTextures(1, &p.overlay);
+#if defined(__APPLE__) && !defined(__NO_OPENGL)
+			p.surface.releaseTarget();
+#endif
+		}
+	});
+	// MacFrameSurface releases its reader fence and texture in SDL's context.
+	s.presentTargets.clear();
+	return true;
+}
+
 bool FirstPersonGpu::castRaysAhead(const Frame &frame, const Output &output)
 {
 	State &state = *_state;

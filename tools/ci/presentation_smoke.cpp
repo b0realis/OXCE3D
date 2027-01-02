@@ -6,6 +6,7 @@
 #include "Engine/Surface.h"
 #include "FirstPerson/FirstPersonApi.h"
 #include "FirstPerson/FirstPersonGpu.h"
+#include "FirstPerson/FirstPersonView.h"
 #include "FirstPerson/FirstPersonGpuGl.h"
 #ifdef __APPLE__
 #include "FirstPerson/FirstPersonMacSurface.h"
@@ -48,6 +49,51 @@ static void checkFilters(bool direct)
 	check(!FirstPerson::beforeDisplay(), "CPU renderer forced GL");
 }
 
+// Game and movie playback consume the same window notifications. A stale
+// event must never ask SDL to reinstate an intermediate or retired size.
+static void checkResize(Screen &screen)
+{
+	auto *window = screen.getWindow();
+	SDL_WindowEvent event{};
+	event.type = SDL_EVENT_WINDOW_RESIZED;
+	event.windowID = SDL_GetWindowID(window);
+	event.data1 = 713;
+	event.data2 = 441;
+	check(SDL_SetWindowSize(window, 713, 441) && SDL_SetWindowSize(window, 725, 453)
+		&& SDL_SyncWindow(window), "Cannot stage two live resizes");
+	check(!screen.acceptResize(event), "Accepted superseded movie size");
+	event.data1 = 725;
+	event.data2 = 453;
+	++event.windowID;
+	check(!screen.acceptResize(event), "Accepted a retired window");
+	--event.windowID;
+	check(screen.acceptResize(event), "Ignored current resize");
+	Options::cursorInBlackBandsInWindow = true;
+	screen.resetDisplay(false);
+	check(!screen.acceptResize(event), "Duplicate resize would loop");
+	int x, y, w, h;
+	screen.getPictureArea(x, y, w, h);
+	check(int((w - 1) / screen.getXScale()) == 320 && int((h - 1) / screen.getYScale()) == 200,
+		"Last pixel missed on odd window size");
+
+	Options::allowResize = false;
+	Options::displayWidth = 640;
+	Options::displayHeight = 480;
+	Options::baseXResolution = 320;
+	Options::baseYResolution = 200;
+	Options::nonSquarePixelRatio = true;
+	screen.resetDisplay();
+	check(int(479 / screen.getYScale()) == 199 && screen.getCursorTopBlackBand() == 0,
+		"Non-square pixels displaced the bottom row");
+	Options::nonSquarePixelRatio = false;
+	screen.resetDisplay(false);
+	check(screen.getCursorTopBlackBand() == 40 && screen.getYScale() == 2, "Wrong letterbox hit test");
+	Options::cursorInBlackBandsInWindow = false;
+	screen.resetDisplay(false);
+	check(screen.getCursorTopBlackBand() == 0 && int(479 / screen.getYScale()) == 199,
+		"Confined cursor no longer spans the canvas");
+}
+
 // The dummy driver takes the same native renderer path as the desktop.
 // Odd widths exercise both engine pitch alignment and asymmetric letterboxing.
 static void checkSoftware(Screen &screen)
@@ -74,6 +120,7 @@ static void checkSoftware(Screen &screen)
 	screen.flip();
 	const SDL_Color replacement = {218, 81, 19, 255};
 	screen.setPalette(&replacement, 7, 1);
+	screen.restoreTexture(); // simulated SDL_EVENT_RENDER_DEVICE_RESET
 	screen.flip();
 	for (bool raw : {false, true})
 	{
@@ -98,6 +145,7 @@ static void checkSoftware(Screen &screen)
 	check(SDL_ReadSurfacePixel(screen.getDisplaySurface(), 643, 401, &r, &g, &b, &a)
 		&& r == 0x56 && g == 0x34 && b == 0xAB, "Full colour scaling lost a channel or row");
 	FirstPerson::setIsoFullColour(false);
+	checkResize(screen);
 }
 
 static void checkFrame(bool direct, const std::string &data, bool fallback)
@@ -194,6 +242,40 @@ static void checkFrame(bool direct, const std::string &data, bool fallback)
 	SDL_DestroySurface(grab);
 }
 
+// Optional hardware test. Exercise the real asynchronous renderer, including
+// a transition back from an SDL window with no shared GL context.
+static void checkLifecycle(const std::string &data)
+{
+	Options::setDataFolder(data + "/");
+	FileMap::clear(false, false);
+	Options::fpsRenderer = 1;
+	Options::displayWidth = 640;
+	Options::displayHeight = 400;
+	Options::baseXResolution = 320;
+	Options::baseYResolution = 200;
+	check(SDL_Init(SDL_INIT_VIDEO), "SDL video unavailable");
+	Screen screen("Oxce3D renderer lifecycle");
+	for (int round = 0; round < 3; ++round)
+	{
+		check(FirstPersonView::gpuReady(90000), "GPU worker did not open");
+		auto *gpu = readyFirstPersonGpu();
+		check(gpu && gpu->canPresentDirect() && FirstPerson::canPresentOnCard(), "Lost direct presentation");
+		const unsigned generation = firstPersonGpuGeneration();
+		Options::displayWidth += 2;
+		screen.resetDisplay();
+		screen.flip();
+		check(readyFirstPersonGpu() == gpu && firstPersonGpuGeneration() == generation, "Resize retired GPU");
+		Options::fpsRenderer = 0;
+		screen.resetDisplay();
+		check(!Screen::useOpenGL() && !readyFirstPersonGpu() && firstPersonGpuGeneration() != generation,
+			"Window replacement retained stale GPU resources");
+		screen.flip();
+		Options::fpsRenderer = 1;
+		screen.resetDisplay();
+	}
+	FirstPerson::closeGpu();
+}
+
 int main(int argc, char **argv)
 {
 	try
@@ -202,7 +284,8 @@ int main(int argc, char **argv)
 		const bool direct = std::string(argv[1]) == "direct";
 		checkFilters(direct);
 		const std::string mode(argv[2]);
-		if (mode == "frame" || mode == "fallback") checkFrame(direct, argv[3], mode == "fallback");
+		if (mode == "lifecycle") checkLifecycle(argv[3]);
+		else if (mode == "frame" || mode == "fallback") checkFrame(direct, argv[3], mode == "fallback");
 		SDL_Quit();
 		std::cout << "PASS presentation " << argv[1] << " " << argv[2] << "\n";
 	}

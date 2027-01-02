@@ -38,7 +38,7 @@ class MacFrameSurface
 {
 	IOSurfaceRef _surface = nullptr;
 	CGLContextObj _window = nullptr;
-	GLuint _texture = 0, _target = 0;
+	GLuint _texture = 0, _target = 0, _color = 0;
 	void *_read = nullptr;
 
 	bool attach(int width, int height, GLuint &texture)
@@ -117,6 +117,15 @@ public:
 		return _surface && attach(width, height, _texture);
 	}
 
+	// During a resize the worker context stays alive, so explicitly free
+	// its attachment before the window thread releases the IOSurface.
+	void releaseTarget()
+	{
+		if (_target) Gl::DeleteFramebuffers(1, &_target);
+		if (_color) Gl::DeleteTextures(1, &_color);
+		_target = _color = 0;
+	}
+
 	// Render thread. Reuse the complete target for this view size.
 	bool bind(int width, int height)
 	{
@@ -125,11 +134,10 @@ public:
 			Gl::BindFramebuffer(GL_FRAMEBUFFER_EXT, _target);
 			return true;
 		}
-		GLuint color = 0;
-		if (!_surface || !attach(width, height, color)) return false;
+		if (!_surface || !attach(width, height, _color)) return false;
 		Gl::GenFramebuffers(1, &_target);
 		Gl::BindFramebuffer(GL_FRAMEBUFFER_EXT, _target);
-		Gl::FramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_RECTANGLE_ARB, color, 0);
+		Gl::FramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_RECTANGLE_ARB, _color, 0);
 		return _target && Gl::CheckFramebufferStatus(GL_FRAMEBUFFER_EXT) == GL_FRAMEBUFFER_COMPLETE_EXT;
 	}
 };

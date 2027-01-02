@@ -32,22 +32,26 @@ namespace OpenXcom
 int AdlibMusic::delay = 0;
 int AdlibMusic::rate = 0;
 
+// All songs share one stereo synthesizer. Only the last song to play owns
+// the chips and the stream callback borrowing its song data.
+static const AdlibMusic *synthOwner = nullptr;
+
+static void releaseSynth()
+{
+	for (auto &chip : opl)
+	{
+		OPLDestroy(chip);
+		chip = nullptr;
+	}
+	synthOwner = nullptr;
+}
+
 /**
  * Initializes a new music track.
  * @param volume Music volume modifier (1.0 = 100%).
  */
 AdlibMusic::AdlibMusic(float volume) : Music(), _data(0), _size(0), _volume(volume)
 {
-	rate = Options::audioSampleRate;
-	if (!opl[0])
-	{
-		opl[0] = OPLCreate(OPL_TYPE_YM3812, 3579545, rate);
-	}
-	if (!opl[1])
-	{
-		opl[1] = OPLCreate(OPL_TYPE_YM3812, 3579545, rate);
-	}
-
 }
 
 /**
@@ -55,21 +59,18 @@ AdlibMusic::AdlibMusic(float volume) : Music(), _data(0), _size(0), _volume(volu
  */
 AdlibMusic::~AdlibMusic()
 {
-	if (opl[0])
+	unload();
+}
+
+void AdlibMusic::unload()
+{
+	if (synthOwner == this)
 	{
-		stop();
-		OPLDestroy(opl[0]);
-		opl[0] = 0;
+		// MIDI or a digital track may already have replaced our stream.
+		if (Audio::music() && MIX_GetTrackAudioStream(Audio::music())) stop();
+		releaseSynth();
 	}
-	if (opl[1])
-	{
-		OPLDestroy(opl[1]);
-		opl[1] = 0;
-	}
-	if (_data)
-	{
-		SDL_free(_data);
-	}
+	SDL_free(_data);
 }
 
 /**
@@ -87,6 +88,7 @@ void AdlibMusic::load(const std::string &filename)
  */
 void AdlibMusic::load(SDL_IOStream *rwops)
 {
+	unload();
 	_data = (char *)SDL_LoadFile_IO(rwops, &_size, true);
 }
 
@@ -97,13 +99,29 @@ void AdlibMusic::load(SDL_IOStream *rwops)
 void AdlibMusic::play(int) const
 {
 #ifndef __NO_MUSIC
-	if (!Options::mute && Audio::music() && _data)
+	if (!Options::mute && Audio::music() && _data && _size)
 	{
 		stop();
+		const auto &spec = Audio::sampleFormat();
+		if (rate != spec.freq || !synthOwner)
+		{
+			releaseSynth();
+			rate = spec.freq;
+			for (auto &chip : opl)
+			{
+				chip = OPLCreate(OPL_TYPE_YM3812, 3579545, rate);
+				if (!chip)
+				{
+					releaseSynth();
+					Log(LOG_WARNING) << "Cannot initialize Adlib synthesizer";
+					return;
+				}
+			}
+		}
+		synthOwner = this;
 		func_setup_music((unsigned char*)_data, _size);
 		func_set_music_volume(127 * _volume);
 		delay = 0;
-		const auto &spec = Audio::sampleFormat();
 		auto *stream = SDL_CreateAudioStream(&spec, &spec);
 		if (!stream || !SDL_SetAudioStreamGetCallback(stream, fill, const_cast<AdlibMusic *>(this))
 			|| !MIX_SetTrackAudioStream(Audio::music(), stream))

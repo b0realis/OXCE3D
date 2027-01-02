@@ -34,6 +34,7 @@ private:
 	size_t _size;
 	float _volume;
 	static int delay, rate;
+	void unload();
 	static void SDLCALL fill(void *data, SDL_AudioStream *stream, int additional, int total);
 public:
 	/// Creates a blank music track.

@@ -43,6 +43,8 @@ namespace OpenXcom
 class FirstPersonGpu;
 /// The one renderer on the graphics card, once it is open and ready (see FirstPersonViewGpu.cpp); null before, and where there is none.
 FirstPersonGpu *readyFirstPersonGpu();
+/// Discard any queued frame that still borrows the old window's storage.
+namespace FirstPerson { void discardWindowFrame(); }
 /// The game is ending: closes the renderer while the driver is still whole, or ends the program at once while the driver
 /// is still building its programs (see FirstPerson::closeGpu).
 void closeFirstPersonGpu();
@@ -391,6 +393,8 @@ public:
 	bool finishRays(Timing *timing);
 	/// A frame cast with Output::deferRead forgotten, unread: its view is going, or starting another.
 	void dropPendingRead();
+	/// Between frames on the window thread only. Returns true if cached frames became invalid.
+	bool trimWindowTargets();
 	/// Draws the frame's units and effects over the rays' pictures kept on the card (castRays with Output::keep), and
 	/// reads the finished pictures back into the view's buffers.
 	/// @return False if the card failed (the caller keeps to the CPU from now on).

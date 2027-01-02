@@ -40,6 +40,11 @@ The game's data
     ~/Library/Application Support/OpenXcom3D/UFO   (or TFTD)
   or put it next to OpenXcom3D.app, named UFO (or TFTD). The app says so if it finds none.
 
+Fullscreen in this SDL3 build
+  Press Option+Return (Alt+Enter) to toggle fullscreen on the current desktop.
+  To use a separate macOS Space and the green fullscreen button on a resizable
+  window, set SDL_VIDEO_MAC_FULLSCREEN_SPACES=1 before launching the game.
+
 In battle press F8 (or click the 3D button at the top left) for the first-person view. Every
 key and setting is in OpenXcom3D_manual.md (a text file: any editor or browser shows it).
 

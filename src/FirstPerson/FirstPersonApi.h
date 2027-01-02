@@ -151,7 +151,7 @@ inline bool searchFinds(const std::string &text, const std::string &typed)
 
 // ---- Native controller support throughout the game ----
 void controllerFrame(Game *game, State *state);
-void controllerPhysicalEvent(const SDL_Event &event);
+void controllerPhysicalEvent(const SDL_Event &event, State *state);
 void closeControllers();
 
 // ---- A 3D view at the display's own size (FirstPersonPresent.cpp; hooks in Screen::flip and Zoom::flipWithZoom) ----
@@ -192,6 +192,10 @@ void flipFullColor(SDL_Surface *screen, SDL_Surface *display, int x, int y, int 
 void presentAtFlipOpenGl(SDL_Surface *screen, int x, int y, int width, int height, int displayHeight);
 /// Forget window-local GL objects before SDL replaces the display.
 void releaseDisplay();
+/// Retire the shared renderer before SDL replaces the window. Ordinary resizes keep it.
+void resetWindowGpu();
+/// Drop stale size-specific framebuffers after a sequence of live resizes.
+void resizeDisplay();
 /// Whether a frame put together on the card may stay there for the window to show (the engine's OpenGL output, and showing
 /// such a frame has not failed): see presentOnCard.
 bool canPresentOnCard();
@@ -680,7 +684,7 @@ bool tacticalMap(BattlescapeState *state);
 #else
 
 inline void controllerFrame(Game*, State*) {}
-inline void controllerPhysicalEvent(const SDL_Event&) {}
+inline void controllerPhysicalEvent(const SDL_Event&, State*) {}
 inline void closeControllers() {}
 
 // Stock OXCE: the add-on is left out, and every hook does nothing.
@@ -692,6 +696,8 @@ inline void flipFullColor(SDL_Surface *, SDL_Surface *, int, int, int, int) { }
 inline bool filterComposedView() { return false; }
 inline void presentAtFlipOpenGl(SDL_Surface *, int, int, int, int, int) { }
 inline void releaseDisplay() {}
+inline void resetWindowGpu() {}
+inline void resizeDisplay() {}
 inline bool canPresentOnCard() { return false; }
 inline void grabAtFlipOpenGl(int, int) { }
 inline void presentOnCard(unsigned, void *, const SDL_Surface *, int, const SDL_Color *) { }

@@ -44,6 +44,14 @@ class EventPump
 	int _ticks = 0;
 	bool _release = false;
 
+	// SDL repeats printable characters through TEXT_INPUT. Only caret movement,
+	// erase and the legacy letter picker need repeated physical key presses.
+	static bool repeatsInField(SDL_Keycode key)
+	{
+		return key == SDLK_BACKSPACE || key == SDLK_DELETE || key == SDLK_HOME || key == SDLK_END ||
+			key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_UP || key == SDLK_DOWN;
+	}
+
 public:
 	bool poll(SDL_Event &event, SDL_Window *window, bool editing)
 	{
@@ -52,19 +60,52 @@ public:
 			if (editing) SDL_StartTextInput(window);
 			else SDL_StopTextInput(window);
 		}
+		// Changing display modes can replace the game window with events still
+		// queued for its predecessor. Synthetic events may have no window ID.
+		const auto stale = [window](SDL_WindowID id) { return id && id != SDL_GetWindowID(window); };
+		if (_ticks && stale(_wheel.windowID))
+		{
+			_ticks = 0;
+			_release = false;
+		}
 		while (!_ticks)
 		{
 			if (!SDL_PollEvent(&event)) return false;
-			if (event.type == SDL_EVENT_KEY_DOWN && event.key.repeat && !editing) continue;
-			if (event.type != SDL_EVENT_MOUSE_WHEEL)
+			switch (event.type)
 			{
-				if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
-					event.button.button >= SDL_BUTTON_X1) event.button.button += 2;
+			case SDL_EVENT_KEY_DOWN:
+				if (event.key.repeat && (!editing || !repeatsInField(event.key.key))) continue;
+				[[fallthrough]];
+			case SDL_EVENT_KEY_UP:
+				if (stale(event.key.windowID)) continue;
+				return true;
+			case SDL_EVENT_TEXT_INPUT:
+				if (!editing || !event.text.text || stale(event.text.windowID)) continue;
+				return true;
+			case SDL_EVENT_MOUSE_MOTION:
+				if (stale(event.motion.windowID)) continue;
+				return true;
+			case SDL_EVENT_MOUSE_BUTTON_DOWN:
+			case SDL_EVENT_MOUSE_BUTTON_UP:
+				if (stale(event.button.windowID)) continue;
+				if (event.button.button >= SDL_BUTTON_X1) event.button.button += 2;
+				return true;
+			case SDL_EVENT_MOUSE_WHEEL:
+				if (stale(event.wheel.windowID)) continue;
+				_wheel = event.wheel;
+				_ticks = SDL_clamp(_wheel.integer_y, -32, 32);
+				if (_wheel.direction == SDL_MOUSEWHEEL_FLIPPED) _ticks = -_ticks;
+				break;
+			case SDL_EVENT_RENDER_TARGETS_RESET:
+			case SDL_EVENT_RENDER_DEVICE_RESET:
+			case SDL_EVENT_RENDER_DEVICE_LOST:
+				if (stale(event.render.windowID)) continue;
+				return true;
+			default:
+				if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST &&
+					stale(event.window.windowID)) continue;
 				return true;
 			}
-			_wheel = event.wheel;
-			_ticks = SDL_clamp(_wheel.integer_y, -32, 32);
-			if (_wheel.direction == SDL_MOUSEWHEEL_FLIPPED) _ticks = -_ticks;
 		}
 
 		event = {};

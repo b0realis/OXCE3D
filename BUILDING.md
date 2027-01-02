@@ -17,7 +17,7 @@ For a separate test profile, copy your data, mods and saves into a temporary dir
 
 To verify the runtime, run `python3 tools/ci/sdl3_smoke.py build-macos/lib` or substitute your Linux build's lib directory. On macOS, `otool -L build-macos/bin/openxcom` should list only one SDL library, `@rpath/libSDL3.0.dylib`. For linked tests, run `sh tools/ci/check_native_sdl.sh build-macos` and `python3 tools/ci/check_iso_display.py build-macos --filters`. Use `--presentation` on a Mac with hardware OpenGL. The [workflow](.github/workflows/build.yml) also builds Linux, Steam Deck, Windows and the universal macOS app.
 
-See the [three-way Apple M4 performance and gameplay comparison](docs/SDL3-M4.md) for measured frame times, test conditions and known limitations.
+See the [Apple M4 comparison](docs/SDL3-M4.md) for the original three-way benchmark and the [phase 3 stability results](docs/SDL3-M4.md#phase-3-stability-on-mac) for repeated resizes, movie playback, controllers and frame times.
 
 ## Visual Studio 2022
 
@@ -101,7 +101,7 @@ In Desktop Mode, extract the ZIP, add `play-deck.sh` as a non-Steam game and run
 ## Verify a change
 
 - Run `sh tools/ci/check_core.sh` on macOS or Linux for the standalone tests.
-- After a Makefiles build, run `python3 tools/ci/check_iso_display.py build-dev` with your build directory. Use `--filters` to check the filter routes or `--presentation` to compare frames with a real OpenGL context.
+- After a Makefiles build, run `python3 tools/ci/check_iso_display.py build-dev` with your build directory. Use `--filters` to check the filter routes or `--presentation` to compare frames with a real OpenGL context. On hardware with direct GPU presentation, `--lifecycle` checks that the renderer survives resizing and reconnects after switching windows.
 - To build without the 3D module, configure a separate directory with `-DOXCE_FIRSTPERSON=OFF`. Shared engine fixes remain active.
 - When reporting a rendering change, include the game or mod, view, renderer and a way to reproduce the issue. Leave original game files out of reports.
 

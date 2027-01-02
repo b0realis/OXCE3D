@@ -329,18 +329,43 @@ void Screen::prepareBuffers()
 	if (!_screen || _screen->w != _width || _screen->h != _height || _screen->format != format)
 	{
 		_screen.reset(SDL_CreateSurface(_width, _height, format));
-		_texture.reset(SDL_CreateTexture(_renderer.get(), format, SDL_TEXTUREACCESS_STREAMING, _width, _height));
-		if (!_screen || !_texture) throw Exception(SDL_GetError());
+		if (!_screen) throw Exception(SDL_GetError());
+		_texture.reset();
+	}
+	restoreTexture(false);
+	SDL_FillSurfaceRect(_screen.get(), nullptr, 0);
+}
+
+void Screen::restoreTexture(bool lost)
+{
+	if (!_renderer) return;
+	if (lost || !_texture)
+	{
+		_texture.reset(SDL_CreateTexture(_renderer.get(), _screen->format, SDL_TEXTUREACCESS_STREAMING, _width, _height));
+		if (!_texture) throw Exception(SDL_GetError());
 		SDL_SetTextureScaleMode(_texture.get(), SDL_SCALEMODE_NEAREST);
 		SDL_SetTextureBlendMode(_texture.get(), SDL_BLENDMODE_NONE);
 	}
-	if (format == SDL_PIXELFORMAT_INDEX8)
+	if (_screen->format == SDL_PIXELFORMAT_INDEX8)
 	{
 		SDL_Palette *palette = SDL_GetSurfacePalette(_surface.get());
 		if (!palette || !SDL_SetSurfacePalette(_screen.get(), palette) || !SDL_SetTexturePalette(_texture.get(), palette))
 			throw Exception(SDL_GetError());
 	}
-	SDL_FillSurfaceRect(_screen.get(), nullptr, 0);
+}
+
+bool Screen::acceptResize(const SDL_WindowEvent &event)
+{
+	int w, h;
+	// Dragging queues intermediate sizes. Applying one back to the window
+	// generates another event and can keep a movie's polling loop busy forever.
+	if (!Options::allowResize || event.windowID != SDL_GetWindowID(getWindow()) ||
+		!SDL_GetWindowSize(getWindow(), &w, &h) || w != event.data1 || h != event.data2 ||
+		w < ORIGINAL_WIDTH || h < ORIGINAL_HEIGHT || (w == _width && h == _height))
+		return false;
+	Options::newDisplayWidth = Options::displayWidth = w;
+	Options::newDisplayHeight = Options::displayHeight = h;
+	return true;
 }
 
 void Screen::resetDisplay(bool resetVideo, bool noShaders)
@@ -357,6 +382,8 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 	const bool resumeLook = replace && _window && SDL_GetWindowRelativeMouseMode(getWindow());
 	if (replace)
 	{
+		// Shared textures and fences belong to the old window's share group.
+		if (_window) FirstPerson::resetWindowGpu();
 		closeWindow();
 		if (!openWindow(width, height) && !(FirstPerson::windowWouldNotOpen() && openWindow(width, height)))
 		{
@@ -376,7 +403,9 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 	if (replace || resetVideo) configureWindow(width, height);
 	if (resumeInput) SDL_StartTextInput(getWindow());
 	if (resumeLook) SDL_SetWindowRelativeMouseMode(getWindow(), true);
+	const int oldWidth = _width, oldHeight = _height;
 	if (!SDL_GetWindowSize(getWindow(), &_width, &_height)) throw Exception(SDL_GetError());
+	if (!replace && (oldWidth != _width || oldHeight != _height)) FirstPerson::resizeDisplay();
 
 	_baseWidth = Options::baseXResolution;
 	_baseHeight = Options::baseYResolution;
@@ -413,57 +442,28 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 		cursorInBlackBands = Options::cursorInBlackBandsInBorderlessWindow;
 	}
 
-	if (_scaleX > _scaleY && Options::keepAspectRatio)
+	_topBlackBand = _bottomBlackBand = _leftBlackBand = _rightBlackBand = 0;
+	if (Options::keepAspectRatio && _scaleX > _scaleY)
 	{
-		int targetWidth = (int)floor(_scaleY * (double)_baseWidth);
-		_topBlackBand = _bottomBlackBand = 0;
-		_leftBlackBand = (getWidth() - targetWidth) / 2;
-		if (_leftBlackBand < 0)
-		{
-			_leftBlackBand = 0;
-		}
-		_rightBlackBand = getWidth() - targetWidth - _leftBlackBand;
-		_cursorTopBlackBand = 0;
-
-		if (cursorInBlackBands)
-		{
-			_scaleX = _scaleY;
-			_cursorLeftBlackBand = _leftBlackBand;
-		}
-		else
-		{
-			_cursorLeftBlackBand = 0;
-		}
+		const int w = (int)floor(_scaleY * _baseWidth);
+		_leftBlackBand = (_width - w) / 2;
+		_rightBlackBand = _width - w - _leftBlackBand;
 	}
-	else if (_scaleY > _scaleX && Options::keepAspectRatio)
+	else if (Options::keepAspectRatio && _scaleY > _scaleX)
 	{
-		int targetHeight = (int)floor(_scaleX * (double)_baseHeight * pixelRatioY);
-		_topBlackBand = (getHeight() - targetHeight) / 2;
-		if (_topBlackBand < 0)
-		{
-			_topBlackBand = 0;
-		}
-		_bottomBlackBand = getHeight() - targetHeight - _topBlackBand;
-		if (_bottomBlackBand < 0)
-		{
-			_bottomBlackBand = 0;
-		}
-		_leftBlackBand = _rightBlackBand = 0;
-		_cursorLeftBlackBand = 0;
-
-		if (cursorInBlackBands)
-		{
-			_scaleY = _scaleX;
-			_cursorTopBlackBand = _topBlackBand;
-		}
-		else
-		{
-			_cursorTopBlackBand = 0;
-		}
+		const int h = std::min(_height, (int)floor(_scaleX * _baseHeight * pixelRatioY));
+		_topBlackBand = (_height - h) / 2;
+		_bottomBlackBand = _height - h - _topBlackBand;
 	}
-	else
+
+	// Hit-test the actual destination rectangle, including pixel-aspect
+	// correction and odd-size rounding. A confined cursor spans the full window.
+	_cursorLeftBlackBand = cursorInBlackBands ? _leftBlackBand : 0;
+	_cursorTopBlackBand = cursorInBlackBands ? _topBlackBand : 0;
+	if (cursorInBlackBands)
 	{
-		_topBlackBand = _bottomBlackBand = _leftBlackBand = _rightBlackBand = _cursorTopBlackBand = _cursorLeftBlackBand = 0;
+		_scaleX = double(_width - _leftBlackBand - _rightBlackBand) / _baseWidth;
+		_scaleY = double(_height - _topBlackBand - _bottomBlackBand) / _baseHeight;
 	}
 
 	if (useOpenGL())

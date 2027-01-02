@@ -710,7 +710,7 @@ int main(int argc,char **argv){try{
  require(controllerGyro(0)==0,"releasing left trigger stops gyro aiming");
  Options::fpsControllerGyro=oldGyro;Options::fpsControllerGyroSpeed=oldSpeed;
  SDL_Event lost={};lost.type=SDL_EVENT_WINDOW_FOCUS_LOST;lost.window.windowID=SDL_GetWindowID(window);
- controllerPhysicalEvent(lost);require(controllerAxis(0)==0,"focus-loss event clears input even while game is paused");tick();require(controllerAxis(0)==0,"returning focus waits for a neutral pad");axis(joy,0,0);tick();axis(joy,0,24000);tick();
+ controllerPhysicalEvent(lost,top());require(controllerAxis(0)==0,"focus-loss event clears input even while game is paused");tick();require(controllerAxis(0)==0,"returning focus waits for a neutral pad");axis(joy,0,0);tick();axis(joy,0,24000);tick();
  Options::fpsController=false;tick();require(controllerAxis(0)==0,"disabling gamepads clears movement");Options::fpsController=true;tick();require(controllerAxis(0)==0,"reenabling waits for neutral");axis(joy,0,0);tick();
  state->capture=false;tick();tick();state->field->setFocus(true);state->field->setHidden(true);require(!state->getFocusedTextEdit(),"hidden text field cannot open keyboard");state->field->setHidden(false);button(joy,PadA,1);tick();
  auto keyboard=dynamic_cast<ControllerKeyboardState*>(top());require(keyboard,"focused text opens controller keyboard");initTop();button(joy,PadA,0);tick();tick();
@@ -735,8 +735,11 @@ int main(int argc,char **argv){try{
   game.dispatchControllerEvent(letter);
   require(state->changes==edits && state->field->getText().empty(),"printable key waits for committed text");
   SDL_Event text{};text.type=SDL_EVENT_TEXT_INPUT;text.text.text="Caf\xc3\xa9";
+  controllerPhysicalEvent(text,state);
   game.dispatchControllerEvent(text);
   require(state->changes==edits+1 && state->field->getText()==text.text.text,"UTF-8 commit edits exactly once");
+  tick();
+  require(top()==state && state->field->isFocused(),"native text input keeps the pad keyboard closed");
   state->field->setFocus(false);state->field->setText(initial);
   Options::keyboardMode=keyboard;
  }
@@ -1212,13 +1215,17 @@ int main(int argc,char **argv){try{
  bs->blit();
  require(deck.hintView==0 && deck.overlay,"pad input shows the map hint");
  SDL_Event keyboardEvent={};keyboardEvent.type=SDL_EVENT_KEY_DOWN;
- controllerPhysicalEvent(keyboardEvent);tick();
+ controllerPhysicalEvent(keyboardEvent,bs);tick();
  require(deck.hintView<0,"keyboard dismisses the active hint");
  mode->resetDeck();
  Options::fpsIso=false;
  Options::fpsController=false;tick();
  key(SDLK_Q,true,SDL_KMOD_LSHIFT);key(SDLK_Q,false);settle();
  require(deck.wheel&&deck.desktop,"desktop wheel works without controller support on classic map");
+ controllerPhysicalEvent(lost,bs);
+ require(!deck.wheel&&!deck.desktop,"focus loss cancels desktop wheel before the next controller frame");
+ key(SDLK_Q,true,SDL_KMOD_LSHIFT);key(SDLK_Q,false);settle();
+ require(deck.wheel&&deck.desktop,"desktop wheel reopens after focus returns");
  SDL_Event cancelWheel={};cancelWheel.type=SDL_EVENT_MOUSE_BUTTON_DOWN;cancelWheel.button.button=SDL_BUTTON_RIGHT;
  game.dispatchControllerEvent(cancelWheel);cancelWheel.type=SDL_EVENT_MOUSE_BUTTON_UP;game.dispatchControllerEvent(cancelWheel);settle();
  require(!deck.wheel&&top()==bs,"right click closes map wheel");
@@ -1459,7 +1466,7 @@ int main(int argc,char **argv){try{
  require(!inset.frame->getVisible()&&!inset.title->getVisible(),"no inset over 3DIso");
  pressPad(PadL3);settle();pressPad(PadStart);settle();pressPad(PadStart);settle();
  require(!mode->isActive()&&battle->getSelectedUnit()==actor,"Menu returns to same soldier");
- key(SDLK_SEMICOLON,true);controllerPhysicalEvent(lost);tick();require(!deck.wheel&&!deck.touch,"focus loss clears wheel");tick();
+ key(SDLK_SEMICOLON,true);controllerPhysicalEvent(lost,bs);require(!deck.wheel&&!deck.touch,"focus loss clears wheel immediately");tick();tick();
  pressPad(PadBack);require(top()!=bs,"View tap opens the menu");initTop();tick();tick();
  pressPad(PadBack);require(top()==bs,"View closes the menu via Escape");initTop();tick();tick();
  Options::fpsControllerProfile=1;tick();tick();require(!deckProfile(),"explicit standard layout wins");

@@ -146,7 +146,6 @@ int main(int argc, char *argv[])
 		CrossPlatform::startUpdateProcess();
 	}
 
-	FirstPerson::closeGpu(); // OpenXcom3D: the 3D view's renderer closed while the graphics card's driver is whole
 	SessionLog::finish(CrossPlatform::getLogFileName());
 	return EXIT_SUCCESS;
 }

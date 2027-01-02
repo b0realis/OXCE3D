@@ -3020,6 +3020,20 @@ static void checkGpuReuse(FirstPersonView &view, FirstPersonGpu *gpu, FirstPerso
 	frame.samples = 1;
 	render();
 	require(depth == floor && full == rgb, "Resizing or switching samples left stale terrain");
+	// A dragged window visits many intermediate sizes. Evict only between
+	// frames and verify that the original view can be drawn from scratch.
+	const unsigned generation = firstPersonGpuGeneration();
+	for (int i = 1; i <= 20; ++i)
+	{
+		frame.width = width - i;
+		render();
+		FirstPerson::resizeDisplay();
+	}
+	require(firstPersonGpuGeneration() != generation && readyFirstPersonGpu() == gpu,
+		"Live resize retained every target or replaced the renderer");
+	frame.width = width;
+	render();
+	require(depth == floor && full == rgb, "Rebuilding size-dependent targets changed colour or depth");
 	std::cout << "GPU_REUSE_OK: terrain change, model reset, 20 resizes, supersampling" << std::endl;
 }
 

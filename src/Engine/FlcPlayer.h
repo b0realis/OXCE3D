@@ -64,12 +64,11 @@ private:
 	SDL_Color _colors[256];
 	int _screenWidth;
 	int _screenHeight;
-	int _screenDepth;
 	int _dx, _dy;
-	int _offset;
 	int _playingState;
 	bool _hasAudio, _useInternalAudio;
 	int _videoDelay = 0;
+	Uint64 _nextFrameNS = 0, _audioFractionNS = 0;
 	double _volume;
 
 	SDL_AudioStream *_audioStream = nullptr;

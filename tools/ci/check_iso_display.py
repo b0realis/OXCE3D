@@ -6,6 +6,7 @@ Requires a CMake Makefiles build, its engine objects, and the matching libraries
 No game data or save is needed. The default tests run without a window.
 --filters tests the desktop filter matrix without a GPU. --presentation also
 checks both rendered paths through a real SDL GL window (Xvfb with Mesa works).
+--lifecycle requires a GPU that supports direct presentation.
 """
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ for line in flags_text.splitlines():
     if " = " in line:
         key, value = line.split(" = ", 1)
         flags[key] = shlex.split(value)
-presentation = sys.argv[2:] in (["--presentation"], ["--filters"])
+presentation = sys.argv[2:] in (["--presentation"], ["--filters"], ["--lifecycle"])
 test = "presentation_smoke" if presentation else "iso_display_smoke"
 obj, binary = work / (test + ".o"), work / test
 run([link[0], *flags["CXX_FLAGS"], *flags["CXX_INCLUDES"],
@@ -58,7 +59,11 @@ if sys.platform == "darwin":
     env["DYLD_LIBRARY_PATH"] = str(prefix)
 else:
     env["LD_LIBRARY_PATH"] = str(build / "lib") + os.pathsep + str(prefix)
-if presentation:
+if sys.argv[2:] == ["--lifecycle"]:
+    env.pop("OPENXCOM3D_GPU_DIRECT", None)
+    with tempfile.TemporaryDirectory() as output:
+        run([str(binary), "direct", "lifecycle", str(source / "bin")], env=env, cwd=output)
+elif presentation:
     mode = "frame" if sys.argv[2] == "--presentation" else "filters"
     for route in ["direct", "readback"]:
         env.pop("OPENXCOM3D_GPU_DIRECT", None)

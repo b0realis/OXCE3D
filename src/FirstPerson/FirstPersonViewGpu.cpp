@@ -120,10 +120,11 @@ FirstPersonGpu *sharedGpu(bool open, bool *opened = nullptr)
 		shared.tried = true;
 		FirstPersonGpu::noteWindowContext(); // (the game window's context, current on this thread: the card may join its share group)
 		FirstPersonGpu::noteCompilerVerdict(Options::fpsCardCompiler, shared.llvmWanted); // (the compiler as found before, see FirstPersonGpu::Compiler)
-		shared.opening = std::thread([&shared] {
+		// Snapshot the options on the UI thread, before the next settings change.
+		const int extras = programExtras();
+		shared.opening = std::thread([&shared, extras] {
 			const char *device = getenv("OPENXCOM3D_GPU_DEVICE");
 			// (The programs for "Coloured lights", "Reflections", "Light shafts" and "Surface relief", if those are on, before the card is called ready.)
-			const int extras = programExtras();
 			FirstPersonGpu::beginProgress(extras); // (for "PREPARING 3D...": see FirstPersonView::gpuProgress)
 			shared.gpu = device ? FirstPersonGpu::open(atoi(device)) : FirstPersonGpu::openAny();
 			if (shared.gpu) shared.gpu->prebuild(extras);
@@ -364,22 +365,39 @@ void reopenWithLlvm(FirstPersonGpu *gpu)
 	CardCheck &check = cardCheck();
 	keepCompilerVerdict("LLVM|" + gpu->compiler().key);
 	Log(LOG_WARNING) << "OpenXcom3D GPU: self-check: " << check.acoWrong << " with Mesa's ACO compiler (" << gpu->name() << "): the card opened again with LLVM, the CPU draws meanwhile";
+	theSharedGpu().llvmWanted = true;
+	FirstPerson::resetWindowGpu();
+}
+
+}
+
+void FirstPerson::resizeDisplay()
+{
+	auto *gpu = readyFirstPersonGpu();
+	if (gpu && gpu->trimWindowTargets())
+	{
+		discardWindowFrame();
+		++gpuGeneration;
+	}
+}
+
+// A replacement GL context may recycle the old context's address and object
+// names. Retire the worker while the old window and its fences are still valid.
+// The next 3D frame opens the renderer against the new window, on demand.
+void FirstPerson::resetWindowGpu()
+{
 	SharedGpu &shared = theSharedGpu();
+	if (!shared.tried) return;
+	discardWindowFrame();
+	if (shared.opening.joinable()) shared.opening.join();
 	shared.ready = nullptr;
 	++gpuGeneration;
-	if (shared.opening.joinable()) shared.opening.join(); // (done long since: its card was ready)
-	const auto closing = std::chrono::steady_clock::now();
-	shared.gpu.reset(); // (its thread ends, closing its context)
-	Log(LOG_INFO) << "OpenXcom3D GPU: the card with ACO closed in " << (int)std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - closing).count() << " ms";
+	shared.gpu.reset();
 	shared.builtExtras = -1;
 	shared.warmed.clear();
 	shared.compilerSettled = shared.acoJudged = false;
-	shared.llvmWanted = true;
-	shared.opened = false;
-	shared.tried = false; // (the next frame that asks opens it)
-	check = CardCheck();
-}
-
+	shared.opened = shared.tried = false;
+	cardCheck() = CardCheck();
 }
 
 /**

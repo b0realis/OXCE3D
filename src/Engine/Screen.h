@@ -91,6 +91,10 @@ public:
 	int getHeight() const;
 	/// Resets the screen display.
 	void resetDisplay(bool resetVideo = true, bool noShaders = false);
+	/// Accept only the current window's latest live resize, including during movies.
+	bool acceptResize(const SDL_WindowEvent &event);
+	/// Rebuild SDL's streaming texture after a graphics device reset.
+	void restoreTexture(bool lost = true);
 	/// Gets the screen's X scale.
 	double getXScale() const;
 	/// Gets the screen's Y scale.

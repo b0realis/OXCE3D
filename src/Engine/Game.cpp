@@ -87,6 +87,12 @@ Game::Game(const std::string &title) : _screen(0), _cursor(0), _lang(0), _save(0
 
 	// Initialize SDL
 	SDL_SetHint(SDL_HINT_RETURN_KEY_HIDES_IME, "1");
+#ifdef __APPLE__
+	// Cocoa may accept a Spaces transition without ever entering fullscreen
+	// when the window lacks focus. Keep Alt+Enter on the current desktop.
+	// An explicit SDL_VIDEO_MAC_FULLSCREEN_SPACES=1 still takes precedence.
+	SDL_SetHintWithPriority(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0", SDL_HINT_DEFAULT);
+#endif
 	if (!SDL_Init(SDL_INIT_VIDEO))
 	{
 		Log(LOG_ERROR) << SDL_GetError();
@@ -132,6 +138,8 @@ Game::~Game()
 	delete _lang;
 	delete _save;
 	delete _mod;
+	// The renderer may still be compiling against this window's share group.
+	FirstPerson::closeGpu();
 	delete _screen;
 	delete _fpsCounter;
 
@@ -150,7 +158,6 @@ void Game::run()
 	enum ApplicationState { RUNNING = 0, SLOWED = 1, PAUSED = 2 } runningState = RUNNING;
 	static const ApplicationState kbFocusRun[4] = { RUNNING, RUNNING, SLOWED, PAUSED };
 	static const ApplicationState stateRun[4] = { SLOWED, PAUSED, PAUSED, PAUSED };
-	// this will avoid processing SDL's resize event on startup, workaround for the heap allocation error it causes.
 	Input::EventPump input;
 	Uint32 lastMouseMoveEvent = 0;
 	float xrel = 0;
@@ -190,9 +197,7 @@ void Game::run()
 		while (input.poll(_event, _screen->getWindow(), _states.back()->getFocusedTextEdit() != nullptr))
 		{
 			auto *window = _screen->getWindow();
-			if (_event.type >= SDL_EVENT_WINDOW_FIRST && _event.type <= SDL_EVENT_WINDOW_LAST &&
-				_event.window.windowID != SDL_GetWindowID(window)) continue;
-			FirstPerson::controllerPhysicalEvent(_event);
+			FirstPerson::controllerPhysicalEvent(_event, _states.back());
 			// The controller samples its axes and sensors once per frame.
 			if (_event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION && _event.type < SDL_EVENT_FINGER_DOWN) continue;
 			if (CrossPlatform::isQuitShortcut(_event))
@@ -210,7 +215,7 @@ void Game::run()
 					_fpsCounter->resetSample();
 					const auto flags = SDL_GetWindowFlags(window);
 					const bool focused = (flags & SDL_WINDOW_INPUT_FOCUS) && !(flags & SDL_WINDOW_MINIMIZED);
-					runningState = focused ? RUNNING : (flags & SDL_WINDOW_MINIMIZED ? stateRun : kbFocusRun)[Options::pauseMode];
+					runningState = focused ? RUNNING : (flags & SDL_WINDOW_MINIMIZED ? stateRun : kbFocusRun)[std::clamp(Options::pauseMode, 0, 3)];
 					if (Options::backgroundMute)
 					{
 						if (focused) setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);
@@ -218,15 +223,12 @@ void Game::run()
 					}
 					break;
 				}
+				case SDL_EVENT_RENDER_DEVICE_RESET:
+					_screen->restoreTexture();
+					break;
 				case SDL_EVENT_WINDOW_RESIZED:
 				{
-					int width, height;
-					// Ignore superseded sizes and notifications from our own reset.
-					if (!Options::allowResize || !SDL_GetWindowSize(window, &width, &height) ||
-						width != _event.window.data1 || height != _event.window.data2 ||
-						(width == Options::displayWidth && height == Options::displayHeight)) break;
-					Options::newDisplayWidth = Options::displayWidth = std::max<int>(Screen::ORIGINAL_WIDTH, width);
-					Options::newDisplayHeight = Options::displayHeight = std::max<int>(Screen::ORIGINAL_HEIGHT, height);
+					if (!_screen->acceptResize(_event.window)) break;
 					int dX = 0, dY = 0;
 					Screen::updateScale(Options::battlescapeScale, Options::baseXBattlescape, Options::baseYBattlescape, false);
 					Screen::updateScale(Options::geoscapeScale, Options::baseXGeoscape, Options::baseYGeoscape, false);
@@ -234,7 +236,7 @@ void Game::run()
 					{
 						state->resize(dX, dY);
 					}
-					_screen->resetDisplay();
+					_screen->resetDisplay(false);
 					break;
 				}
 				case SDL_EVENT_MOUSE_MOTION:
@@ -269,16 +271,18 @@ void Game::run()
 					_screen->handle(&action);
 					_cursor->handle(&action);
 					_fpsCounter->handle(&action);
-					if (action.getDetails()->type == SDL_EVENT_KEY_DOWN)
+					if (_event.type == SDL_EVENT_KEY_DOWN && !_event.key.repeat)
 					{
+						// SDL may already have pumped the modifier release.
+						const auto mods = _event.key.mod;
 						// "ctrl-g" grab input
-						if (action.getDetails()->key.key == SDLK_G && isCtrlPressed())
+						if (_event.key.key == SDLK_G && (mods & SDL_KMOD_CTRL))
 						{
 							Options::captureMouse = (bool)(!Options::captureMouse);
 							SDL_SetWindowMouseGrab(window, Options::captureMouse);
 						}
 						// "ctrl-n" notes UI
-						else if (action.getDetails()->key.key == SDLK_N && isCtrlPressed() && !isAltPressed())
+						else if (_event.key.key == SDLK_N && (mods & SDL_KMOD_CTRL) && !(mods & SDL_KMOD_ALT))
 						{
 							if (_save && !containsNotesState())
 							{
@@ -297,12 +301,12 @@ void Game::run()
 						}
 						else if (Options::debug)
 						{
-							if (action.getDetails()->key.key == SDLK_T && isCtrlPressed())
+							if (_event.key.key == SDLK_T && (mods & SDL_KMOD_CTRL))
 							{
 								pushState(new TestState);
 							}
 							// "ctrl-u" debug UI
-							else if (action.getDetails()->key.key == SDLK_U && isCtrlPressed())
+							else if (_event.key.key == SDLK_U && (mods & SDL_KMOD_CTRL))
 							{
 								Options::debugUi = !Options::debugUi;
 								_states.back()->redrawText();
@@ -334,7 +338,10 @@ void Game::run()
 				// Update our FPS delay time based on the time of the last draw.
 				int fps = SDL_GetWindowFlags(_screen->getWindow()) & SDL_WINDOW_INPUT_FOCUS ? Options::FPS : Options::FPSInactive;
 
-				_timeUntilNextFrame = (1000.0f / fps) - (SDL_GetTicks() - _timeOfLastFrame);
+				const auto elapsed = SDL_GetTicks() - _timeOfLastFrame;
+				// Zero means uncapped. A long sleep must not overflow an int on resume.
+				const auto interval = fps > 0 ? 1000u / fps : 0u;
+				_timeUntilNextFrame = elapsed < interval ? int(interval - elapsed) : 0;
 			}
 			else
 			{

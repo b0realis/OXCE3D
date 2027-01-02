@@ -2,6 +2,7 @@
 #include "Input.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 
 int main()
 {
@@ -51,8 +52,73 @@ int main()
 	drain(true);
 	assert(SDL_PushEvent(&key));
 	assert(pump.poll(event, window, true) && event.key.key == SDLK_BACKSPACE);
+	drain(true);
+	// A held confirmation key must not also confirm the next edit field.
+	key.key.key = SDLK_RETURN;
+	assert(SDL_PushEvent(&key));
+	key.key.key = SDLK_G;
+	key.key.mod = SDL_KMOD_LCTRL;
+	assert(SDL_PushEvent(&key));
+	key.key.key = SDLK_LEFT;
+	key.key.mod = SDL_KMOD_NONE;
+	assert(SDL_PushEvent(&key));
+	assert(pump.poll(event, window, true) && event.key.key == SDLK_LEFT);
+	drain(true);
+
+	// Recreating the renderer can replace the game window halfway through
+	// a scroll, with keyboard, mouse and IME events still in SDL's queue.
+	const auto old = SDL_GetWindowID(window);
+	wheel.wheel.windowID = old;
+	assert(SDL_PushEvent(&wheel));
+	assert(pump.poll(event, window, true) && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+	assert(pump.poll(event, window, true) && event.type == SDL_EVENT_MOUSE_BUTTON_UP);
+	SDL_DestroyWindow(window);
+	window = SDL_CreateWindow("Replacement", 320, 200, SDL_WINDOW_HIDDEN);
+	assert(window && SDL_GetWindowID(window) != old);
+	while (pump.poll(event, window, true))
+		assert(event.type != SDL_EVENT_MOUSE_BUTTON_DOWN && event.type != SDL_EVENT_MOUSE_BUTTON_UP);
+	drain(true); // SDL can defer the new window's resize notification.
+	SDL_Event reset{};
+	reset.type = SDL_EVENT_RENDER_DEVICE_RESET;
+	reset.render.windowID = old;
+	assert(SDL_PushEvent(&reset));
+	SDL_Event focus{};
+	focus.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+	focus.window.windowID = old;
+	assert(SDL_PushEvent(&focus));
+	key.key.repeat = false;
+	key.key.windowID = old;
+	key.key.key = SDLK_RETURN;
+	side.button.windowID = old;
+	SDL_Event text{};
+	text.type = SDL_EVENT_TEXT_INPUT;
+	text.text.windowID = old;
+	text.text.text = "stale";
+	assert(SDL_PushEvent(&key) && SDL_PushEvent(&text));
+	assert(SDL_PushEvent(&side) && SDL_PushEvent(&wheel));
+
+	key.key.windowID = SDL_GetWindowID(window);
+	key.key.key = SDLK_G;
+	key.key.mod = SDL_KMOD_LCTRL;
+	assert(SDL_PushEvent(&key));
+	text.text.windowID = key.key.windowID;
+	text.text.text = "\xc5\xbd" "ivjo \xe4\xb8\x96\xe7\x95\x8c";
+	assert(SDL_PushEvent(&text));
+	reset.render.windowID = key.key.windowID;
+	assert(SDL_PushEvent(&reset));
+	assert(pump.poll(event, window, true) && event.type == SDL_EVENT_KEY_DOWN);
+	assert(event.key.key == SDLK_G && (event.key.mod & SDL_KMOD_CTRL));
+	assert(pump.poll(event, window, true) && event.type == SDL_EVENT_TEXT_INPUT);
+	assert(std::strcmp(event.text.text, text.text.text) == 0);
+	assert(pump.poll(event, window, true) && event.type == SDL_EVENT_RENDER_DEVICE_RESET);
+	assert(event.render.windowID == SDL_GetWindowID(window));
+	assert(!pump.poll(event, window, true));
+
+	// Once the edit field has closed, its pending commit must not escape.
+	assert(SDL_PushEvent(&text));
+	assert(!pump.poll(event, window, false));
 	drain(false);
 	SDL_DestroyWindow(window);
 	SDL_Quit();
-	std::puts("SDL3 wheel, side buttons, repeat filtering and text focus passed");
+	std::puts("SDL3 wheel, side buttons, key modifiers, repeats, text focus and window replacement passed");
 }

@@ -139,7 +139,6 @@ bool FlcPlayer::init(const char *filename, void(*frameCallBack)(), Game *game, b
 	{
 		_screenWidth = _headerWidth;
 		_screenHeight = _headerHeight;
-		_screenDepth = 8;
 
 		Log(LOG_INFO) << "Playing flx, " << _screenWidth << "x" << _screenHeight << ", " << _headerFrames << " frames";
 	}
@@ -157,34 +156,22 @@ bool FlcPlayer::init(const char *filename, void(*frameCallBack)(), Game *game, b
 		Options::baseYResolution = _screenHeight;
 		_realScreen->resetDisplay();
 	}
-	// If the current surface used is at 8bpp use it
-	if (SDL_BITSPERPIXEL(_realScreen->getSurface()->format) == 8)
+	// FLC delta frames need the previous frame's *indices*. Resizing can
+	// clear the game canvas or switch it to 32-bit partway through a movie.
+	_mainScreen = SDL_CreateSurface(_screenWidth, _screenHeight, SDL_PIXELFORMAT_INDEX8);
+	if (!_mainScreen || !SDL_CreateSurfacePalette(_mainScreen))
 	{
-		_mainScreen = _realScreen->getSurface();
+		Log(LOG_ERROR) << SDL_GetError();
+		return false;
 	}
-	else // Otherwise create a new one
-	{
-		const auto *surface = _realScreen->getSurface();
-		_mainScreen = SDL_CreateSurface(surface->w, surface->h, SDL_PIXELFORMAT_INDEX8);
-		if (!_mainScreen || !SDL_CreateSurfacePalette(_mainScreen))
-		{
-			Log(LOG_ERROR) << SDL_GetError();
-			return false;
-		}
-	}
-
+	SDL_SetPaletteColors(SDL_GetSurfacePalette(_mainScreen), _realScreen->getPalette(), 0, 256);
 	return true;
 }
 
 void FlcPlayer::deInit()
 {
-	if (_mainScreen != 0 && _realScreen != 0)
-	{
-		if (_mainScreen != _realScreen->getSurface())
-			SDL_DestroySurface(_mainScreen);
-
-		_mainScreen = 0;
-	}
+	SDL_DestroySurface(_mainScreen);
+	_mainScreen = nullptr;
 
 	if (_fileBuf != 0)
 	{
@@ -203,14 +190,15 @@ void FlcPlayer::play(bool skipLastFrame)
 	_playingState = PLAYING;
 	_padArmed = false;
 
-	// Vertically center the video
-	_dy = (_mainScreen->h - _headerHeight) / 2;
-
-	_offset = _dy * _mainScreen->pitch + SDL_BYTESPERPIXEL(_mainScreen->format) * _dx;
+	// Blit into the canvas so even oversized movies clip at its edges.
+	const auto *canvas = _realScreen->getSurface();
+	_dx = std::clamp(_dx, 0, std::max(0, canvas->w - _screenWidth));
+	_dy = (canvas->h - _screenHeight) / 2;
 
 	// Skip file header
 	_videoFrameData = _fileBuf + 128;
 	_audioFrameData = _videoFrameData;
+	_nextFrameNS = _audioFractionNS = 0;
 
 	while (!shouldQuit())
 	{
@@ -252,14 +240,11 @@ void FlcPlayer::SDLPolling()
 			_playingState = SKIPPED;
 			break;
 		case SDL_EVENT_WINDOW_RESIZED:
-			if (Options::allowResize && event.window.data1 > 0 && event.window.data2 > 0)
-			{
-				const bool direct = _mainScreen == _realScreen->getSurface();
-				Options::newDisplayWidth = Options::displayWidth = std::max(Screen::ORIGINAL_WIDTH, int(event.window.data1));
-				Options::newDisplayHeight = Options::displayHeight = std::max(Screen::ORIGINAL_HEIGHT, int(event.window.data2));
-				_realScreen->resetDisplay();
-				if (direct) _mainScreen = _realScreen->getSurface();
-			}
+			if (_realScreen->acceptResize(event.window)) _realScreen->resetDisplay(false);
+			break;
+		case SDL_EVENT_RENDER_DEVICE_RESET:
+			if (event.render.windowID == SDL_GetWindowID(_realScreen->getWindow()))
+				_realScreen->restoreTexture();
 			break;
 		case SDL_EVENT_QUIT:
 			SessionLog::finish(CrossPlatform::getLogFileName());
@@ -296,11 +281,15 @@ bool FlcPlayer::isValidFrame(Uint8 *frameHeader, Uint32 &frameSize, Uint16 &fram
 
 void FlcPlayer::decodeAudio(int frames)
 {
-
+	if (!_useInternalAudio) return;
 	int audioFramesFound = 0;
 
 	while (audioFramesFound < frames && !isEndOfFile(_audioFrameData))
 	{
+		// TFTD stores one byte per sample. Keep about 200 ms ready, even
+		// after a slow frame, without queuing a whole movie on the first wait.
+		if (_hasAudio && (!_audioStream || SDL_GetAudioStreamQueued(_audioStream) >= _audioRate / 5))
+			break;
 		if (!isValidFrame(_audioFrameData, _audioFrameSize, _audioFrameType))
 		{
 			_playingState = FINISHED;
@@ -440,9 +429,8 @@ void FlcPlayer::playVideoFrame()
 
 	SDL_UnlockSurface(_mainScreen);
 
-	/* TODO: Track which rectangles have really changed */
-	if (_mainScreen != _realScreen->getSurface())
-		SDL_BlitSurface(_mainScreen, 0, _realScreen->getSurface(), 0);
+	SDL_Rect dest{_dx, _dy, _screenWidth, _screenHeight};
+	SDL_BlitSurface(_mainScreen, nullptr, _realScreen->getSurface(), &dest);
 
 	_realScreen->flip();
 }
@@ -462,7 +450,9 @@ void FlcPlayer::playAudioFrame(Uint16 sampleRate)
 	{
 		_hasAudio = true;
 		_audioRate = sampleRate;
-		_videoDelay = int(Uint64(_audioFrameSize) * 1000 / sampleRate);
+		const Uint64 frameNS = Uint64(_audioFrameSize) * SDL_NS_PER_SECOND / sampleRate;
+		_videoDelay = int(SDL_NS_TO_MS(frameNS));
+		_audioFractionNS = frameNS % SDL_NS_PER_MS;
 		if (Options::mute) return;
 
 		// SDL converts TFTD's unsigned mono PCM directly. A dedicated logical
@@ -513,8 +503,7 @@ void FlcPlayer::color256()
 			_colors[i].a = SDL_ALPHA_OPAQUE;
 		}
 
-		if (_mainScreen != _realScreen->getSurface())
-			SDL_SetPaletteColors(SDL_GetSurfacePalette(_mainScreen), _colors, numColorsSkip, numColors);
+		SDL_SetPaletteColors(SDL_GetSurfacePalette(_mainScreen), _colors, numColorsSkip, numColors);
 		_realScreen->setPalette(_colors, numColorsSkip, numColors, true);
 
 		if (numColorPackets >= 1)
@@ -535,7 +524,7 @@ void FlcPlayer::fliSS2()
 	Uint8 lastByte = 0;
 
 	pSrc = _chunkData + 6;
-	pDst = (Uint8*)_mainScreen->pixels + _offset;
+	pDst = (Uint8*)_mainScreen->pixels;
 	readU16(lines, pSrc);
 
 	pSrc += 2;
@@ -596,7 +585,7 @@ void FlcPlayer::fliSS2()
 			if (setLastByte)
 			{
 				setLastByte = false;
-				*(pDst + _mainScreen->pitch - 1) = lastByte;
+				*(pDst + _screenWidth - 1) = lastByte;
 			}
 			pDst += _mainScreen->pitch;
 		}
@@ -611,7 +600,7 @@ void FlcPlayer::fliBRun()
 
 	heightCount = _headerHeight;
 	pSrc = _chunkData + 6; // Skip chunk header
-	pDst = (Uint8*)_mainScreen->pixels + _offset;
+	pDst = (Uint8*)_mainScreen->pixels;
 
 	while (heightCount--)
 	{
@@ -658,7 +647,7 @@ void FlcPlayer::fliLC()
 	int packetsCount;
 
 	pSrc = _chunkData + 6;
-	pDst = (Uint8*)_mainScreen->pixels + _offset;
+	pDst = (Uint8*)_mainScreen->pixels;
 
 	readU16(tmp, pSrc);
 	pSrc += 2;
@@ -729,8 +718,7 @@ void FlcPlayer::color64()
 			_colors[i].a = SDL_ALPHA_OPAQUE;
 		}
 
-		if (_mainScreen != _realScreen->getSurface())
-			SDL_SetPaletteColors(SDL_GetSurfacePalette(_mainScreen), _colors, NumColorsSkip, NumColors);
+		SDL_SetPaletteColors(SDL_GetSurfacePalette(_mainScreen), _colors, NumColorsSkip, NumColors);
 		_realScreen->setPalette(_colors, NumColorsSkip, NumColors, true);
 	}
 }
@@ -740,7 +728,7 @@ void FlcPlayer::fliCopy()
 	Uint8 *pSrc, *pDst;
 	int Lines = _screenHeight;
 	pSrc = _chunkData + 6;
-	pDst = (Uint8*)_mainScreen->pixels + _offset;
+	pDst = (Uint8*)_mainScreen->pixels;
 
 	while (Lines--)
 	{
@@ -754,7 +742,7 @@ void FlcPlayer::black()
 {
 	Uint8 *pDst;
 	int Lines = _screenHeight;
-	pDst = (Uint8*)_mainScreen->pixels + _offset;
+	pDst = (Uint8*)_mainScreen->pixels;
 
 	while (Lines-- > 0)
 	{
@@ -796,41 +784,15 @@ bool FlcPlayer::wasSkipped()
 
 void FlcPlayer::waitForNextFrame(Uint32 delay)
 {
-	static Uint64 oldTick = 0;
-	Uint64 newTick;
-	Uint64 currentTick;
-
-	currentTick = SDL_GetTicks();
-	if (oldTick == 0)
-	{
-		oldTick = currentTick;
-		newTick = oldTick;
-	}
+	// Advance a per-movie clock. Rounding TFTD's 15 fps logo down to 66 ms
+	// and charging each late wakeup to the next frame both cause A/V drift.
+	const Uint64 now = SDL_GetTicksNS();
+	const Uint64 interval = SDL_MS_TO_NS(delay) + (_headerType == FLC_TYPE ? _audioFractionNS : 0);
+	if (!_frameCount || now > _nextFrameNS + 2 * interval)
+		_nextFrameNS = now;
 	else
-		newTick = oldTick + delay;
-
-	if (_hasAudio)
-	{
-		while (currentTick < newTick)
-		{
-			while ((newTick - currentTick) > 10 && !isEndOfFile(_audioFrameData))
-			{
-				decodeAudio(1);
-				currentTick = SDL_GetTicks();
-			}
-			SDL_Delay(1);
-			currentTick = SDL_GetTicks();
-		}
-	}
-	else
-	{
-		while (currentTick < newTick)
-		{
-			SDL_Delay(1);
-			currentTick = SDL_GetTicks();
-		}
-	}
-	oldTick = SDL_GetTicks();
+		_nextFrameNS += interval;
+	if (now < _nextFrameNS) SDL_DelayNS(_nextFrameNS - now);
 }
 
 #if SDL_BYTEORDER == SDL_BIG_ENDIAN

@@ -230,9 +230,10 @@ void closeControllers()
     owner = nullptr; armed = usingPad = false; previous = PadSample{}; lastTick = 0;
 }
 
-void controllerPhysicalEvent(const SDL_Event &event)
+void controllerPhysicalEvent(const SDL_Event &event, State *state)
 {
-    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) usingPad = false;
+    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_TEXT_INPUT ||
+        event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) usingPad = false;
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) controller.nextScan = 0;
     // Game::run may stop calling controllerFrame completely while paused in the background.
     // Clear here too, so returning with a stick/trigger held still requires a neutral pad.
@@ -240,7 +241,11 @@ void controllerPhysicalEvent(const SDL_Event &event)
         event.type == SDL_EVENT_WINDOW_HIDDEN)
     {
         rotation.fill(0); analog.fill(0); heldButtons.fill(false); armed = usingPad = false;
-        owner = nullptr; // Drop a wheel whose key-up went to another application.
+        owner = nullptr;
+        // A mouse release can arrive before the next frame. Cancel Shift+Q
+        // here too, even when the controller is disabled.
+        if (auto *mode = FirstPersonMode::controllerMode(dynamic_cast<BattlescapeState*>(state)))
+            mode->resetDeck();
     }
 }
 
