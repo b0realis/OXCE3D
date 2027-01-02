@@ -1320,12 +1320,12 @@ void ProjectileFlyBState::endGroup(GroupRound *carrier, bool lastShot)
 	_unit->nerfXP();
 	FirstPerson::shotFinished(_parent->getSave()); // Include the last, synchronously resolved carrier hit.
 	_groupHits.clear(); // (the explosion state plays them out with the rest of the map's)
-	// What still flies flies on, handed to the map (taken from where it was kept).
+	// Misses fly on as visual effects. A skipped shot releases them with the other rounds below.
 	Projectile *round = _parent->getMap()->getProjectile();
 	std::vector<Projectile*> strays;
 	for (GroupRound &groupRound : _group)
 	{
-		if (groupRound.landed || !groupRound.projectile)
+		if (_skipGroup || groupRound.landed || !groupRound.projectile)
 		{
 			continue;
 		}
@@ -1467,7 +1467,14 @@ void ProjectileFlyBState::think()
 	}
 	else if (!_group.empty())
 	{
-		flyGroup(noMoreShotsToShoot()); // (each pellet on its own)
+		// Even when skipping, advance all rounds together. Jumping straight to their
+		// endpoints changes impact order and rolls vapor for misses past the last hit.
+		do
+		{
+			flyGroup(noMoreShotsToShoot());
+		}
+		while (_skipGroup && !_group.empty());
+		_skipGroup = false;
 	}
 	else
 	{
@@ -1686,13 +1693,20 @@ void ProjectileFlyBState::think()
  */
 void ProjectileFlyBState::cancel()
 {
-	if (_parent->getMap()->getProjectile())
+	if (Projectile *projectile = _parent->getMap()->getProjectile())
 	{
-		_parent->getMap()->getProjectile()->skipTrajectory();
-		if (_partner) _partner->skipTrajectory();
-		for (const auto &pellet : _pellets) pellet.first->skipTrajectory();
-		for (const auto &pellet : _partnerPellets) pellet.first->skipTrajectory();
-		Position p = _parent->getMap()->getProjectile()->getPosition().toTile();
+		if (!_group.empty())
+		{
+			_skipGroup = true;
+		}
+		else
+		{
+			projectile->skipTrajectory();
+			if (_partner) _partner->skipTrajectory();
+			for (const auto &pellet : _pellets) pellet.first->skipTrajectory();
+			for (const auto &pellet : _partnerPellets) pellet.first->skipTrajectory();
+		}
+		const Position p = projectile->getEndPosition().toTile();
 		if (!_parent->getMap()->projectileCamera().steady() && !_parent->getMap()->getCamera()->isOnScreen(p, false, 0, false))
 			_parent->getMap()->getCamera()->centerOnPosition(p);
 	}

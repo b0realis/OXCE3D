@@ -513,7 +513,8 @@ void VideoState::init()
 		for (int i = FADE_STEPS; i > 0; --i)
 		{
 			SDL_Event event;
-			if (SDL_PollEvent(&event) && event.type == SDL_KEYDOWN) break;
+			SDL_PumpEvents();
+			if (SDL_PeepEvents(&event, 1, SDL_PEEKEVENT, SDL_EVENTMASK(SDL_KEYDOWN) | SDL_QUITMASK) > 0) break;
 			for (int color = 0; color < 256; ++color)
 			{
 				pal2[color].r = (((int)pal[color].r) * i) / 20;
@@ -525,6 +526,7 @@ void VideoState::init()
 			_game->getScreen()->flip();
 			SDL_Delay(FADE_DELAY);
 		}
+		Game::discardQueuedInput();
 	}
 	_game->getScreen()->clear();
 	_game->getScreen()->flip();

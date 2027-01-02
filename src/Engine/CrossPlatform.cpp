@@ -20,6 +20,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 #include "CrossPlatform.h"
+#include <cstdio>
 #include "../FirstPerson/SessionLog.h"
 #include <exception>
 #include <algorithm>
@@ -1053,6 +1054,17 @@ std::pair<std::string, std::string> timeToString(time_t time)
 	return std::make_pair(localDate, localTime);
 }
 
+bool replaceFile(const std::string &src, const std::string &dest)
+{
+#ifdef _WIN32
+	// moveFile already uses MoveFileExW with MOVEFILE_REPLACE_EXISTING.
+	return moveFile(src, dest);
+#else
+	// Both names are in the save directory. A failed rename leaves the old save intact.
+	return std::rename(src.c_str(), dest.c_str()) == 0;
+#endif
+}
+
 /**
  * Moves a file from one path to another,
  * replacing any existing file.
@@ -1125,7 +1137,12 @@ bool writeFile(const std::string& filename, const std::string& data) {
 		SDL_RWclose(rwops);
 		return false;
 	}
-	SDL_RWclose(rwops);
+	// Buffered writes can still fail while closing the staged save.
+	if (SDL_RWclose(rwops) != 0)
+	{
+		Log(LOG_ERROR) << "Failed to close " << filename << ": " << SDL_GetError();
+		return false;
+	}
 	return true;
 }
 

@@ -94,7 +94,7 @@ ListGamesState::ListGamesState(OptionsOrigin origin, int firstValidRow, bool aut
 #endif
 
 	// Create objects
-	_window = new Window(this, 320, 200, 0, 0, POPUP_BOTH);
+	_window = new Window(this, 320, 200, 0, 0, origin == OPT_BATTLESCAPE ? POPUP_NONE : POPUP_BOTH);
 	_btnCancel = new TextButton(80, 16, 120, 172);
 	_txtTitle = new Text(310, 17, 5, 7);
 	_txtDelete = new Text(310, 9, 5, 23);
