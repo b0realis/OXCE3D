@@ -236,6 +236,8 @@ namespace CrossPlatform
 	time_t getDateModified(const std::string &path);
 	/// Converts a timestamp to a string.
 	std::pair<std::string, std::string> timeToString(time_t time);
+	/// Publish a completed file within one directory without copying over the old file.
+	bool replaceFile(const std::string &src, const std::string &dest);
 	/// Move/rename a file between paths.
 	bool moveFile(const std::string &src, const std::string &dest);
 	/// Copy a file between paths.

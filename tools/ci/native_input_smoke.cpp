@@ -135,15 +135,22 @@ int main()
 		e.type = type;
 		assert(SDL_PushEvent(&e));
 	};
+	key.key.key = SDLK_F7;
+	key.key.repeat = true;
+	assert(SDL_PushEvent(&key));
+	assert(!Input::discardQueuedInput(SDLK_F7)); // A held key must not reopen the menu.
 	push(SDL_EVENT_WILL_ENTER_BACKGROUND);
 	push(SDL_EVENT_KEY_DOWN);
+	key.key.repeat = false;
+	assert(SDL_PushEvent(&key));
 	push(SDL_EVENT_GAMEPAD_REMOVED);
 	push(SDL_EVENT_MOUSE_BUTTON_DOWN);
 	push(SDL_EVENT_MOUSE_WHEEL);
 	push(SDL_EVENT_RENDER_DEVICE_RESET);
 	push(SDL_EVENT_DID_ENTER_FOREGROUND);
 	push(SDL_EVENT_QUIT);
-	Input::discardQueuedInput();
+	assert(Input::discardQueuedInput(SDLK_F7));
+	assert(!Input::discardQueuedInput(SDLK_F7));
 	const Uint32 retained[] = { SDL_EVENT_WILL_ENTER_BACKGROUND, SDL_EVENT_GAMEPAD_REMOVED,
 		SDL_EVENT_RENDER_DEVICE_RESET, SDL_EVENT_DID_ENTER_FOREGROUND, SDL_EVENT_QUIT };
 	for (auto type : retained)

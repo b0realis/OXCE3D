@@ -41,6 +41,10 @@
 #include "Engine/Action.h"
 #include "Interface/TextEdit.h"
 #include "Interface/TextButton.h"
+#include "Interface/Window.h"
+#include "Menu/PauseState.h"
+#include "Menu/SaveGameState.h"
+#include "Menu/ListSaveState.h"
 #include "Engine/Input.h"
 #include <SDL3/SDL.h>
 #include <cmath>
@@ -62,6 +66,9 @@ struct FeedRows {friend auto member(FeedRows);};template struct Access<FeedRows,
 struct BattleFeed {friend auto member(BattleFeed);};template struct Access<BattleFeed,&FirstPersonMode::_killFeed>;
 struct Init {friend auto member(Init);};template struct Access<Init,&Game::_init>;
 struct States {friend auto member(States);};template struct Access<States,&Game::_states>;
+struct PauseWindow {friend auto member(PauseWindow);};template struct Access<PauseWindow,&PauseState::_window>;
+struct SaveWindow {friend auto member(SaveWindow);};template struct Access<SaveWindow,&ListGamesState::_window>;
+struct PopupStep {friend auto member(PopupStep);};template struct Access<PopupStep,&Window::_popupStep>;
 struct Selected {friend auto member(Selected);};template struct Access<Selected,&ControllerKeyboardState::_selected>;
 struct Edit {friend auto member(Edit);};template struct Access<Edit,&ControllerKeyboardState::_edit>;
 struct Mode {friend auto member(Mode);};template struct Access<Mode,&BattlescapeState::_firstPerson>;
@@ -807,6 +814,56 @@ static void checkController(int &releasedMaps) {
  const auto edges=Options::battleEdgeScroll;
  Options::battleEdgeScroll=SCROLL_NONE;
  auto *bs=new BattlescapeState;game.setState(bs);battle->setBattleState(bs);initTop();
+ // The test runner uses a disposable profile. Exercise a real rotated save,
+ // including input arriving before the status frame and during the write.
+ {
+  const auto name=saved->getName();
+  const bool autosave=Options::autosave;
+  const auto slots=Options::autosaveSlots, frequency=Options::autosaveFrequency;
+  const auto menuKey=Options::keyBattleOptions;
+  Options::autosave=true;
+  Options::autosaveSlots=2;
+  Options::autosaveFrequency=0; // A malformed config must not divide by zero.
+  Options::keyBattleOptions=SDLK_F7;
+  for(bool duringWrite : {false,true}){
+   bs->autosave(1);
+   initTop();
+   auto *saving=dynamic_cast<SaveGameState*>(top());
+   require(saving,"turn start opens autosave");
+   initTop();
+   saving->think();
+   require(top()==saving,"autosave waits for the status frame");
+   SDL_Event event={};
+   event.type=SDL_EVENT_KEY_DOWN;
+   event.key.down=true;
+   event.key.key=Options::keyBattleOptions;
+   Action press(&event,1,1,0,0);
+   if(!duringWrite)saving->handle(&press);
+   saving->blit();
+   if(duringWrite)require(SDL_PushEvent(&event),"queue menu key during autosave");
+   saving->think();
+   require(top()==bs,"autosave finishes after one drawn frame");
+   const std::string slot=Options::getMasterUserFolder()+"_1"+SavedGame::AUTOSAVE_BATTLESCAPE;
+   require(CrossPlatform::fileExists(slot)&&!CrossPlatform::fileExists(slot+".bak"),"publish rotated slot");
+   initTop();
+   for(int i=0;i<5&&top()==bs;++i)bs->think();
+   auto *pause=dynamic_cast<PauseState*>(top());
+   require(pause,"menu key survives autosave");
+   initTop();
+   require((pause->*member(PauseWindow{}))->*member(PopupStep{})==1.0,"battle pause is open immediately");
+   pause->btnSaveClick(nullptr);
+   initTop();
+   auto *list=dynamic_cast<ListSaveState*>(top());
+   require(list&&(list->*member(SaveWindow{}))->*member(PopupStep{})==1.0,"save list is open immediately");
+   game.popState();game.popState();initTop();bs->think();
+   require(top()==bs,"menu request is consumed once");
+  }
+  Options::keyBattleOptions=menuKey;
+  Options::autosave=autosave;
+  Options::autosaveSlots=slots;
+  Options::autosaveFrequency=frequency;
+  saved->setName(name);
+ }
  checkFocusAndBars(bs,battle->getSelectedUnit()->getPosition());
  Options::battleEdgeScroll=edges;
  auto *mode=bs->*member(Mode{});

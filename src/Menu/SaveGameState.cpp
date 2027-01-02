@@ -18,6 +18,10 @@
  */
 #include "SaveGameState.h"
 #include <sstream>
+#include <algorithm>
+#include "../Engine/Action.h"
+#include "../Battlescape/BattlescapeState.h"
+#include "../Savegame/SavedBattleGame.h"
 #include "../Engine/Logger.h"
 #include "../Engine/Game.h"
 #include "../Engine/Exception.h"
@@ -44,7 +48,7 @@ namespace OpenXcom
  * @param filename Name of the save file without extension.
  * @param palette Parent state palette.
  */
-SaveGameState::SaveGameState(OptionsOrigin origin, const std::string &filename, SDL_Color *palette) : _firstRun(0), _origin(origin), _filename(filename), _type(SAVE_DEFAULT)
+SaveGameState::SaveGameState(OptionsOrigin origin, const std::string &filename, SDL_Color *palette) : _origin(origin), _filename(filename), _type(SAVE_DEFAULT)
 {
 	buildUi(palette);
 }
@@ -56,7 +60,8 @@ SaveGameState::SaveGameState(OptionsOrigin origin, const std::string &filename, 
  * @param type Type of auto-save being used.
  * @param palette Parent state palette.
  */
-SaveGameState::SaveGameState(OptionsOrigin origin, SaveType type, SDL_Color *palette, int currentTurn) : _firstRun(0), _origin(origin), _type(type)
+SaveGameState::SaveGameState(OptionsOrigin origin, SaveType type, SDL_Color *palette, int currentTurn) :
+	_battleAutosave(origin == OPT_BATTLESCAPE && currentTurn > 0), _origin(origin), _type(type)
 {
 	switch (type)
 	{
@@ -83,7 +88,7 @@ SaveGameState::SaveGameState(OptionsOrigin origin, SaveType type, SDL_Color *pal
 		if (currentTurn > 0 && Options::autosaveSlots >= 2 && Options::autosaveSlots <= 10)
 		{
 			// multi-slot autosave
-			int slotIndex = (currentTurn / Options::autosaveFrequency) % Options::autosaveSlots;
+			int slotIndex = (currentTurn / std::max(1, Options::autosaveFrequency)) % Options::autosaveSlots;
 			_filename = "_" + std::to_string(slotIndex) + SavedGame::AUTOSAVE_BATTLESCAPE;
 		}
 		else
@@ -144,18 +149,29 @@ void SaveGameState::buildUi(SDL_Color *palette)
 
 }
 
+void SaveGameState::handle(Action *action)
+{
+	const SDL_Event *event = action->getDetails();
+	if (_battleAutosave && event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat && Options::keyBattleOptions != SDLK_UNKNOWN
+		&& event->key.key == Options::keyBattleOptions)
+		_pauseRequested = true;
+	State::handle(action);
+}
+
+void SaveGameState::blit()
+{
+	State::blit();
+	_statusDrawn = true;
+}
+
 /**
  * Saves the current save.
  */
 void SaveGameState::think()
 {
 	State::think();
-	// Make sure it gets drawn properly
-	if (_firstRun < 10)
-	{
-		_firstRun++;
-	}
-	else
+	// Under vsync, ten calls to think() could redraw a large battle ten times.
+	if (_statusDrawn)
 	{
 		_game->popState();
 
@@ -190,7 +206,7 @@ void SaveGameState::think()
 			_game->getSavedGame()->save(backup, _game->getMod());
 			std::string fullPath = Options::getMasterUserFolder() + _filename;
 			std::string bakPath = Options::getMasterUserFolder() + backup;
-			if (!CrossPlatform::moveFile(bakPath, fullPath))
+			if (!CrossPlatform::replaceFile(bakPath, fullPath))
 			{
 				throw Exception("Save backed up in " + backup);
 			}
@@ -204,7 +220,15 @@ void SaveGameState::think()
 				_game->setSavedGame(0);
 			}
 
-			Input::discardQueuedInput();
+			// Input can arrive while drawing the overlay or during the write itself.
+			// Never replay clicks or hotkeys on the map after a blocking operation.
+			const bool pressed = Input::discardQueuedInput(_battleAutosave ? Options::keyBattleOptions : SDLK_UNKNOWN);
+			if (_pauseRequested || pressed)
+			{
+				auto *battle = _game->getSavedGame()->getSavedBattle()->getBattleState();
+				if (battle && _game->isState(battle))
+					battle->pauseAfterAutosave();
+			}
 		}
 		catch (Exception &e)
 		{

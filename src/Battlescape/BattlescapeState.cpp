@@ -859,7 +859,7 @@ void BattlescapeState::init()
 		_autosave = 0;
 		if (_game->getSavedGame()->isIronman())
 		{
-			_game->pushState(new SaveGameState(OPT_BATTLESCAPE, SAVE_IRONMAN, _palette));
+			_game->pushState(new SaveGameState(OPT_BATTLESCAPE, SAVE_IRONMAN, _palette, currentTurn));
 		}
 		else if (Options::autosave)
 		{
@@ -879,6 +879,12 @@ void BattlescapeState::think()
 	{
 		if (_popups.empty())
 		{
+			// A menu request made while saving must never interrupt a unit action.
+			if (_pauseAfterAutosave && !_battleGame->isBusy() && allowButtons(true))
+			{
+				btnHelpClick(nullptr);
+				return;
+			}
 			State::think();
 			FirstPerson::beforeBattleThink(_firstPerson); // OpenXcom3D add-on (the Live command feed's drone held: its DYNAMIC off)
 			int ret = _battleGame->think();
@@ -1498,6 +1504,7 @@ void BattlescapeState::btnHelpClick(Action *)
 	const bool watching = _firstPerson && _save->getSide() != FACTION_PLAYER;
 	if (watching || allowButtons(true))
 	{
+		_pauseAfterAutosave = false;
 		_resumeHiddenCursor = !_game->getCursor()->getVisible();
 		if (_resumeHiddenCursor) _game->getCursor()->setVisible(true);
 		_game->pushState(new PauseState(OPT_BATTLESCAPE));

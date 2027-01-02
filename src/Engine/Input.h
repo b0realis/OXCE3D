@@ -27,11 +27,21 @@ inline bool SDLCALL queueLifecycleEvent(void *, SDL_Event *event)
 
 // Drop clicks and typing accumulated during disk I/O. Preserve window,
 // device and quit events so the main loop can handle them in order.
-inline void discardQueuedInput()
+inline bool discardQueuedInput(SDL_Keycode remember = SDLK_UNKNOWN)
 {
 	SDL_PumpEvents();
+	// Preserve only a fresh press of the battle menu key during autosave.
+	// Replaying a held key or buffered clicks could act on the wrong screen.
+	bool pressed = false;
+	if (remember != SDLK_UNKNOWN)
+	{
+		SDL_Event key;
+		while (!pressed && SDL_PeepEvents(&key, 1, SDL_GETEVENT, SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_DOWN) > 0)
+			pressed = !key.key.repeat && key.key.key == remember;
+	}
 	SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_TEXT_INPUT);
 	SDL_FlushEvents(SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_WHEEL);
+	return pressed;
 }
 
 inline Uint32 buttonMask(unsigned button)
