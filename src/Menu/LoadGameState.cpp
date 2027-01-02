@@ -25,6 +25,7 @@
 #include "../Engine/Options.h"
 #include "../Engine/CrossPlatform.h"
 #include "../Engine/Screen.h"
+#include "../Engine/Input.h"
 #include "../Engine/LocalizedText.h"
 #include "../Interface/Text.h"
 #include "../Geoscape/GeoscapeState.h"
@@ -200,12 +201,7 @@ void LoadGameState::think()
 				}
 			}
 
-			// Clear the SDL event queue (i.e. ignore input from impatient users)
-			SDL_Event e;
-			while (SDL_PollEvent(&e))
-			{
-				// do nothing
-			}
+			Input::discardQueuedInput();
 		}
 		catch (Exception &e)
 		{

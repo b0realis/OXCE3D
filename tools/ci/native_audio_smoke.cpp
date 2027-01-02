@@ -30,6 +30,30 @@ static void SDLCALL fill(void *data, SDL_AudioStream *stream, int additional, in
 	static_cast<std::atomic<bool> *>(data)->store(true);
 }
 
+static void waitForCallback(const std::atomic<bool> &called)
+{
+	const auto end = SDL_GetTicks() + 2000;
+	while (!called.load() && SDL_GetTicks() < end) SDL_Delay(5);
+	check(called.load(), "stream callback progress");
+}
+
+static SDL_AudioStream *playStream(const SDL_AudioSpec &spec, std::atomic<bool> &called)
+{
+	called = false;
+	auto *stream = SDL_CreateAudioStream(&spec, &spec);
+	auto *track = Audio::music();
+	check(stream && SDL_SetAudioStreamGetCallback(stream, fill, &called), "stream callback");
+	check(MIX_SetTrackAudioStream(track, stream) && Audio::start(track, 0), "play stream");
+	waitForCallback(called);
+	return stream;
+}
+
+static void checkClosed()
+{
+	check(!Audio::mixer() && !Audio::music() && !Audio::channels() &&
+		!Audio::sampleFormat().freq && !SDL_WasInit(SDL_INIT_AUDIO), "release device and tracks");
+}
+
 static void legacyEffects()
 {
 	// Eight silent samples, with an understated outer size as in UFO SAMPLE2.CAT.
@@ -80,19 +104,29 @@ int main()
 	check(!Audio::playing(11) && Audio::playing(1), "only clipped effect stops");
 
 	// The mod still owns its samples when the options screen reopens audio.
-	check(Audio::open(22050, 16, 512) && Audio::play(-1, sound, -1) == 5, "reopen device");
+	check(SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "missing-driver", SDL_HINT_OVERRIDE), "disable output");
+	check(!Audio::open(22050, 16, 512), "fail to reopen device");
+	checkClosed();
+	check(Audio::play(-1, sound) == -1, "silence while unavailable");
+	check(SDL_ResetHint(SDL_HINT_AUDIO_DRIVER), "restore output");
+	check(Audio::open(22050, 16, 512) && Audio::play(-1, sound, -1) == 5, "recover device and reuse samples");
 	Audio::release(sound);
 	check(!Audio::current(5) && !Audio::playing(5), "detach borrowed samples");
 
 	std::atomic<bool> called(false);
-	auto *stream = SDL_CreateAudioStream(&spec, &spec);
+	auto *stream = playStream(spec, called);
 	auto *track = Audio::music();
-	check(stream && SDL_SetAudioStreamGetCallback(stream, fill, &called), "stream callback");
-	check(MIX_SetTrackAudioStream(track, stream) && Audio::start(track, 0), "play stream");
-	const auto end = SDL_GetTicks() + 2000;
-	while (!called.load() && SDL_GetTicks() < end) SDL_Delay(5);
-	check(called.load() && MIX_PauseTrack(track) && MIX_TrackPaused(track), "stream and pause");
+	check(MIX_PauseTrack(track) && MIX_TrackPaused(track), "stream and pause");
+	// Exercise the mixer's format-change watcher on the logical device.
+	SDL_Event change{};
+	change.type = SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED;
+	const auto properties = MIX_GetMixerProperties(Audio::mixer());
+	change.adevice.which = SDL_AudioDeviceID(SDL_GetNumberProperty(properties, MIX_PROP_MIXER_DEVICE_NUMBER, 0));
+	check(change.adevice.which && SDL_PushEvent(&change), "notify format change");
+	check(MIX_TrackPaused(track) && MIX_GetTrackAudioStream(track) == stream, "preserve paused stream");
+	called = false;
 	check(MIX_ResumeTrack(track), "resume");
+	waitForCallback(called);
 	check(MIX_PauseTrack(track) && Audio::open(44100, 16, 512), "reopen with a paused stream");
 	track = Audio::music();
 	check(!MIX_GetTrackAudioStream(track) && !MIX_TrackPlaying(track) && !MIX_TrackPaused(track),
@@ -106,6 +140,12 @@ int main()
 	check(Audio::play(-1, song) == 5, "reuse song after detach");
 	Audio::release(song);
 	Audio::shutdown();
+	checkClosed();
+	Audio::shutdown();
+	check(Audio::open(44100, 16, 512), "restart after shutdown");
+	playStream(spec, called);
+	Audio::shutdown();
+	checkClosed();
 	SDL_Quit();
-	std::puts("SDL3 audio OK: reserved channels, clipped burst, reopen, streaming, pause and cleanup");
+	std::puts("SDL3 audio OK: reserved channels, clipped burst, reopen failure and recovery, format change, pause and shutdown");
 }

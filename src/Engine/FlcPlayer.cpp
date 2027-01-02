@@ -27,6 +27,7 @@
 #endif
 #endif
 #include "FlcPlayer.h"
+#include "../FirstPerson/FirstPersonApi.h"
 #include "../FirstPerson/SessionLog.h"
 #include "../FirstPerson/FirstPersonController.h"
 #include <algorithm>
@@ -229,15 +230,27 @@ void FlcPlayer::SDLPolling()
 {
 	// Movies run outside Game::run. Consume the press here so the next
 	// screen cannot inherit a held button.
-	if (FirstPerson::controllerVideoSkip(_game, _padArmed)) _playingState = SKIPPED;
+	bool suspended = false;
 	SDL_Event event;
-	while (SDL_PollEvent(&event))
+	while (suspended ? SDL_WaitEvent(&event) : SDL_PollEvent(&event))
 	{
+		FirstPerson::controllerPhysicalEvent(event, nullptr);
 		switch (event.type)
 		{
+		case SDL_EVENT_WILL_ENTER_BACKGROUND:
+		case SDL_EVENT_DID_ENTER_BACKGROUND:
+		case SDL_EVENT_WILL_ENTER_FOREGROUND:
+			if (!suspended && _audioStream) SDL_PauseAudioStreamDevice(_audioStream);
+			suspended = true;
+			break;
+		case SDL_EVENT_DID_ENTER_FOREGROUND:
+			if (suspended && _audioStream) SDL_ResumeAudioStreamDevice(_audioStream);
+			suspended = false;
+			_nextFrameNS = 0;
+			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		case SDL_EVENT_KEY_DOWN:
-			_playingState = SKIPPED;
+			if (!suspended) _playingState = SKIPPED;
 			break;
 		case SDL_EVENT_WINDOW_RESIZED:
 			if (_realScreen->acceptResize(event.window)) _realScreen->resetDisplay(false);
@@ -253,6 +266,7 @@ void FlcPlayer::SDLPolling()
 			break;
 		}
 	}
+	if (FirstPerson::controllerVideoSkip(_game, _padArmed)) _playingState = SKIPPED;
 }
 
 bool FlcPlayer::shouldQuit()

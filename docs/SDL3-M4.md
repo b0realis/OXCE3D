@@ -115,3 +115,13 @@ python3 tools/ci/check_iso_display.py build-native-m4 --lifecycle
 ```
 
 The save, mod, movie and timing runs used locally installed game data and separate test profiles. They are additional checks beyond the asset-free suite.
+
+## Phase 4 and SDL3 Experimental 1
+
+The skip difference above was real. Fast-forward used to move the rounds to their endpoints individually. That changed which projectile arrived first and when effects consumed random numbers. Skipping now advances the same group simulation as watching a shot, without waiting between ticks. Trailing misses are discarded after the last impact on a skip.
+
+On Mac, 72 replays covered six weapons, two distances, three views and both playback modes. All 36 watched results matched phase 3. All 36 skipped results matched their watched counterparts, including damage, stun and the final random state. Frame counts naturally differ. For example, the short-range X-Piratez sawed-off shot now deals 9 damage and 0 stun either way. Previously a skip produced 7 damage and 1 stun in that fixture.
+
+The native checks also exercise SDL app lifecycle notifications, retained window and quit events during input cleanup, and mixer failure and recovery. The controller checks require a neutral sample after interruptions, including a long gap with no focus event. These checks simulate interruptions. They do not measure physical sleep and wake or the feel of gyro aiming.
+
+See the [experimental release notes](releases/v1.21-sdl3-experimental.1.md) for installation and reporting.

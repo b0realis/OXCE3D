@@ -2,7 +2,7 @@
 
 # OpenXcom3D
 
-> **Oxce3D-SDL3 experiment** · The desktop engine, audio, input and controllers use SDL3 directly. [CI test packages](https://github.com/b0realis/OXCE3D/actions/workflows/build.yml?query=branch%3AOxce3D-SDL3) have `-SDL3-` in their names. [Build and compare versions](BUILDING.md#sdl3-experiment).
+> **[SDL3 Experimental 1](https://github.com/b0realis/OXCE3D/releases/tag/v1.21-sdl3-experimental.1)** · The desktop engine, audio, input and controllers use SDL3 directly. [CI test packages](https://github.com/b0realis/OXCE3D/actions/workflows/build.yml?query=branch%3AOxce3D-SDL3) have `-SDL3-` in their names. [Build and compare versions](BUILDING.md#sdl3-experiment).
 
 **Oxce3D** is the official short name for OpenXcom3D. Look for **OpenXcom3D** in the Mods menu, downloads and profile folders.
 

@@ -22,6 +22,7 @@
 #include "../Engine/Adlib/adlplayer.h"
 #include "../Engine/Logger.h"
 #include "../Engine/Game.h"
+#include "../Engine/Input.h"
 #include "../Engine/Options.h"
 #include "../Engine/FlcPlayer.h"
 #include "../Engine/CrossPlatform.h"
@@ -503,8 +504,10 @@ void VideoState::init()
 		memcpy(pal, _game->getScreen()->getPalette(), sizeof(SDL_Color) * 256);
 		for (int i = FADE_STEPS; i > 0; --i)
 		{
-			SDL_Event event;
-			if (SDL_PollEvent(&event) && event.type == SDL_EVENT_KEY_DOWN) break;
+			// Leave device changes and window events for the main loop.
+			SDL_PumpEvents();
+			if (SDL_HasEvent(SDL_EVENT_KEY_DOWN) || SDL_HasEvent(SDL_EVENT_QUIT) ||
+				SDL_HasEvents(SDL_EVENT_WILL_ENTER_BACKGROUND, SDL_EVENT_DID_ENTER_BACKGROUND)) break;
 			for (int color = 0; color < 256; ++color)
 			{
 				pal2[color].r = (((int)pal[color].r) * i) / 20;
@@ -516,6 +519,7 @@ void VideoState::init()
 			_game->getScreen()->flip();
 			SDL_Delay(FADE_DELAY);
 		}
+		Input::discardQueuedInput();
 	}
 	_game->getScreen()->clear();
 	_game->getScreen()->flip();

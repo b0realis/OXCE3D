@@ -11,6 +11,29 @@ namespace OpenXcom::Input
 {
 constexpr Uint8 Extra1 = 6, Extra2 = 7;
 
+// SDL3 sends app lifecycle notifications only to event watchers. Relay the
+// transition to the active game or movie loop without calling game code on
+// the notifying thread. SDL_ADDEVENT bypasses watchers, unlike SDL_PushEvent.
+inline bool SDLCALL queueLifecycleEvent(void *, SDL_Event *event)
+{
+	if (event->type >= SDL_EVENT_WILL_ENTER_BACKGROUND && event->type <= SDL_EVENT_DID_ENTER_FOREGROUND)
+	{
+		SDL_Event pending{};
+		pending.type = event->type;
+		SDL_PeepEvents(&pending, 1, SDL_ADDEVENT, 0, 0);
+	}
+	return true;
+}
+
+// Drop clicks and typing accumulated during disk I/O. Preserve window,
+// device and quit events so the main loop can handle them in order.
+inline void discardQueuedInput()
+{
+	SDL_PumpEvents();
+	SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_TEXT_INPUT);
+	SDL_FlushEvents(SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_WHEEL);
+}
+
 inline Uint32 buttonMask(unsigned button)
 {
 	return button && button <= 32 ? 1u << (button - 1) : 0;

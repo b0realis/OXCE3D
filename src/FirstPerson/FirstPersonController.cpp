@@ -41,7 +41,9 @@ struct Controller
     SDL_Gamepad *pad = nullptr;
     bool attempted = false, initialized = false;
     bool gyroRequested = false, gyroReady = false;
+    bool background = false, videoInterrupted = false;
     Uint64 nextScan = 0;
+    SDL_Time lastSample = 0;
 
     void connect()
     {
@@ -117,6 +119,17 @@ struct Controller
         }
         if (!pad) return false;
 
+        // SteamOS can freeze a focused game without sending SDL lifecycle
+        // events. Wall time includes sleep even when the frame clock stops.
+        // Treat the gap like a disconnect so a held trigger cannot fire on wake.
+        SDL_Time now;
+        if (SDL_GetCurrentTime(&now))
+        {
+            const bool interrupted = lastSample && now - lastSample > 2 * SDL_NS_PER_SECOND;
+            lastSample = now;
+            if (interrupted) return false;
+        }
+
         // The first fifteen standard buttons are in PadButton order. Triggers
         // are axes, even on gamepads that expose additional digital buttons.
         static_assert(PadRight == int(SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
@@ -141,6 +154,23 @@ State *owner = nullptr;
 bool armed = false, captured = false, usingPad = false;
 Uint64 lastTick = 0;
 double pointerRemainderX = 0, pointerRemainderY = 0, wheelRemainder = 0;
+
+bool focusedWindow(Game *game)
+{
+    SDL_Window *window = game->getScreen()->getWindow();
+    return !controller.background && window && SDL_GetKeyboardFocus() == window &&
+        !(SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
+}
+
+void resetInput()
+{
+    rotation.fill(0); analog.fill(0); heldButtons.fill(false);
+    previous = PadSample{};
+    owner = nullptr;
+    armed = usingPad = false;
+    lastTick = 0;
+    pointerRemainderX = pointerRemainderY = wheelRemainder = 0;
+}
 
 /// Tap events are delivered synchronously to one screen. A popup opening on the down event
 /// cannot inherit the up event, nor can a held trigger fire again behind a menu.
@@ -183,14 +213,15 @@ bool controllerVideoSkip(Game *game, bool &ready)
 {
     PadSample pad;
     if (!Options::fpsController || !game || !game->getMod() || !hasOptionsTab(game->getMod()) ||
-        SDL_GetKeyboardFocus() != game->getScreen()->getWindow() || !controller.read(pad, SDL_GetTicks()))
+        !focusedWindow(game) || !controller.read(pad, SDL_GetTicks()))
     {
         ready = false;
         return false;
     }
     const bool down = pad.buttons[PadStart] || pad.buttons[PadA] || pad.buttons[PadB] ||
         pad.buttons[PadLT] || pad.buttons[PadRT];
-    const bool skip = ready && down;
+    const bool skip = ready && !controller.videoInterrupted && down;
+    controller.videoInterrupted = false;
     ready = !down;
     armed = false;
     owner = nullptr;
@@ -222,31 +253,51 @@ bool controllerButton(int button)
 
 void closeControllers()
 {
-    rotation.fill(0);
-    analog.fill(0); heldButtons.fill(false);
+    resetInput();
     if (controller.pad) SDL_CloseGamepad(controller.pad);
     if (controller.initialized) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     controller = Controller{};
-    owner = nullptr; armed = usingPad = false; previous = PadSample{}; lastTick = 0;
 }
 
 void controllerPhysicalEvent(const SDL_Event &event, State *state)
 {
-    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_TEXT_INPUT ||
-        event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) usingPad = false;
-    if (event.type == SDL_EVENT_GAMEPAD_ADDED) controller.nextScan = 0;
-    // Game::run may stop calling controllerFrame completely while paused in the background.
-    // Clear here too, so returning with a stick/trigger held still requires a neutral pad.
-    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_MINIMIZED ||
-        event.type == SDL_EVENT_WINDOW_HIDDEN)
+    bool deviceChanged = false;
+    switch (event.type)
     {
-        rotation.fill(0); analog.fill(0); heldButtons.fill(false); armed = usingPad = false;
-        owner = nullptr;
-        // A mouse release can arrive before the next frame. Cancel Shift+Q
-        // here too, even when the controller is disabled.
-        if (auto *mode = FirstPersonMode::controllerMode(dynamic_cast<BattlescapeState*>(state)))
-            mode->resetDeck();
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_TEXT_INPUT:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        usingPad = false;
+        return;
+    case SDL_EVENT_GAMEPAD_ADDED:
+        controller.nextScan = 0;
+        return;
+    case SDL_EVENT_GAMEPAD_REMOVED:
+    case SDL_EVENT_GAMEPAD_REMAPPED:
+        if (!controller.pad || event.gdevice.which != SDL_GetGamepadID(controller.pad)) return;
+        deviceChanged = true;
+        break;
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+    case SDL_EVENT_WILL_ENTER_FOREGROUND:
+    case SDL_EVENT_DID_ENTER_FOREGROUND:
+        // A suspended app may retain SDL keyboard focus until after it resumes.
+        controller.background = event.type != SDL_EVENT_DID_ENTER_FOREGROUND;
+        controller.nextScan = 0;
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WINDOW_MINIMIZED:
+    case SDL_EVENT_WINDOW_HIDDEN:
+        break;
+    default:
+        return;
     }
+    // Pausing may stop frames entirely. Even a loss and recovery in one
+    // event batch must cancel held controls before any release is dispatched.
+    resetInput();
+    controller.videoInterrupted = true;
+    auto *mode = FirstPersonMode::controllerMode(dynamic_cast<BattlescapeState*>(state));
+    if (mode && (!deviceChanged || !mode->desktopWheel())) mode->resetDeck();
 }
 
 void controllerFrame(Game *game, State *state)
@@ -259,14 +310,15 @@ void controllerFrame(Game *game, State *state)
     const double elapsed = lastTick ? std::min((now - lastTick) / 1000.0, 0.05) : 0;
     lastTick = now;
     PadSample sample;
-    const bool focused = SDL_GetKeyboardFocus() == game->getScreen()->getWindow();
+    const bool focused = focusedWindow(game);
     // (not on the loading screen: its thread is making the game's mod while this frame runs)
     if (!Options::fpsController || dynamic_cast<StartState*>(state) || !game->getMod() || !hasOptionsTab(game->getMod()) || !focused || !controller.read(sample, now))
     {
         // A desktop wheel also works with no controller connected. Losing
         // focus still clears every held button and pending command.
         if (mode && (!focused || !mode->desktopWheel())) mode->resetDeck();
-        owner = nullptr; armed = false; previous = PadSample{}; usingPad = false; return;
+        resetInput();
+        return;
     }
     if (mode && mode->desktopWheel()) { armed = false; previous = sample; return; }
     const bool capture = state->wantsMouseCapture();

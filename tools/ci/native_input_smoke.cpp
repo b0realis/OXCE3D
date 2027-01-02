@@ -118,6 +118,37 @@ int main()
 	assert(SDL_PushEvent(&text));
 	assert(!pump.poll(event, window, false));
 	drain(false);
+	// Exercise SDL's actual watch-only path, including a suspend and resume
+	// between frames. SDL_PushEvent alone would miss this failure mode.
+	assert(SDL_AddEventWatch(Input::queueLifecycleEvent, nullptr));
+	SDL_OnApplicationDidEnterBackground();
+	SDL_OnApplicationWillEnterForeground();
+	assert(pump.poll(event, window, false) && event.type == SDL_EVENT_DID_ENTER_BACKGROUND);
+	assert(pump.poll(event, window, false) && event.type == SDL_EVENT_WILL_ENTER_FOREGROUND);
+	assert(!pump.poll(event, window, false));
+	SDL_RemoveEventWatch(Input::queueLifecycleEvent, nullptr);
+
+	// A save or load may span a focus change, unplug or renderer reset.
+	// Old clicks must not act on the next state, but system events must survive.
+	auto push = [](Uint32 type) {
+		SDL_Event e{};
+		e.type = type;
+		assert(SDL_PushEvent(&e));
+	};
+	push(SDL_EVENT_WILL_ENTER_BACKGROUND);
+	push(SDL_EVENT_KEY_DOWN);
+	push(SDL_EVENT_GAMEPAD_REMOVED);
+	push(SDL_EVENT_MOUSE_BUTTON_DOWN);
+	push(SDL_EVENT_MOUSE_WHEEL);
+	push(SDL_EVENT_RENDER_DEVICE_RESET);
+	push(SDL_EVENT_DID_ENTER_FOREGROUND);
+	push(SDL_EVENT_QUIT);
+	Input::discardQueuedInput();
+	const Uint32 retained[] = { SDL_EVENT_WILL_ENTER_BACKGROUND, SDL_EVENT_GAMEPAD_REMOVED,
+		SDL_EVENT_RENDER_DEVICE_RESET, SDL_EVENT_DID_ENTER_FOREGROUND, SDL_EVENT_QUIT };
+	for (auto type : retained)
+		assert(pump.poll(event, window, false) && event.type == type);
+	assert(!pump.poll(event, window, false));
 	SDL_DestroyWindow(window);
 	SDL_Quit();
 	std::puts("SDL3 wheel, side buttons, key modifiers, repeats, text focus and window replacement passed");

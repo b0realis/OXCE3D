@@ -117,6 +117,8 @@ Game::Game(const std::string &title) : _screen(0), _cursor(0), _lang(0), _save(0
 	_lang = new Language();
 
 	_timeOfLastFrame = 0;
+	if (!SDL_AddEventWatch(Input::queueLifecycleEvent, nullptr))
+		Log(LOG_WARNING) << "Cannot monitor app suspension: " << SDL_GetError();
 }
 
 /// A state can pop itself during an event. Destroy it only outside dispatch.
@@ -135,6 +137,7 @@ static void deletePoppedStates(std::list<State*> &pending)
  */
 Game::~Game()
 {
+	SDL_RemoveEventWatch(Input::queueLifecycleEvent, nullptr);
 	FirstPerson::closeControllers();
 	Sound::stop();
 	Music::stop();
@@ -173,6 +176,7 @@ void Game::run()
 	static const ApplicationState kbFocusRun[4] = { RUNNING, RUNNING, SLOWED, PAUSED };
 	static const ApplicationState stateRun[4] = { SLOWED, PAUSED, PAUSED, PAUSED };
 	Input::EventPump input;
+	bool suspended = false;
 	Uint32 lastMouseMoveEvent = 0;
 	float xrel = 0;
 	float yrel = 0;
@@ -211,20 +215,32 @@ void Game::run()
 			if (_event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION && _event.type < SDL_EVENT_FINGER_DOWN) continue;
 			if (CrossPlatform::isQuitShortcut(_event))
 				_event.type = SDL_EVENT_QUIT;
+			if (suspended && _event.type >= SDL_EVENT_KEY_DOWN && _event.type <= SDL_EVENT_MOUSE_WHEEL)
+				continue;
 			switch (_event.type)
 			{
 				case SDL_EVENT_QUIT:
 					quit();
 					break;
+				case SDL_EVENT_WILL_ENTER_BACKGROUND:
+				case SDL_EVENT_DID_ENTER_BACKGROUND:
+				case SDL_EVENT_WILL_ENTER_FOREGROUND:
+				case SDL_EVENT_DID_ENTER_FOREGROUND:
+					suspended = _event.type != SDL_EVENT_DID_ENTER_FOREGROUND;
+					FALLTHROUGH;
 				case SDL_EVENT_WINDOW_MINIMIZED:
 				case SDL_EVENT_WINDOW_RESTORED:
 				case SDL_EVENT_WINDOW_FOCUS_GAINED:
 				case SDL_EVENT_WINDOW_FOCUS_LOST:
 				{
+					// Never carry throttled mouse-look deltas across a focus change.
+					lastMouseMoveEvent = 0;
+					xrel = yrel = 0;
 					_fpsCounter->resetSample();
 					const auto flags = SDL_GetWindowFlags(window);
-					const bool focused = (flags & SDL_WINDOW_INPUT_FOCUS) && !(flags & SDL_WINDOW_MINIMIZED);
-					runningState = focused ? RUNNING : (flags & SDL_WINDOW_MINIMIZED ? stateRun : kbFocusRun)[std::clamp(Options::pauseMode, 0, 3)];
+					const bool focused = !suspended && (flags & SDL_WINDOW_INPUT_FOCUS) && !(flags & SDL_WINDOW_MINIMIZED);
+					const int pauseMode = std::clamp(Options::pauseMode, 0, 3);
+					runningState = focused ? RUNNING : (flags & SDL_WINDOW_MINIMIZED ? stateRun : kbFocusRun)[pauseMode];
 					if (Options::backgroundMute)
 					{
 						if (focused) setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);
@@ -333,6 +349,15 @@ void Game::run()
 			}
 		}
 
+		if (_quit) break;
+		// App suspension takes priority over the focus-loss preference.
+		// Keep pumping events until SDL permits drawing again.
+		if (suspended)
+		{
+			SDL_Delay(100);
+			continue;
+		}
+
 		// Process rendering
 		if (runningState != PAUSED)
 		{
@@ -398,7 +423,7 @@ void Game::run()
 }
 
 /**
- * Captures the mouse (hidden cursor + input grab = relative motion in SDL 1.2) while
+ * Captures the mouse with SDL relative mode while
  * the top state wants it, e.g. for first-person mouse look, and gives it back with the
  * cursor where it was when it was captured (the first time: in the middle of the window) as
  * soon as another state is on top.
@@ -441,8 +466,8 @@ void Game::updateMouseCapture(bool capture)
 			SDL_Event placed;
 			memset(&placed, 0, sizeof(placed));
 			placed.type = SDL_EVENT_MOUSE_MOTION;
-			placed.motion.x = (Uint16)_freeMouseX;
-			placed.motion.y = (Uint16)_freeMouseY;
+			placed.motion.x = _freeMouseX;
+			placed.motion.y = _freeMouseY;
 			Action placing = Action(&placed, _screen->getXScale(), _screen->getYScale(), _screen->getCursorTopBlackBand(), _screen->getCursorLeftBlackBand());
 			_cursor->handle(&placing);
 		}
@@ -770,6 +795,7 @@ void Game::initAudio()
 		return;
 	}
 	Log(LOG_INFO) << "SDL3_mixer initialized successfully.";
+	Options::mute = false; // A reload can recover from a failed first open.
 	setVolume(Options::soundVolume, Options::musicVolume, Options::uiVolume);
 }
 

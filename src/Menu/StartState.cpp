@@ -113,10 +113,7 @@ StartState::StartState() : _anim(0)
 
 /**
  * Waits for the loading thread if the game is quit while it still loads.
- * (OpenXcom3D: it was "killed" with SDL_KillThread, which sdl12-compat never does: it only lets the thread go on alone
- * and writes "WARNING: this app used SDL_KillThread(), an unforgivable curse. This program should be fixed. No thread
- * was actually harmed." on the console. And that at every start: the thread, finished, was never let go of. Now it is
- * waited for as it finishes (see think), or here.)
+ * The loader still uses this state's resources until it returns.
  */
 StartState::~StartState()
 {
@@ -136,7 +133,8 @@ void StartState::init()
 	// Silence!
 	Sound::stop();
 	Music::stop();
-	if (!Options::mute && Options::reload)
+	// Retry a failed device before the loader skips sound and music assets.
+	if (Options::reload)
 	{
 		_game->initAudio();
 	}

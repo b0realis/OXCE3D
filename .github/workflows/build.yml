@@ -183,7 +183,7 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           sh tools/make_release_windows.sh
       - name: Package per-user Setup from the portable ZIP
-        if: ${{ !contains(github.ref_name, 'juice') && !contains(github.head_ref, 'juice') }}
+        if: ${{ !contains(github.ref_name, 'juice') && !contains(github.head_ref, 'juice') && !contains(github.ref_name, 'sdl3') && !contains(github.head_ref, 'sdl3') }}
         run: python3 tools/windows/make_setup.py release/*-windows-x86_64.zip
       - uses: actions/upload-artifact@v7
         with:
@@ -206,7 +206,7 @@ jobs:
           name: windows-release
           path: dl
       - name: Install, import, upgrade and uninstall
-        if: ${{ !contains(github.ref_name, 'juice') && !contains(github.head_ref, 'juice') }}
+        if: ${{ !contains(github.ref_name, 'juice') && !contains(github.head_ref, 'juice') && !contains(github.ref_name, 'sdl3') && !contains(github.head_ref, 'sdl3') }}
         shell: pwsh
         run: ./tools/ci/windows_setup_check.ps1 -Setup (Get-Item dl/*-Setup.exe).FullName -Zip (Get-Item dl/*-windows-x86_64.zip).FullName
       - name: The game and play.bat
@@ -280,18 +280,22 @@ jobs:
           merge-multiple: true
       # New tags get a draft for review. A rerun only fills missing downloads.
       - name: Draft release with the downloads
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           version=$(sed -n 's/^version: *//p' mod/OpenXcom3D/metadata.yml)
-          case "$TAG" in
-            *[Jj][Uu][Ii][Cc][Ee]*) test -z "$(find dl -name '*-Setup.exe')" ;;
+          . ./tools/sdl3.sh
+          version="$version$SDL_SUFFIX"
+          case "${TAG,,}" in
+            *juice*|*sdl3*) test -z "$(find dl -name '*-Setup.exe')" ;;
             *) test -s "dl/OpenXcom3D-$version-Setup.exe" ;;
           esac
           for suffix in windows-x86_64.zip macos.zip linux-x86_64.tar.gz x86_64.AppImage steamdeck-x86_64.zip; do
             test -s "dl/OpenXcom3D-$version-$suffix" || { echo "Missing $suffix"; exit 1; }
           done
+          (cd dl && sha256sum OpenXcom3D-* > SHA256SUMS.txt)
           if gh release view "$TAG" > /dev/null 2>&1; then
             have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
             for download in dl/*; do
@@ -306,4 +310,6 @@ jobs:
           fi
           notes="docs/releases/$TAG.md"
           [ -f "$notes" ] || { printf 'OpenXcom3D %s\n' "${TAG#v}" > "$RUNNER_TEMP/notes.md"; notes="$RUNNER_TEMP/notes.md"; }
-          gh release create "$TAG" dl/* --draft --title "OpenXcom3D ${TAG#v}" --notes-file "$notes"
+          flags=()
+          [[ "${TAG,,}" != *experimental* ]] || flags+=(--prerelease)
+          gh release create "$TAG" dl/* --draft "${flags[@]}" --title "OpenXcom3D ${TAG#v}" --notes-file "$notes"

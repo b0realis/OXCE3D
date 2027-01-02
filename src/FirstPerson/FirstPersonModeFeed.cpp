@@ -156,21 +156,15 @@ const double FeedHudSlideMs = 250.0;
 const double FeedLowShare = 0.5, FeedCriticalShare = 0.25;
 const double FeedSwayPeriods[4] = { 5300.0, 2100.0, 6900.0, 2900.0 };
 
-/// An SDL rectangle from ints (SDL 1.2's are 16-bit).
+/// An empty rectangle when the layout runs out of space.
 SDL_Rect makeRect(int x, int y, int width, int height)
 {
-	SDL_Rect rect;
-	rect.x = (decltype(rect.x))x;
-	rect.y = (decltype(rect.y))y;
-	rect.w = (decltype(rect.w))std::max(0, width);
-	rect.h = (decltype(rect.h))std::max(0, height);
-	return rect;
+	return {x, y, std::max(0, width), std::max(0, height)};
 }
 
-/// Is a point in a rectangle?
 bool inside(const SDL_Rect &rect, int x, int y)
 {
-	return rect.w > 0 && x >= rect.x && y >= rect.y && x < rect.x + (int)rect.w && y < rect.y + (int)rect.h;
+	return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
 }
 
 /// Are two rectangles the same?

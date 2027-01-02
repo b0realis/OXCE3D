@@ -61,6 +61,8 @@ bool open(int rate, int bits, int frames)
 	SDL_snprintf(size, sizeof(size), "%d", frames);
 	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, size);
 	const SDL_AudioSpec requested = { bits == 8 ? SDL_AUDIO_S8 : SDL_AUDIO_S16, 2, rate };
+	// SDL migrates this logical output when the default device changes, even
+	// after an unplug. Reopening on a removal event would discard live tracks.
 	output = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &requested);
 	if (!output) return false;
 	score = MIX_CreateTrack(output);
