@@ -200,12 +200,7 @@ void LoadGameState::think()
 				}
 			}
 
-			// Clear the SDL event queue (i.e. ignore input from impatient users)
-			SDL_Event e;
-			while (SDL_PollEvent(&e))
-			{
-				// do nothing
-			}
+			Game::discardQueuedInput();
 		}
 		catch (Exception &e)
 		{

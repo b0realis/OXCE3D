@@ -57,7 +57,7 @@ PauseState::PauseState(OptionsOrigin origin) : _origin(origin)
 	}
 
 	// Create objects
-	_window = new Window(this, 216, 160, x, 20, POPUP_BOTH);
+	_window = new Window(this, 216, 160, x, 20, origin == OPT_BATTLESCAPE ? POPUP_NONE : POPUP_BOTH);
 	_btnLoad = new TextButton(180, 18, x+18, 52);
 	_btnSave = new TextButton(180, 18, x+18, 74);
 	_btnAbandon = new TextButton(180, 18, x+18, 96);

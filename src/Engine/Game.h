@@ -75,6 +75,8 @@ public:
 	~Game();
 	/// Starts the game's state machine.
 	void run();
+	/// Drop stale input, retaining system events. Did the specified key go down?
+	static bool discardQueuedInput(SDLKey remember = SDLK_UNKNOWN);
 	/// Dispatches one mapped controller event through the normal screen/cursor handlers.
 	void dispatchControllerEvent(SDL_Event &event);
 	/// Quits the game.

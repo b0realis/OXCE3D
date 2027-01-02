@@ -34,7 +34,9 @@ class Text;
 class SaveGameState : public State
 {
 private:
-	int _firstRun;
+	bool _statusDrawn = false;
+	bool _battleAutosave = false;
+	bool _pauseRequested = false;
 	OptionsOrigin _origin;
 	Text *_txtStatus;
 	std::string _filename;
@@ -42,12 +44,16 @@ private:
 public:
 	/// Creates the Save Game state.
 	SaveGameState(OptionsOrigin origin, const std::string &filename, SDL_Color *palette);
-	/// Creates the Load Game state.
+	/// Creates an automatic save.
 	SaveGameState(OptionsOrigin origin, SaveType type, SDL_Color *palette, int currentTurn = 0);
 	/// Cleans up the Save Game state.
 	~SaveGameState();
 	/// Creates the interface.
 	void buildUi(SDL_Color *palette);
+	/// Remember the battle menu key during the saving overlay.
+	void handle(Action *action) override;
+	/// Mark the status as drawn instead of counting game-loop iterations.
+	void blit() override;
 	/// Saves the game.
 	void think() override;
 	/// Shows an error message.

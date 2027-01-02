@@ -129,6 +129,17 @@ Game::Game(const std::string &title) : _screen(0), _cursor(0), _lang(0), _save(0
 	_timeOfLastFrame = 0;
 }
 
+// A state can pop itself while handling input. Destroy it outside dispatch.
+static void deletePoppedStates(std::list<State*> &pending)
+{
+	while (!pending.empty())
+	{
+		State *state = pending.back();
+		pending.pop_back();
+		delete state;
+	}
+}
+
 /**
  * Deletes the display screen, cursor, states and shuts down all the SDL subsystems.
  */
@@ -138,6 +149,9 @@ Game::~Game()
 	Sound::stop();
 	Music::stop();
 
+	// Quit can skip the next frame. Join any popped map's worker while
+	// the battlescape and its shared sprite caches are still alive.
+	deletePoppedStates(_deleted);
 	for (auto* state : _states)
 	{
 		delete state;
@@ -155,6 +169,22 @@ Game::~Game()
 	Mix_CloseAudio();
 
 	SDL_Quit();
+}
+
+bool Game::discardQueuedInput(SDLKey remember)
+{
+	// A save can outlast a focus change, resize or quit request. Filter in
+	// place so the event loop still sees those notifications in order.
+	SDL_PumpEvents();
+	SDL_Event stale[16];
+	bool pressed = false;
+	int count;
+	while ((count = SDL_PeepEvents(stale, 16, SDL_GETEVENT, SDL_KEYEVENTMASK | SDL_MOUSEEVENTMASK)) > 0)
+	{
+		for (int i = 0; i < count && remember != SDLK_UNKNOWN && !pressed; ++i)
+			pressed = stale[i].type == SDL_KEYDOWN && stale[i].key.keysym.sym == remember;
+	}
+	return pressed;
 }
 
 /**
@@ -176,12 +206,7 @@ void Game::run()
 	while (!_quit)
 	{
 		Uint32 frameDrawnIn = 0; // OpenXcom3D: how long this pass's frame took to draw (see the rest below)
-		// Clean up states
-		while (!_deleted.empty())
-		{
-			delete _deleted.back();
-			_deleted.pop_back();
-		}
+		deletePoppedStates(_deleted);
 
 		// Initialize active state
 		if (!_init)
@@ -206,7 +231,7 @@ void Game::run()
 		// Process events
 		while (SDL_PollEvent(&_event))
 		{
-			FirstPerson::controllerPhysicalEvent(_event);
+			FirstPerson::controllerPhysicalEvent(_event, _states.back());
 			if (CrossPlatform::isQuitShortcut(_event))
 				_event.type = SDL_QUIT;
 			switch (_event.type)
@@ -219,11 +244,15 @@ void Game::run()
 					if (reinterpret_cast<SDL_ActiveEvent*>(&_event)->state & ~SDL_APPMOUSEFOCUS)
 					{
 						_fpsCounter->resetSample(); // Don't report lost focus as a rendering hitch.
+						// Never carry throttled mouse-look deltas across a focus change.
+						lastMouseMoveEvent = 0;
+						xrel = yrel = 0;
+						const int pauseMode = std::clamp(Options::pauseMode, 0, 3);
 						Uint8 currentState = SDL_GetAppState();
 						// Game is minimized
 						if (!(currentState & SDL_APPACTIVE))
 						{
-							runningState = stateRun[Options::pauseMode];
+							runningState = stateRun[pauseMode];
 							if (Options::backgroundMute)
 							{
 								setVolume(0, 0, 0);
@@ -232,7 +261,7 @@ void Game::run()
 						// Game is not minimized but has no keyboard focus.
 						else if (!(currentState & SDL_APPINPUTFOCUS))
 						{
-							runningState = kbFocusRun[Options::pauseMode];
+							runningState = kbFocusRun[pauseMode];
 							if (Options::backgroundMute)
 							{
 								setVolume(0, 0, 0);
@@ -346,13 +375,15 @@ void Game::run()
 					_states.back()->handle(&action);
 					break;
 			}
-			if (!_init)
+			if (_quit || !_init)
 			{
 				// States stack was changed, break the loop so new state
 				// can be initialized before processing new events
 				break;
 			}
 		}
+
+		if (_quit) break;
 
 		// Process rendering
 		if (runningState != PAUSED)
@@ -366,9 +397,10 @@ void Game::run()
 			if (Options::FPS > 0 && !(Options::useOpenGL && Options::vSyncForOpenGL))
 			{
 				// Update our FPS delay time based on the time of the last draw.
-				int fps = SDL_GetAppState() & SDL_APPINPUTFOCUS ? Options::FPS : Options::FPSInactive;
-
-				_timeUntilNextFrame = (1000.0f / fps) - (SDL_GetTicks() - _timeOfLastFrame);
+				const int fps = SDL_GetAppState() & SDL_APPINPUTFOCUS ? Options::FPS : Options::FPSInactive;
+				const Uint32 interval = fps > 0 ? 1000u / fps : 0;
+				const Uint32 elapsed = SDL_GetTicks() - _timeOfLastFrame;
+				_timeUntilNextFrame = elapsed < interval ? int(interval - elapsed) : 0;
 			}
 			else
 			{

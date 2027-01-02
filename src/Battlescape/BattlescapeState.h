@@ -100,6 +100,7 @@ private:
 	Position _cursorPosition;
 	Uint8 _barHealthColor;
 	int _autosave;
+	bool _pauseAfterAutosave = false;
 	int _numberOfDirectlyVisibleUnits, _numberOfEnemiesTotal, _numberOfEnemiesTotalPlusWounded;
 	Uint8 _indicatorTextColor, _indicatorGreen, _indicatorBlue, _indicatorPurple;
 	/// Popups a context sensitive list of actions the user can choose from.
@@ -170,6 +171,8 @@ public:
 	void btnShowLayersClickOrig(Action *action);
 	/// Handler for clicking the Ufopaedia button.
 	void btnUfopaediaClick(Action *action);
+	/// Service the menu key once turn setup and any panic actions finish.
+	void pauseAfterAutosave() { _pauseAfterAutosave = true; }
 	/// Handler for clicking the Help button.
 	void btnHelpClick(Action *action);
 	/// Handler for clicking the End Turn button.
